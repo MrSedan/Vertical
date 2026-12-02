@@ -1,5 +1,6 @@
 import { buildGrade } from "./concourses.ts";
 import { OCT_DIAGONAL, OCT_EDGE, atriumWallDistance } from "./geometry.ts";
+import { addDeckSlab, streetHeight } from "./structure.ts";
 import {
   LEVELS, SHAFT_FLOOR_RADIUS, SHAFT_GATE, SHAFT_RADIUS, SHAFT_RAIL_RADIUS, SHAFT_WALL_RADIUS, SIZE,
   TOP,
@@ -33,7 +34,7 @@ function galleryAt(seed: string,p: Position){
 function buildDeck(add: AddBox,band: number,shaft: Shaft | null,detailed: boolean){
   const level=LEVELS[band];
   if(band===0){
-    add(0,CITY_FLOOR-8,0,SIZE,16,SIZE,0x434a4d,MAT.concrete,true,false,0,"",0,true);
+    addDeckSlab(add,null,CITY_FLOOR,16,0x46484b,false);
   }
   if(!shaft) return;
   if(band===0){
@@ -58,7 +59,9 @@ function buildDeck(add: AddBox,band: number,shaft: Shaft | null,detailed: boolea
   const topRimDepth=-SURFACE_DECK;
   for(const x of [-16,16]){
     const edge=shaft.z+Math.sqrt(SHAFT_FLOOR_RADIUS**2-x*x);
-    buildGrade(add,{x,z:edge+37,y:SURFACE_DECK},{x,z:edge-1.6,y:0},7.8,level.metal,portal,detailed);
+    const z=edge+37;
+    const y=streetHeight(x,z,SURFACE_DECK,band===TOP?SURFACE_DEPTH:DISTRICT_DEPTH,shaft);
+    buildGrade(add,{x,z,y},{x,z:edge-1.6,y:0},7.8,level.metal,portal,detailed);
   }
   for(const [i,y] of floors.entries()){
     const thickness=i===0?12:i===last?topRimDepth:8;
@@ -109,9 +112,12 @@ function buildDocks(add: AddBox,shaft: Shaft,y: number,level: Level,portal: numb
       add(x,dockTop+.28,z+p*16.5,43,.38,.43,portal,MAT.light);
     }
     if(indoors){
-      const hall=s*113;
-      add(hall,y-2.30,z,43,4.9,43,0x697778,MAT.deck,true,true,0,"",0,true);
-      add(hall,y-9.3,z,38,10,37,level.wall,MAT.concrete,true,false,0,"flare");
+      const joint=r+24.5,edge=134.5;
+      add(s*(joint+edge)/2,y-2.30,z,edge-joint,4.9,43,0x697778,MAT.deck,true,true,0,"",0,true);
+      for(const wing of [-1,1]){
+        add(s*(91.5+joint)/2,y-2.30,z+wing*19.5,joint-91.5,4.9,4,0x697778,MAT.deck,true,true,0,"",0,true);
+      }
+      add(s*113,y-9.3,z,38,10,37,level.wall,MAT.concrete,true,false,0,"flare");
     }
     if(!detailed) continue;
     for(const p of [-1,1]){
@@ -164,7 +170,7 @@ function buildShaftTerminal(add: AddBox,attach: AttachBuilding,shaft: Shaft,band
       floorHeights:levels.map(y=>y-levels[0]),w:36,d:39,type:20,pad,doors,walkIn:true},put=>{
       put(x,levels[0]/2-.35,z,40,-levels[0]-.70,38,level.wall,MAT.steel,true);
       for(const y of levels.slice(0,-1)){
-        put(s*136,y-1.42,z,35,3.2,29,level.metal,MAT.deck,true,true,0,"",0,true);
+        put(s*144,y-1.42,z,19,3.2,29,level.metal,MAT.deck,true,true,0,"",0,true);
         put(s*144,y+3.1,z,7,6.2,12,0x40525e,MAT.steel);
         put(s*140.4,y+6.05,z,.45,.53,12.3,level.light,MAT.light);
         if(detailed) put(s*139.9,y+8.1,z,.23,2.1,10,0xffffff,MAT.sign+13);
@@ -182,7 +188,7 @@ function footprintHit(box: WorldBox,x: number,z: number,padding: number){
     const u=(Math.abs(x-box.x)-padding)/box.w,v=(Math.abs(z-box.z)-padding)/box.d;
     return u<=OCT_EDGE && v<=OCT_EDGE && u+v<=OCT_DIAGONAL;
   }
-  if(foot && foot.kind!=="ramp" && foot.kind!=="terrace" && foot.kind!=="relief"){
+  if(foot && foot.kind!=="ramp" && foot.kind!=="terrace"){
     const dx=x-foot.x,dz=z-foot.z;
     if(foot.kind==="atrium") return atriumWallDistance(dx,dz)+padding>=0;
     const distance=Math.hypot(dx,dz);

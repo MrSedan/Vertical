@@ -29,7 +29,7 @@ function districtSpan(add: AddBox,a: Position,b: Position,w: number,floor: numbe
     return;
   }
   const x=(a.x+b.x)/2,z=(a.z+b.z)/2,y=a.y,angle=Math.atan2(dx,dz);
-  add(x,y-.88,z,w,1.76,length+1.1,floor,MAT.steel,true,true,angle,"",0,true);
+  add(x,y-.88,z,w,1.76,length+1.1,floor,MAT.steel,true,true,angle,"bridgeKeel",0,true);
   add(x,y+.014,z,w-.58,.026,length,rail,MAT.grating,false,false,angle);
   if(!guard || length<9) return;
   for(const s of [-1,1]){
@@ -135,10 +135,10 @@ function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: n
       const volume: AddBox=(a,b,c,...params)=>build(side*a,y+b,c,...params);
       volume(u,base-2.9,z,w,5.8,d,metal,MAT.concrete,true,true);
       volume(u,base+h*.28,z,w,h*.56,d,colors[0],options.blank?MAT.panel:MAT.tower,true,false,
-        0,"",0,false,null,options.blank?0:6.7);
+        0,options.blank?"industrialShell":"facadePier",0,false,null,options.blank?0:6.7);
       volume(u+v*w*.045,base+h*.76,z-3,w*.91,h*.40,d*.94,colors[1],
-        options.blank?MAT.panel:MAT.glasswall,true,false,0,options.shape??"oct",0,false,null,options.blank?0:6.7);
-      volume(u+v*w*.07,base+h+3.4,z-3,w*.77,8.3,d*.81,colors[2],MAT.steel,true,false,0,options.roof??"vault");
+        options.blank?MAT.panel:MAT.glasswall,true,false,0,options.shape??"civicShell",0,false,null,options.blank?0:6.7);
+      volume(u+v*w*.07,base+h+3.4,z-3,w*.77,8.3,d*.81,colors[2],MAT.steel,true,false,0,options.roof??"spireCrown");
       for(const door of doors){
         const doorH=door.y-y;
         volume(face-v*.13,doorH+2.52,door.z,.24,5.04,10.6,0x344653,MAT.steel);

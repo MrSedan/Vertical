@@ -2,7 +2,8 @@ import ambienceUrl from "../assets/ambience.ogg" with { type: "file" };
 import * as THREE from "three";
 import { requiredElement as $ } from "../ui/dom.ts";
 import { renderFrame } from "../render/effects.ts";
-import { TERRACE_CROWN, reliefHeight } from "../world/geometry.ts";
+import { solidCandidates } from "../world/collision-index.ts";
+import { TERRACE_CROWN, deckProfileContains, streetDeckHeight, streetDeckHole, streetDepth } from "../world/geometry.ts";
 import { updateHorizon } from "../render/horizon.ts";
 import { inhabit, worldRadius } from "./inhabitants.ts";
 import {
@@ -18,7 +19,7 @@ import {
 import { closePanel, openPanel, panelName, togglePanel } from "../ui/panels.ts";
 import { graphics, saveGraphics } from "../ui/preferences.ts";
 import {
-  camera, cityEdge, cityMist, color, discardSector, drawBands, enclosedCity, engine, fogTone, grade,
+  camera, cityEdge, cityMist, color, discardSector, drawBands, enclosedCity, engine, fogTone, grade, renderSlice,
   initializeRenderer, lightLevel, mistTime, nightSky, origin, reflectionMask, renderSector, scene,
   shadowStrength, sky, skyAltitude, spaceMix, updateLayerAir, vehicle, view, webgl,
 } from "../render/render.ts";
@@ -111,7 +112,7 @@ function readSave(): GameState | null {
 }
 function freshState(seed=crypto.getRandomValues(new Uint32Array(2)).join("-")): GameState {
   return {
-    seed, layout:17, orbitLayout:2, cityLayout:4, reliefLayout:1, player:{x:0,y:.14,z:64}, ship:{x:8,y:landHeight+.14,z:55,yaw:0},
+    seed, layout:17, orbitLayout:2, cityLayout:4, reliefLayout:2, player:{x:0,y:.14,z:64}, ship:{x:8,y:landHeight+.14,z:55,yaw:0},
     yaw:0,pitch:.03,flying:false,cells:[],log:[]
   };
 }
@@ -131,7 +132,7 @@ let seen=new Set(state.cells), found=new Map(state.log.map(item=>[item.id,item])
 let started=false, flySpeed=0, fall=0, onGround=true, safeWalk: Position | null=null;
 let stickX=0, stickY=0, stickPointer: number | null=null, lookPointer: number | null=null;
 let lookX=0,lookY=0,dragLook=false,toastUntil=0,simTick=0,saveTick=0,dirty=false;
-let queue: SectorJob[]=[], streamX=Infinity, streamZ=Infinity, streamBand=-1, orbitViewActive=false;
+let queue: SectorJob[]=[], streamX=Infinity, streamZ=Infinity, streamSlice=Infinity, orbitViewActive=false;
 const bandFog=LEVELS.map(level=>new THREE.Color(level.fog));
 const surfaceNightFog=new THREE.Color(0x314453);
 let stridePhase=0,stepWeight=0,airWeight=0;
@@ -153,14 +154,14 @@ function toggleTouch(){
 }
 function toggleCameraMotion(){cameraMotion=!cameraMotion;}
 
-function installSector(x: number,z: number,detailed: boolean) {
+function installSector(x: number,z: number,detailed: boolean,band: number) {
   const key=chunkKey(x,z);
   const old=sectors.get(key);
   if (old?.detailed===detailed) return;
   if (old) discardSector(old);
   const data=buildSector(state.seed,x,z,detailed);
   const sector={...data,mesh:renderSector(data)};
-  if(webgl) drawBands(sector,streamBand);
+  if(webgl) drawBands(sector,band,streamSlice);
   sectors.set(key,sector);
 }
 function stream(x: number,y: number,z: number) {
@@ -180,9 +181,10 @@ function stream(x: number,y: number,z: number) {
   }
   const cx=chunkCoord(x), cz=chunkCoord(z);
   const next=levelAt(y);
-  if(next!==streamBand){
-    streamBand=next;
-    if(webgl) for(const sector of sectors.values()) drawBands(sector,next);
+  const slice=renderSlice(y);
+  if(slice!==streamSlice){
+    streamSlice=slice;
+    if(webgl) for(const sector of sectors.values()) drawBands(sector,next,slice);
   }
   const originY=Math.round(y/880)*880;
   if (cx!==streamX || cz!==streamZ) {
@@ -197,7 +199,7 @@ function stream(x: number,y: number,z: number) {
         sectors.delete(key);
       }
     }
-    for (let dx=-1;dx<=1;dx++) for (let dz=-1;dz<=1;dz++) installSector(cx+dx,cz+dz,true);
+    for (let dx=-1;dx<=1;dx++) for (let dz=-1;dz<=1;dz++) installSector(cx+dx,cz+dz,true,next);
     for(let dz=-worldRadius;dz<=worldRadius;dz++) for(let dx=-worldRadius;dx<=worldRadius;dx++) {
       const distance=Math.max(Math.abs(dx),Math.abs(dz));
       if(distance>1) queue.push({x:cx+dx,z:cz+dz,priority:dx*dx+dz*dz});
@@ -210,21 +212,23 @@ function stream(x: number,y: number,z: number) {
   origin.y=originY;
   let budget=5;
   while(queue.length && budget>0) {
-    const next=queue.shift();
-    if(!next) break;
-    if(sectors.get(chunkKey(next.x,next.z))?.detailed===false) continue;
-    installSector(next.x,next.z,false);
+    const tile=queue.shift();
+    if(!tile) break;
+    if(sectors.get(chunkKey(tile.x,tile.z))?.detailed===false) continue;
+    installSector(tile.x,tile.z,false,next);
     budget--;
   }
 }
 function spans(
   x: number,z: number,r: number,list: "solids" | "surfaces",band: number,
   accept: (box: WorldBox) => boolean,visit: (box: WorldBox,forward: number,across: number) => boolean,
+  height?: {bottom: number; top: number},
 ){
   for(let cx=chunkCoord(x-r);cx<=chunkCoord(x+r);cx++) for(let cz=chunkCoord(z-r);cz<=chunkCoord(z+r);cz++){
     const sector=sectors.get(chunkKey(cx,cz));
     if(!sector?.detailed) continue;
-    for(const box of sector[list][band]){
+    const boxes=sector[list][band];
+    for(const box of height?solidCandidates(boxes,height.bottom,height.top):boxes){
       if(!accept(box)) continue;
       const tx=x-sector.ox,tz=z-sector.oz;
       const localX=tx-box.x,localZ=tz-box.z;
@@ -232,6 +236,7 @@ function spans(
       const forward=localX*sin+localZ*cos;
       const across=localX*cos-localZ*sin;
       if(Math.abs(across)>=box.w/2+r+.003 || Math.abs(forward)>=box.d/2+r+.003 || !footprintHit(box,tx,tz,r)) continue;
+      if(box.shape==="streetDeckOpening" && streetDeckHole(across/box.w,forward/box.d,r/box.w,r/box.d)) continue;
       if(visit(box,forward,across)) return true;
     }
   }
@@ -239,7 +244,7 @@ function spans(
 }
 function floorOf(box: WorldBox,forward: number,across: number){
   const top=box.y+box.h/2, ramp=box.footprint;
-  if(ramp?.kind==="relief") return top-box.h+box.h*reliefHeight(across/box.w,forward/box.d);
+  if(box.shape.startsWith("streetDeck")) return box.y+box.h*streetDeckHeight(across/box.w,forward/box.d);
   if(ramp?.kind!=="ramp") return top;
   return top+ramp.base+ramp.rise*clamp(.5+forward/box.d,0,1);
 }
@@ -254,13 +259,15 @@ function collision(x: number,z: number,bottom: number,top: number,r: number){
   for(let band=first;band<=last;band++){
     if(spans(x,z,r,"solids",band,box=>bottom<box.y+box.h/2-.012 && top>box.y-box.h/2+.012,
       (box,forward,across)=>{
-        if(box.footprint?.kind==="relief"){
+        if(box.shape.startsWith("streetDeck")){
           const ground=floorOf(box,forward,across);
-          return top>box.y-box.h/2+.012 && bottom<ground-.012;
+          return top>ground-box.h*streetDepth+.012 && bottom<ground-.012;
         }
         const underside=box.shape==="grade"?floorOf(box,forward-r,across)-box.h*.20:box.y-box.h/2;
-        return top>underside+.012 && bottom<floorOf(box,forward+r,across)-.012 && terraceContains(box,across,forward,bottom,r);
-      })) return true;
+        return top>underside+.012 && bottom<floorOf(box,forward+r,across)-.012 &&
+          terraceContains(box,across,forward,bottom,r) &&
+          deckProfileContains(box.shape,across,forward,box.w,box.d,(top-box.y)/box.h,r);
+      },{bottom,top})) return true;
   }
   return false;
 }
@@ -278,6 +285,21 @@ function surface(x: number,z: number,maxY: number){
   return -Infinity;
 }
 function activePosition(): Position & { yaw?: number }{return state.flying?state.ship:state.player}
+
+function districtBand(p: Position){
+  const band=levelAt(p.y),above=LEVELS[band+1];
+  if(!above || p.y<above.y+SURFACE_DECK-43) return band;
+  const datum=above.y+SURFACE_DECK;
+  const onStreet=spans(p.x,p.z,0,"surfaces",band+1,
+    box=>{
+      const top=box.y+box.h/2;
+      return box.shape.startsWith("streetDeck") && Math.abs(top-datum)<.02 ||
+        box.shape==="grade" && top>=datum && top<=above.y+22;
+    },
+    (box,forward,across)=>Math.abs(p.y-floorOf(box,forward,across))<(state.flying?7:.5));
+  return onStreet?band+1:band;
+}
+
 function save(){
   if(!started || saveError) return;
   try {
@@ -539,7 +561,7 @@ function survey(){
     surveyOrbit(p);
     return;
   }
-  const layer=levelAt(p.y);
+  const layer=districtBand(p);
   const gx=Math.floor(p.x/CELL),gz=Math.floor(p.z/CELL);
   for (const [dx,dz] of state.flying?[[0,0],[1,0],[-1,0],[0,1],[0,-1]]:[[0,0]]){
     const key=layer+":"+(gx+dx)+":"+(gz+dz);
@@ -554,10 +576,10 @@ function survey(){
   shaft.hidden=false;
   const gallery=galleryAt(state.seed,p);
   const surfaceY=LEVELS[TOP].y+SURFACE_DECK;
-  const band=levelAt(p.y),height=p.y-LEVELS[band].y;
+  const band=layer,height=p.y-LEVELS[band].y;
   const sector=sectors.get(chunkKey(chunkCoord(p.x),chunkCoord(p.z)));
   const ramp=sector?.plans[band].accessRamp;
-  if(!state.flying && sector && ramp && height>=SURFACE_DECK-.02 && height< -1.8){
+  if(!state.flying && sector && ramp && height>=SURFACE_DECK-41 && height< -1.8){
     const target={x:sector.ox+ramp.a.x,z:sector.oz+ramp.a.z};
     if(sector.shaft){
       const x=p.x<sector.ox?-16:16;
@@ -623,7 +645,7 @@ function updateHUD(){
     return;
   }
   const p=activePosition();
-  const layer=LEVELS[levelAt(p.y)];
+  const layer=LEVELS[districtBand(p)];
   const gallery=galleryAt(state.seed,p);
   const orbital=p.y>=ORBIT_EDGE;
   const station=orbital?nearbyStationDeck(p):null;
@@ -779,29 +801,40 @@ function migrateCity(){
   }
 }
 function migrateDeckRelief(){
-  if(state.reliefLayout===1) return;
+  if(state.reliefLayout===2) return;
   for(const [object,isShip] of [[state.player,false],[state.ship,true]] as const){
-    if(object.y>=ORBIT_EDGE || !isShip && (state.flying || state.inside)) continue;
+    if(object.y>=ORBIT_EDGE || state.flying || !isShip && state.inside) continue;
     stream(object.x,object.y,object.z);
     const {x,y,z}=object,band=levelAt(y),height=isShip?landHeight:0;
-    let targetY=y-height;
-    spans(x,z,0,"surfaces",band,box=>box.shape==="deckRelief" && box.y-box.h/2<=y,
-      (box,forward,across)=>{
-        targetY=Math.max(targetY,floorOf(box,forward,across));
-        return false;
-      });
     const bottom=isShip?-.65:.38,top=isShip?.65:1.69,radius=isShip?1.05:.34;
-    if(targetY>y-height && !collision(x,z,targetY+height+bottom,targetY+height+top,radius)) object.y=targetY+height;
-
-    if(band!==TOP || isShip && state.flying) continue;
+    const recover=(x: number,z: number,above: number)=>{
+      const floor=surface(x,z,y-height+above);
+      if(y-height-floor>70 || collision(x,z,floor+height+bottom,floor+height+top,radius)) return false;
+      Object.assign(object,{x,y:floor+height,z});
+      return true;
+    };
     const sector=sectors.get(chunkKey(chunkCoord(x),chunkCoord(z)));
+    if(!recover(x,z,.46) && sector){
+      const open=sector.bands.slice(band,band+2).some(list=>list.some(box=>
+        box.shape==="streetDeckOpening" && Math.abs(y-height-box.y-box.h/2)<52 &&
+        streetDeckHole((x-sector.ox-box.x)/box.w,(z-sector.oz-box.z)/box.d)));
+      if(open){
+        search: for(const step of [6,14,24,36]){
+          for(const [dx,dz] of [[-step,0],[step,0],[0,-step],[0,step]]){
+            if(recover(x+dx,z+dz,7)) break search;
+          }
+        }
+      }
+    }
+
+    if(state.reliefLayout===1 || band!==TOP) continue;
     const dock=sector?.themeDocks.find(d=>d.canyon==="surface");
     if(!dock || Math.abs(dock.y+height-y)>1 || Math.abs(x-dock.x)>145 || Math.abs(z-dock.z+25)>10) continue;
-    const floor=surface(x,z,y-height+12);
-    if(Math.abs(floor-(y-height))<=12 && !collision(x,z,floor+height+bottom,floor+height+top,radius)) object.y=floor+height;
+    const bridge=surface(x,z,y-height+12);
+    if(Math.abs(bridge-(y-height))<=12 && !collision(x,z,bridge+height+bottom,bridge+height+top,radius)) object.y=bridge+height;
     else Object.assign(object,{x:dock.x+(isShip?0:4),y:dock.y+height,z:dock.z});
   }
-  state.reliefLayout=1;
+  state.reliefLayout=2;
 }
 function start(reset=false){
   if(reset){

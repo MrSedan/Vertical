@@ -17,13 +17,13 @@ const towerNames=["Башня с террасами","Круглая башня"
 const storeyHeight=5.8;
 
 const towerStyles=[
-  {wall:[0x715249,0x846052,0x665d54,0x77705e], trim:0xff9b63, root:.46, neck:.79, shape:["","oct",""], warm:true},
-  {wall:[0x7e6250,0x8e7561,0x6f685c,0x876052], trim:0xffac60, root:.57, neck:.87, shape:["","",""], warm:true},
-  {wall:[0x626e72,0x7b7971,0x657376,0x7d625e], trim:0xff785c, root:.27, neck:.83, shape:["rotunda","rotunda","oct"], warm:true},
-  {wall:[0x52798f,0x6f99ac,0x597384,0x637b96], trim:0x82e8ff, root:.30, neck:.73, shape:["oct","","oct"], warm:false},
-  {wall:[0x9c8b73,0x78866f,0xa08c7b,0x859281], trim:0xffd095, root:.39, neck:.70, shape:["","oct",""], warm:true},
-  {wall:[0x7e86a2,0x8b9eb1,0x6f8f9b,0x887f9b], trim:0xbadfff, root:.23, neck:.86, shape:["oct","oct","rotunda"], warm:false},
-  {wall:[0xc3ac88,0x8ca4ab,0xaa9585,0xa0b2b5], trim:0xffd791, root:.31, neck:.81, shape:["rotunda","oct","rotunda"], warm:true}
+  {wall:[0x715249,0x846052,0x665d54,0x77705e], trim:0xff9b63, root:.46, neck:.79, warm:true},
+  {wall:[0x7e6250,0x8e7561,0x6f685c,0x876052], trim:0xffac60, root:.57, neck:.87, warm:true},
+  {wall:[0x626e72,0x7b7971,0x657376,0x7d625e], trim:0xff785c, root:.27, neck:.83, warm:true},
+  {wall:[0x52798f,0x6f99ac,0x597384,0x637b96], trim:0x82e8ff, root:.30, neck:.73, warm:false},
+  {wall:[0x9c8b73,0x78866f,0xa08c7b,0x859281], trim:0xffd095, root:.39, neck:.70, warm:true},
+  {wall:[0x7e86a2,0x8b9eb1,0x6f8f9b,0x887f9b], trim:0xbadfff, root:.23, neck:.86, warm:false},
+  {wall:[0xc3ac88,0x8ca4ab,0xaa9585,0xa0b2b5], trim:0xffd791, root:.31, neck:.81, warm:true}
 ];
 
 function dressTower(add: AddBox,band: number,x: number,z: number,side: number,y: number,h: number,w: number,d: number,direction: number){
@@ -87,14 +87,15 @@ function buildIndustrialBlock(add: AddBox,band: number,b: DistrictLot,detailed: 
   const wall=towerStyles[band].wall[b.tone],accent=level.light;
   add(x,-8,z,w,16,d,level.metal,MAT.concrete,true,true);
   add(edge+side*2,-.87,z,23,2,18.5,level.metal,MAT.deck,true,true,0,"",0,true);
-  add(x,height*.32,z,w,height*.64,d,wall,MAT.panel,true);
-  add(x,height*.80,z,w*.94,height*.34,d*.94,level.metal,MAT.steel,true,false,0,b.kind%2?"vault":"oct");
+  add(x,height*.32,z,w,height*.64,d,wall,MAT.panel,true,false,0,"industrialShell");
+  add(x,height*.80,z,w*.94,height*.34,d*.94,level.metal,MAT.steel,true,false,0,b.kind%2?"civicShell":"industrialShell");
   for(const s of [-1,1]){
     const v=z+s*d*.30;
     add(x+side*w*.17,height*.62,v,w*.38,height*.76,d*.22,level.metal,MAT.steel,true,false,0,"tank");
     add(x+side*w*.17,height*1.01,v,w*.35,1.22,d*.20,accent,MAT.light,false,false,0,"oct");
     add(x-side*w*.22,height*.62,v,w*.64,3.8,d*.10,0x59666e,MAT.steel);
-    if(detailed) add(edge-side*.7,height*.39,v,1.6,height*.76,d*.16,0x5b6262,MAT.steel,false,false,0,"oct");
+    add(edge+side*w*.11,height*.42,v,w*.25,height*.86,d*.16,0x4c5352,MAT.steel,false,false,0,"facadePier");
+    if(detailed) add(edge-side*.7,height*.39,v,.91,height*.60,d*.07,accent,MAT.light);
   }
   add(edge-side*2.35,3.55,z,4.7,1.1,14.4,0x40525e,MAT.steel);
   add(edge-side*4.74,4,z,.22,.48,12.7,accent,MAT.light);
@@ -177,69 +178,78 @@ function buildTower(add: AddBox,band: number,b: DistrictLot,detailed: boolean){
   const top=floors*storeyHeight;
   const split=(f: number)=>Math.round(floors*f)*storeyHeight;
   if(b.airEntry){
-    stack(lobby,split(.72),w,d*.91,"oct");
-    stack(split(.72),top,w*.62,d*.68,"oct",0,0,style.wall[(b.tone+1)%4],MAT.glasswall);
+    stack(lobby,split(.72),w,d*.91,"civicShell");
+    stack(split(.72),top,w*.62,d*.68,"towerShoulder",0,0,style.wall[(b.tone+1)%4],MAT.glasswall);
     const middle=top*.58;
     add(x+side*w*.39,middle,z,w*.23,top*.76,d*.43,body,MAT.steel,false,false,0,"blade",side*.19);
     if(detailed){
       add(x+side*w*.496,middle,z,.42,top*.61,d*.18,accent,MAT.light);
       if(b.airEntry==="middle"){
-        add(x,top+14,z,w*.26,29,d*.32,body,MAT.steel,true,false,0,"spire");
-        add(x,top+29,z,1.3,1.6,1.3,accent,MAT.light);
+        add(x,top+22,z,w*.32,45,d*.38,body,MAT.steel,true,false,0,"spireCrown");
+        add(x,top+44,z,1.3,1.6,1.3,accent,MAT.light);
       }
     }
     return;
   }
   if(band===1){
     stack(lobby,split(.68),w,d,kind%2?"":"oct");
-    stack(split(.68),top,w*.64,d*.80);
+    stack(split(.68),top,w*.72,d*.81,"towerShoulder");
   }else if(band===2){
     stack(lobby,split(.72),w*.88,d*.92,"rotunda");
     stack(split(.72),top,w*.56,d*.61,"rotunda");
-  }else if(band===4){
-    stack(lobby,split(.41),w,d,"oct");
-    stack(split(.41),split(.72),w*.80,d*.78,"oct");
-    stack(split(.72),top,w*.62,d*.61,"oct",0,0,style.wall[(b.tone+1)%4]);
   }else if(kind===0){
-    stack(lobby,split(.55),w,d);
-    stack(split(.55),top,w*.68,d*.86,"",side*w*.095,0,body,MAT.glasswall);
+    stack(lobby,split(.55),w,d,"industrialShell");
+    stack(split(.55),split(.79),w*.81,d*.86,"towerShoulder",side*w*.045,0,body,MAT.glasswall);
+    stack(split(.79),top,w*.59,d*.62,"civicShell",side*w*.095,0,style.wall[(b.tone+1)%4]);
   }else if(kind===1){
-    stack(lobby,split(.76),w*.96,d*.96,"rotunda",0,0,body,MAT.glasswall);
-    stack(split(.76),top,w*.65,d*.66,band>=5?"spire":"rotunda");
+    stack(lobby,split(.76),w*.96,d*.96,"civicShell",0,0,body,MAT.glasswall);
+    stack(split(.76),top,w*.73,d*.70,"spireCrown");
   }else if(kind===2){
     for(const s of [-1,1]){
       const high=s>0?top:split(.76);
-      stack(lobby,high,w*.93,d*.405,"oct",0,s*d*.255);
+      stack(lobby,high,w*.93,d*.405,"facadePier",0,s*d*.255);
     }
     const deck=split(.43);
     add(x,deck-.59,z,w*.55,4.2,d*.83,level.metal,MAT.steel,true);
     if(band>=3) add(x,split(.76)+17,z,w*.20,42,d*.64,body,MAT.steel,false,false,Math.PI/2,"crownArch");
   }else if(kind===3){
-    stack(lobby,split(.44),w*.87,d*.86,"oct",0,0,body,MAT.glasswall);
-    stack(split(.44),top,w*.95,d*.86,band>=3?"observatory":"",0,0,body,MAT.tower);
+    stack(lobby,split(.44),w*.87,d*.86,"facadePier",0,0,body,MAT.glasswall);
+    stack(split(.44),top,w*.95,d*.86,"civicShell",0,0,body,MAT.tower);
     for(const s of [-1,1]){
       add(x,lobby+5,z+s*d*.38,w+2,1.4,d*.16,level.metal,MAT.steel,true);
     }
   }else if(kind===4){
     stack(lobby,split(.42),w,d,"oct");
     stack(split(.42),split(.72),w*.78,d*.75,"oct",side*w*.035);
-    stack(split(.72),top,w*.57,d*.56,band>=5?"blade":"oct",side*w*.06);
+    stack(split(.72),top,w*.57,d*.56,"spireCrown",side*w*.06);
     if(band>=3) for(const offset of [-1,1]){
       add(x+side*w*.29,split(.55),z+offset*d*.31,w*.20,top*.72,d*.13,style.wall[(b.tone+1)%4],MAT.steel,false,false,0,"blade",offset*.19);
     }
   }else{
-    stack(lobby,split(.74),w*.91,d*.95,"rotunda",0,0,body,MAT.glasswall);
+    stack(lobby,split(.74),w*.91,d*.95,"civicShell",0,0,body,MAT.glasswall);
     stack(split(.74),top,w*.87,d*.91,"vault",0,0,body,MAT.tower);
+  }
+  if(band>=3){
+    const tier=split(kind===2?.62:.49);
+    for(const offset of kind===2?[-.25,.25]:[-.31,-.14,.14,.31]){
+      const zOffset=d*offset;
+      add(front+side*w*.135,(lobby+tier)/2,z+zOffset,w*.26,Math.max(3,tier-lobby),d*.055,
+        level.metal,MAT.steel,false,false,0,"facadePier");
+      if(detailed) add(front+side*w*.002,(lobby+tier)/2,z+zOffset,.42,Math.max(2,(tier-lobby)*.59),
+        Math.min(1.3,d*.028),accent,MAT.light);
+    }
   }
   if(!detailed) return;
   for(const s of [-1,1]){
+    add(front+side*.37,2.77,z+s*6.66,1.58,5.55,1.15,level.metal,MAT.steel,false,false,0,"oct");
     add(front-side*.45,2.18,z+s*5.7,.76,4.3,.52,accent,MAT.light);
   }
+  add(front+side*.37,5.62,z,1.58,1.12,14.4,level.metal,MAT.steel,false,false,Math.PI/2,"bulkhead");
   add(front-side*2.7,lobby*.59,z,7,1.5,16,level.metal,MAT.steel);
   add(front-side*6.28,lobby*.57,z,.31,.3,15.8,accent,MAT.light);
   add(front-side*6.48,lobby*.78,z,.24,2.5,11,0xffffff,MAT.sign+12);
-  const roofX=band>=3 && band!==4 && kind===0?x+side*w*.095:band>=3 && band!==4 && kind===4?x+side*w*.06:x;
-  const roofZ=band>=3 && band!==4 && kind===2?z+d*.255:z;
+  const roofX=band>=3 && kind===0?x+side*w*.095:band>=3 && kind===4?x+side*w*.06:x;
+  const roofZ=band>=3 && kind===2?z+d*.255:z;
   if(band===1){
     dressTower(add,band,x,z,side,lobby,Math.max(4,split(.68)-lobby),w,d,1);
     add(x,top+2.6,z,w*.54,5.2,d*.58,body,MAT.steel);
@@ -256,8 +266,8 @@ function buildTower(add: AddBox,band: number,b: DistrictLot,detailed: boolean){
     if(split(.72)>split(.41)) dressTower(add,band,x,z,side,split(.41),split(.72)-split(.41),w*.80,d*.78,1);
   }else{
     const crownBase=kind===5?top-(top-split(.74))*.25:top;
-    const crown=band===TOP?17:24;
-    add(roofX,crownBase+crown/2,roofZ,w*.27,crown,d*.22,style.wall[(b.tone+1)%4],MAT.steel,true,true,0,"vault");
+    const crown=band===TOP?Math.min(58,26+top*.055):23;
+    add(roofX,crownBase+crown/2,roofZ,w*.38,crown,d*.31,style.wall[(b.tone+1)%4],MAT.steel,true,true,0,kind===5?"vault":"spireCrown");
     add(roofX,crownBase+crown+2.5,roofZ,1.05,5,1.05,accent,MAT.light);
   }
   const balconyLevel=split(.55);
@@ -286,7 +296,8 @@ function buildShack(add: AddBox,b: DistrictLot,detailed: boolean){
       add(edge-side*.33,height*.63,z+s*d*.25,.26,.23,4.6,0xffa45f,MAT.light);
     }
   }
-  add(x+side*.8,height,z,w+2.7,1.35,d+2.3,tint,MAT.steel,true,true,lean,"canopy",lean);
+  add(x+side*.8,height,z,w+2.7,1.35,d+2.3,tint,MAT.steel,true,true,lean,"industrialShell",lean);
+  add(x+side*w*.18,height+2.4,z,w*.60,4.2,d*.74,colors[(b.tone+1)%4],MAT.steel,false,false,0,"industrialShell");
   add(edge-side*1.6,2.48,z,.54,.27,5,0xdc8661,MAT.light);
   if(detailed){
     add(x+side*w*.31,height+1.6,z-d*.32,1.5,3.8,1.5,0x514b44,MAT.steel);

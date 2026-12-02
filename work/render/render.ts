@@ -3,6 +3,7 @@ import metalTexture from "../assets/METAL.webp" with { type: "file" };
 import panelTexture from "../assets/PANEL.webp" with { type: "file" };
 import facadeTexture from "../assets/FACADE.webp" with { type: "file" };
 import asphaltTexture from "../assets/ASPHALT.webp" with { type: "file" };
+import orbitTexture from "../assets/ORBIT.webp" with { type: "file" };
 import signTexture from "../assets/SIGN.webp" with { type: "file" };
 import * as THREE from "three";
 import { requiredElement } from "../ui/dom.ts";
@@ -19,7 +20,7 @@ const view = requiredElement("view");
 const display = document.createElement("canvas");
 const context=display.getContext("webgl2",{antialias:devicePixelRatio<=1.5,powerPreference:"high-performance"});
 const webgl=Boolean(context);
-const webglEngine=context ? new THREE.WebGLRenderer({canvas:display,context}) : null;
+const webglEngine=context ? new THREE.WebGLRenderer({canvas:display,context,logarithmicDepthBuffer:true}) : null;
 let engine: Renderer | null=webglEngine;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(73,1,.46,6800);
@@ -80,6 +81,8 @@ const material = new THREE.ShaderMaterial({
     uRoomCenter:roomClipCenter,uRoomSize:roomClipSize,uRoomHeading:roomClipHeading
   },
   vertexShader:`
+    #include <common>
+    #include <logdepthbuf_pars_vertex>
     attribute float aKind, aVariation, aStorey, aOwner;
     attribute vec3 aTint;
     flat varying float vKind, vVariation, vStorey;
@@ -102,8 +105,10 @@ const material = new THREE.ShaderMaterial({
       vP=view.xyz;
       vWorld=(modelMatrix*instanceMatrix*vec4(position,1.0)).xyz;
       gl_Position=projectionMatrix*view;
+      #include <logdepthbuf_vertex>
     }`,
   fragmentShader:`
+    #include <logdepthbuf_pars_fragment>
     uniform sampler2D uConcrete, uMetal, uPanel, uAsphalt, uFacade, uSign;
     uniform vec3 uFog,uCityMist,uRoomCenter,uRoomSize;
     uniform float uMistTime;
@@ -139,36 +144,46 @@ const material = new THREE.ShaderMaterial({
         if(all(lessThan(abs(local),uRoomSize))) discard;
       }
       vec3 n=normalize(vNormal);
+      #include <logdepthbuf_fragment>
       vec3 face=abs(vFace);
       vec2 uv=face.y>.5?vLocal.xz:face.x>.5?vLocal.zy:vLocal.xy;
       float lambert=max(0.,dot(n,normalize(vec3(-.54,.73,.43))));
       float shade=mix(.40,.81,uWealth)+mix(.28,.50,uWealth)*lambert+.095*max(0.,n.y);
       vec3 paint=vPaint*shade;
       float d=length(vP);
-      if(abs(vStorey)>.5 && face.y<.64){
-        vec2 bay=vec2(uv.x/mix(3.2,6.6,vVariation)+.5,vHeight/abs(vStorey));
-        vec2 tile=abs(fract(bay)-.5);
-        float win=(1.-smoothstep(.31,.38,tile.x))*(1.-smoothstep(.24,.31,tile.y));
-        win*=1.-smoothstep(.26,.64,max(fwidth(bay.x),fwidth(bay.y)));
-        float pick=cellNoise(floor(bay),floor(vVariation*251.+.5));
-        vec3 emission=mix(vec3(.07,.34,.43),vec3(.62,.31,.11),step(vStorey<0.?.24:.74,pick));
-        paint=mix(paint,paint*.42+step(.56,pick)*emission*(.56+.46*uNight),win*.94);
-        paint*=1.-panelEdge(bay.y,.463)*.37;
+      if((abs(vStorey)>.5 || (vKind>1.5 && vKind<2.5) || (vKind>7.5 && vKind<8.5)) && face.y<.84){
+        float glass=step(7.5,vKind);
+        float floorHeight=abs(vStorey)>.5?abs(vStorey):mix(6.6,5.1,glass);
+        float bayWidth=mix(7.,15.,vVariation);
+        vec2 bay=vec2(uv.x/bayWidth,vHeight/floorHeight);
+        vec2 cell=floor(bay);
+        float shaft=cellNoise(vec2(cell.x,0.),floor(vVariation*251.+.5));
+        float block=cellNoise(vec2(cell.x,floor(cell.y/mix(3.,6.,shaft))),77.);
+        float pick=cellNoise(cell,135.);
+        vec2 f=abs(fract(bay)-.5);
+        vec2 frequency=fwidth(bay);
+        vec2 aa=clamp(frequency,.008,.34);
+        float bayReveal=1.-smoothstep(.29-aa.x,.34+aa.x,f.x);
+        float vertical=1.-smoothstep(.16-aa.x,.22+aa.x,f.x);
+        float slit=1.-smoothstep(.078-aa.y,.135+aa.y,f.y);
+        float narrow=1.-smoothstep(.061-aa.x,.111+aa.x,f.x);
+        float ribbon=vertical*slit;
+        float window=mix(ribbon,narrow*(1.-smoothstep(.35-aa.y,.46+aa.y,f.y)),step(.55,shaft));
+        float visible=1.-smoothstep(.16,.42,max(frequency.x,frequency.y));
+        float belt=panelEdge(bay.y/mix(4.,8.,shaft),.465);
+        vec3 glazing=mix(vec3(.026,.049,.069),vec3(.048,.085,.109),glass);
+        vec3 lamp=mix(vec3(.15,.43,.58),vec3(.66,.36,.15),step(vStorey<0.?.28:.70,shaft));
+        float surfaceGrain=texture2D(uFacade,uv/vec2(23.,17.)).r;
+        paint*=.82+shaft*.22+surfaceGrain*.13;
+        paint=mix(paint,paint*.42+glazing*.46,bayReveal*mix(.55,.89,block));
+        paint=mix(paint,glazing+lamp*step(.48,pick)*(.55+.67*uNight),window*visible*mix(.46,.93,block));
+        paint=mix(paint,paint*.53,belt*.74);
       } else if(vKind>8.5){
         float index=floor(vKind+.5)-9.;
         float u=face.x>.5?vUnit.z:vUnit.x;
         if(vFace.z<-.5||vFace.x>.5)u=1.-u;
         vec2 st=(vec2(clamp(u,.003,.997),clamp(vUnit.y,.003,.997))+vec2(mod(index,4.),3.-floor(index/4.)))/vec2(4.,4.);
         paint=pow(texture2D(uSign,st).rgb,vec3(2.2))*1.12;
-      } else if(vKind>7.5 && face.y<.75){
-        vec2 bay=uv/vec2(mix(4.5,9.,vVariation),mix(3.9,6.8,vVariation));
-        float mullion=panelEdge(bay.x,.459);
-        float belt=panelEdge(bay.y,.425);
-        float room=step(.73,cellNoise(floor(bay),floor(vVariation*251.+.5)));
-        vec3 facade=pow(texture2D(uFacade,uv/vec2(16.0,12.5)+vec2(vVariation,.13)).rgb,vec3(2.0));
-        vec3 pane=paint*vec3(.69,.85,.96)+facade*.21;
-        vec3 emission=mix(vec3(.29,.14,.071),vec3(.11,.29,.30),step(.49,vVariation));
-        paint=mix(pane+room*emission*(1.-uGrade*.4),paint*.84,max(mullion,belt));
       } else if(vKind>6.5 && vKind<7.5){
         float grain=texture2D(uAsphalt,uv*.27+vVariation).r;
         vec2 groove=abs(fract(mat2(.707,.707,-.707,.707)*uv*2.7)-.5);
@@ -199,18 +214,6 @@ const material = new THREE.ShaderMaterial({
         float panelTone=noise(floor(panel)+vVariation*197.);
         paint*=.49+grit*.84+panelTone*.17;
         paint*=1.-max(panelEdge(panel.x,.480),panelEdge(panel.y,.480))*(steel?.32:.20);
-      } else if(vKind<2.5 && vKind>1.5 && face.y<.5) {
-        vec2 cell=uv/vec2(mix(3.7,7.8,vVariation),mix(3.2,6.6,vVariation))+vec2(.31,.18);
-        vec2 f=abs(fract(cell)-.5);
-        float a=clamp(max(fwidth(cell.x),fwidth(cell.y)),.017,.23);
-        float windowMask=(1.-smoothstep(.28-a,.28+a,f.x))*(1.-smoothstep(.185-a,.185+a,f.y));
-        float row=noise(vec2(vVariation*43.,floor(cell.y)));
-        float col=cellNoise(floor(cell),floor(vVariation*251.+.5));
-        float room=step(.69,col)*step(.17,row);
-        vec3 emission=mix(vec3(.25,.68,.77),vec3(.96,.57,.27),step(.86,col));
-        paint*=.73+.19*row;
-        paint=mix(paint,paint*.42+emission*room*(.69+.38*uNight),windowMask*.80);
-        paint*=1.-smoothstep(.435,.49,f.x)*.22;
       } else if(vKind>2.5 && vKind<3.5){
         paint=vPaint*1.12+vec3(.035);
       } else if(vKind>4.5 && vKind<5.5) {
@@ -254,7 +257,7 @@ const material = new THREE.ShaderMaterial({
 });
 const sky = new THREE.Mesh(new THREE.SphereGeometry(6400,28,16),new THREE.ShaderMaterial({
   side:THREE.BackSide,depthWrite:false,
-  uniforms:{uGrade:grade,uFog:{value:fogTone},uNight:nightSky,uSpace:spaceMix,uAltitude:skyAltitude,uEnclosed:enclosedCity},
+  uniforms:{uGrade:grade,uFog:{value:fogTone},uNight:nightSky,uSpace:spaceMix,uAltitude:skyAltitude,uEnclosed:enclosedCity,uOrbitLights:{value:texture(orbitTexture)}},
   vertexShader:`
     varying vec3 vRay;
     void main(){
@@ -263,6 +266,7 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(6400,28,16),new THREE.Shader
     }`,
   fragmentShader:`
     uniform float uGrade,uNight,uSpace,uAltitude,uEnclosed;
+    uniform sampler2D uOrbitLights;
     uniform vec3 uFog;
     varying vec3 vRay;
     float hashSpace(vec2 p){
@@ -310,15 +314,12 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(6400,28,16),new THREE.Shader
         float t=radius*down-sqrt(max(0.,1.-radius*radius*(1.-down*down)));
         vec3 n=normalize(vec3(t*dir.x,radius+t*dir.y,t*dir.z));
         float day=smoothstep(-.28,.68,dot(n,sun));
-        vec2 district=n.xz*86.;
-        float outline=max(abs(fract(district.x)-.5),abs(fract(district.y)-.5));
-        float ward=hashSpace(floor(district)+4.);
-        float lights=step(.49,ward)*(1.-smoothstep(.392,.483,outline));
-        float street=(1.-smoothstep(.029,.11,abs(fract(district.x*3.+district.y*1.1)-.5)))*step(.38,ward);
-        float speck=hashSpace(floor(n.xz*693.+sin(n.z*42.)*3.1));
-        vec3 ground=mix(vec3(.009,.015,.029),vec3(.11,.18,.22),day);
-        ground+=lights*step(.44,speck)*vec3(.10,.059,.022)*(.55+.45*(1.-day));
-        ground+=street*vec3(.14,.089,.033)*(.34+.66*speck);
+        vec2 map=mat2(.91,-.41,.41,.91)*n.xz;
+        vec3 cities=texture2D(uOrbitLights,map*vec2(.5,-.5)+.5).rgb;
+        float clouds=smoothstep(.35,.8,sin(n.x*19.+sin(n.z*11.))*.44+sin(n.z*25.+n.x*9.)*.30);
+        vec3 ground=mix(vec3(.006,.010,.018),vec3(.11,.14,.18),day);
+        ground+=clouds*mix(vec3(.013,.018,.024),vec3(.11,.13,.14),day);
+        ground+=pow(cities,vec3(1.65))*(.86-.65*day)*(1.-.38*clouds);
         float rim=pow(1.-sqrt(clamp((down-limb)/(1.-limb),0.,1.)),5.);
         space=mix(ground,vec3(.039,.133,.237),rim*.70);
       }
@@ -360,15 +361,25 @@ const solidTint=new Float32Array(hullMesh.attributes.position.count*3).fill(1);
 hullMesh.setAttribute("aTint",new THREE.Float32BufferAttribute(solidTint,3));
 const vehicle = new THREE.Group();
 scene.add(vehicle);
-const hull=new THREE.Mesh(makeGeometry("pilot"),new THREE.MeshBasicMaterial({color:0xb8a095,vertexColors:true}));
+const hull=new THREE.Mesh(makeGeometry("pilot"),new THREE.MeshBasicMaterial({color:0x9caab2,vertexColors:true}));
 hull.scale.set(3.1,1.58,4.92);
 vehicle.add(hull);
 for(const s of [-1,1]){
-  const engineHousing=new THREE.Mesh(makeGeometry("oct"),new THREE.MeshBasicMaterial({color:0x566976}));
-  engineHousing.position.set(s*1.14,-.12,-1.23);
-  engineHousing.scale.set(.84,.71,2.38);
+  const engineHousing=new THREE.Mesh(makeGeometry("oct"),new THREE.MeshBasicMaterial({color:0x465b68}));
+  engineHousing.position.set(s*1.18,-.07,-1.17);
+  engineHousing.scale.set(.86,.64,2.61);
   engineHousing.userData.shape="oct";
   vehicle.add(engineHousing);
+  const fairing=new THREE.Mesh(makeGeometry("bridgeKeel"),new THREE.MeshBasicMaterial({color:0x768c98}));
+  fairing.position.set(s*1.06,.08,-.12);
+  fairing.scale.set(.93,.32,2.43);
+  fairing.userData.shape="bridgeKeel";
+  vehicle.add(fairing);
+  const vent=new THREE.Mesh(makeGeometry("bulkhead"),new THREE.MeshBasicMaterial({color:0x354956}));
+  vent.position.set(s*.82,.51,-1.23);
+  vent.scale.set(.32,.33,1.30);
+  vent.userData.shape="bulkhead";
+  vehicle.add(vent);
   for(const end of [-1,1]){
     const lamp=new THREE.Mesh(hullMesh,new THREE.MeshBasicMaterial({color:end<0?0xff785b:0xc2f7ff}));
     lamp.position.set(s*(end<0?1.14:.36),-.10,end<0?-2.43:2.17);
@@ -378,7 +389,17 @@ for(const s of [-1,1]){
   }
 }
 
-type RenderSector = { cx?: number; cz?: number; renderBaseY?: number; bands: WorldBox[][] };
+type RenderSector = { cx?: number; cz?: number; renderBaseY?: number; bands: WorldBox[][]; detailed?: boolean };
+type RenderSlice = { id: number; boxes: WorldBox[]; bottom: number; top: number };
+const SLICE_HEIGHT=768;
+const citySlices=new WeakMap<WorldBox[][],RenderSlice[]>();
+const coarseShapes: Record<string,string>={
+  streetDeck:"streetDeckLow", streetDeckOpening:"streetDeckLow", atriumPanel:"atriumPanel", shaftFoundation:"shaftFoundation",
+  deckHaunch:"bridgeKeel", towerShoulder:"flare", civicShell:"oct", facadePier:"oct", industrialShell:"oct",
+  spireCrown:"steeple", spire:"steeple", observatory:"oct", rotunda:"oct", vault:"oct", crownArch:"crownArch",
+  shaftWall:"shaftWall", shaftRail:"shaftRail", shaftGate:"shaftGate", shaftFloor:"shaftFloor",
+  oct:"oct", octRim:"octRim", rotundaRim:"octRim", bridgeKeel:"bridgeKeel", grade:"grade",
+};
 
 function renderSector(sector: RenderSector & { ox: number; oz: number }) {
   const group=new THREE.Group();
@@ -390,20 +411,53 @@ function renderSector(sector: RenderSector & { ox: number; oz: number }) {
 function activeBands(band: number){
   return [Math.max(0,band-1),Math.min(TOP,band+1)];
 }
-function drawBands(sector: RenderSector & { mesh: THREE.Group },band: number){
-  const [first,last]=activeBands(band);
-  for(const node of [...sector.mesh.children]){
-    if(node.userData.band>=first && node.userData.band<=last) continue;
-    removeBand(sector.mesh,node);
+function renderSlice(y: number){return Math.floor(y/SLICE_HEIGHT);}
+function renderShape(shape: string,detailed?: boolean){return detailed===false?coarseShapes[shape]??"":shape;}
+
+function visibleSlices(sector: RenderSector,band: number,slice?: number){
+  if(slice===undefined){
+    const [first,last]=activeBands(band),groups: RenderSlice[]=[];
+    for(let i=first;i<=last;i++){
+      if(sector.bands[i].length) groups.push({id:i,boxes:sector.bands[i],bottom:-Infinity,top:Infinity});
+    }
+    return groups;
   }
-  for(let i=first;i<=last;i++){
-    if(sector.mesh.children.some(node=>node.userData.band===i)) continue;
+  let slices=citySlices.get(sector.bands);
+  if(!slices){
+    const groups=new Map<number,RenderSlice>();
+    for(const level of sector.bands) for(const box of level){
+      const id=renderSlice(box.y);
+      let group=groups.get(id);
+      if(!group) groups.set(id,group={id,boxes:[],bottom:Infinity,top:-Infinity});
+      const extent=.5*(box.h+Math.abs(Math.sin(box.roll))*box.w);
+      group.bottom=Math.min(group.bottom,box.y-extent);
+      group.top=Math.max(group.top,box.y+extent);
+      group.boxes.push(box);
+    }
+    slices=[...groups.values()];
+    citySlices.set(sector.bands,slices);
+  }
+  const reach=sector.detailed?6800:1650;
+  const bottom=slice*SLICE_HEIGHT-reach,top=(slice+1)*SLICE_HEIGHT+reach;
+  return slices.filter(group=>group.top>=bottom && group.bottom<=top);
+}
+function drawBands(sector: RenderSector & { mesh: THREE.Group },band: number,slice?: number){
+  const groups=visibleSlices(sector,band,slice);
+  const needed=new Set(groups.map(group=>group.id));
+  const loaded=new Set<number>();
+  for(const node of [...sector.mesh.children]){
+    if(needed.has(node.userData.band)) loaded.add(node.userData.band);
+    else removeBand(sector.mesh,node);
+  }
+  for(const group of groups){
+    if(loaded.has(group.id)) continue;
     const node=new THREE.Group();
-    node.userData.band=i;
+    node.userData.band=group.id;
     const batches=new Map<string, WorldBox[]>();
-    for(const box of sector.bands[i]){
-      let batch=batches.get(box.shape);
-      if(!batch) batches.set(box.shape,batch=[]);
+    for(const box of group.boxes){
+      const shape=renderShape(box.shape,sector.detailed);
+      let batch=batches.get(shape);
+      if(!batch) batches.set(shape,batch=[]);
       batch.push(box);
     }
     for(const [shape,boxes] of batches){
@@ -472,7 +526,7 @@ export {
   roomClipCenter, roomClipSize, roomClipHeading, nightSky, spaceMix, skyAltitude, lightLevel,
   cityMist, mistTime, fogStrength, enclosedCity, cityEdge, layerAir, updateLayerAir, neighboringTier,
   reflectionMask, shadowStrength, shadowDepth, shadowMatrix, loader, material, sky, makeGeometry,
-  vehicle, hull, renderSector, activeBands, drawBands, removeBand, discardSector, resize,
+  vehicle, hull, renderSector, renderSlice, renderShape, visibleSlices, drawBands, removeBand, discardSector, resize,
   initializeRenderer,
 };
 export type { Renderer };

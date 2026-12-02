@@ -1,13 +1,11 @@
 import { buildCityDistrict, buildLeisurePromenade, districtSpan } from "./city-districts.ts";
 import { buildDeckServices, buildGrade, buildRaisedStreet } from "./concourses.ts";
 import { dressTower, storeyHeight, towerStyles } from "./districts.ts";
-import type { RaisedLot } from "./districts.ts";
-import { atriumWallDistance } from "./geometry.ts";
+import { atriumWallDistance, streetDeckHeight } from "./geometry.ts";
 import { complexAt } from "./layout.ts";
-import type { ConcoursePlan } from "./layout.ts";
 import { buildThemedDistrict } from "./themed-districts.ts";
 import {
-  LEVELS, RAIL_Y, RAIL_Z, SHAFT_Z, SIZE, STAIRS_BASE, STAIRS_DEPTH, STAIRS_END, STAIRS_START, STOP_X,
+  LEVELS, RAIL_Y, RAIL_Z, SHAFT_FOUNDATION_FRONT, SHAFT_FOUNDATION_HALF_WIDTH, SHAFT_Z, SIZE, STAIRS_BASE, STAIRS_DEPTH, STAIRS_END, STAIRS_START, STOP_X,
   STOP_Z, TOP,
 } from "./world-constants.ts";
 import {
@@ -79,8 +77,9 @@ function buildScrapyard(add: AddBox,seed: string,cx: number,cz: number,detailed:
   const colors=[0x554340,0x685044,0x5d5c51,0x474f4c,0x704d41,0x4e4541];
   for(let ix=-1;ix<=1;ix++) for(let iz=-1;iz<=1;iz++){
     const x=ix*143+lerp(-17,17,r()),z=iz*143+lerp(-17,17,r());
-    const height=lerp(11,28,r()),width=lerp(121,175,r()),depth=lerp(119,168,r());
-    add(x,CITY_FLOOR+height/2-2,z,width,height,depth,colors[Math.floor(r()*colors.length)],MAT.concrete,
+    const height=lerp(16,32,r()),width=lerp(121,175,r()),depth=lerp(119,168,r());
+    const floor=streetHeight(x,z,CITY_FLOOR,16,null);
+    add(x,floor+height/2-2,z,width,height,depth,colors[Math.floor(r()*colors.length)],MAT.concrete,
       false,false,(r()-.5)*.51,"flare");
     if(!detailed) continue;
     for(let i=0;i<13;i++){
@@ -88,45 +87,59 @@ function buildScrapyard(add: AddBox,seed: string,cx: number,cz: number,detailed:
       const base=height*(.84-Math.max(Math.abs(dx),Math.abs(dz))*.95);
       const h=lerp(1,8,r()),w=lerp(3,19,r()),d=lerp(3,20,r());
       const shape=["canopy","oct","tank",""][i%4];
-      add(x+width*dx,Math.min(WASTE_LIMIT-2,CITY_FLOOR+base+h*.3),z+depth*dz,w,h,d,
+      add(x+width*dx,Math.min(WASTE_LIMIT-2,floor+base+h*.3),z+depth*dz,w,h,d,
         colors[Math.floor(r()*colors.length)],MAT.steel,false,false,r()*6.28,shape,lerp(-.25,.25,r()));
     }
   }
 }
 
-function addDeckSlab(add: AddBox,shaft: Shaft | null,y: number,depth: number,tint: number){
-  const cutout: Footprint | null=shaft?{kind:"hole",x:shaft.x,z:shaft.z,r:shaft.r-.25}:null;
-  add(0,y-depth/2,0,SIZE,depth,SIZE,tint,MAT.concrete,
-    true,true,0,shaft?"surfaceDeck":"surfacePanel",0,true,cutout);
+const streetColumns=[-SIZE/2,-SHAFT_FOUNDATION_HALF_WIDTH,SHAFT_FOUNDATION_HALF_WIDTH,SIZE/2];
+const streetRows=[-SIZE/2,SHAFT_FOUNDATION_FRONT,112,SIZE/2];
+const streetTileHeight=(depth: number)=>Math.min(56,Math.max(42,depth+15));
+
+function streetHeight(x: number,z: number,y: number,depth: number,shaft: Shaft | null){
+  const column=streetColumns.findIndex(edge=>x<=edge),row=streetRows.findIndex(edge=>z<=edge);
+  if(column<1 || row<1 || shaft && column===2 && row===1) return y;
+  const left=streetColumns[column-1],right=streetColumns[column],back=streetRows[row-1],front=streetRows[row];
+  const sign=(column+row)%2===0?1:-1;
+  return y+streetTileHeight(depth)*(streetDeckHeight(sign*((x-left)/(right-left)-.5),sign*((z-back)/(front-back)-.5))-.5);
 }
 
-function buildDeckRelief(add: AddBox,seed: string,cx: number,cz: number,band: number,y: number,shaft: Shaft | null,buildings: RaisedLot[]=[],rim=false,plan: ConcoursePlan | null=null){
-  const r=randomFor(seed,cx,cz,"deck-relief/"+band+"/"+y);
-  const colors=band===TOP?[0x72828a,0x697980,0x8b857a]:[0x5b6468,0x657376,0x686967];
-  for(const s of [-1,1]) for(const dir of [-1,1]){
-    const lots=buildings.filter(b=>Math.sign(b.x)===s && Math.sign(b.z)===dir && !b.airEntry);
-    const inner=Math.max(shaft?135:96,...lots.map(b=>Math.abs(b.edge)+12));
-    const outer=217-lerp(0,8,r()),width=outer-inner;
-    const near=dir*(rim?166:lerp(12,27,r())),far=dir*lerp(209,217,r());
-    const depth=Math.abs(far-near);
-    const height=width<38?width*.29:lerp(.72,1,r())*(rim?9:band===TOP?30:band===0?17:18);
-    const amplitude=Math.min(height,depth*.13,width*.29);
-    if(width<21) continue;
-    add(s*(inner+outer)/2,y+amplitude/2,(near+far)/2,width,amplitude,depth,
-      colors[Math.floor(r()*colors.length)],MAT.concrete,true,true,r()<.5?0:Math.PI,"deckRelief",0,true,{kind:"relief"});
+function addStreetDeck(add: AddBox,x: number,z: number,w: number,d: number,y: number,depth: number,tint: number,reverse: boolean,walkable=true,open=false){
+  const h=streetTileHeight(depth);
+  add(x,y-h/2,z,w,h,d,tint,MAT.deck,true,walkable,reverse?Math.PI:0,
+    open?"streetDeckOpening":"streetDeck",0,true);
+  if(open){
+    for(const u of [0,.25]){
+      const bottom=y+h*(streetDeckHeight(u,.125)-.5);
+      add(x+u*w,bottom+.59,z+d*.125,.53,1.18,d*.25,0x596c74,MAT.steel,true);
+      add(x+u*w,bottom+1.23,z+d*.125,.35,.10,d*.246,0xffbb78,MAT.light);
+    }
   }
-  if(!plan?.accessRamp || band!==TOP) return;
-  for(const s of [-1,1]) for(const dir of [-1,1]){
-    if(shaft && (dir<0 || s>0)) continue;
-    const x=s*lerp(49,58,r()),z=dir*lerp(156,170,r());
-    const width=lerp(43,54,r()),depth=Math.min(lerp(59,73,r()),2*(204-Math.abs(z)));
-    const h=lerp(9,15,r());
-    const intersects=(left: number,right: number,front: number,back: number)=>x+width/2>left && x-width/2<right && z+depth/2>front && z-depth/2<back;
-    if(plan.joints.some(p=>intersects(p.x-p.w/2,p.x+p.w/2,p.z-p.d/2,p.z+p.d/2)) ||
-      [...plan.segments,{...plan.accessRamp,width:6.6}].some(({a,b,width})=>intersects(Math.min(a.x,b.x)-width/2,Math.max(a.x,b.x)+width/2,
-        Math.min(a.z,b.z)-width/2,Math.max(a.z,b.z)+width/2))) continue;
-    add(x,y+h/2,z,width,h,depth,s<0?0x6a777c:0x778783,MAT.concrete,true,true,
-      dir>0?0:Math.PI,"deckRelief",0,true,{kind:"relief"});
+}
+
+function addDeckSlab(add: AddBox,shaft: Shaft | null,y: number,depth: number,tint: number,walkable=true){
+  for(let row=1;row<streetRows.length;row++) for(let column=1;column<streetColumns.length;column++){
+    const left=streetColumns[column-1],right=streetColumns[column];
+    const back=streetRows[row-1],front=streetRows[row];
+    const x=(left+right)/2,z=(back+front)/2,w=right-left,d=front-back;
+    if(shaft && row===1 && column===2){
+      const cutout: Footprint={kind:"hole",x:shaft.x,z:shaft.z,r:shaft.r-.25};
+      add(x,y-depth/2,z,w,depth,d,tint,MAT.panel,true,true,0,"shaftFoundation",0,true,cutout);
+    }else{
+      const open=walkable && column===2 && row===2 && Boolean(shaft) && (depth===SURFACE_DEPTH || depth===48);
+      addStreetDeck(add,x,z,w,d,y,depth,tint,(column+row)%2!==0,walkable,open);
+      if(walkable && column!==2) deckHaunch(add,x,y-streetTileHeight(depth)*.54,z,w*.64,d*.67,depth,tint);
+    }
+  }
+}
+
+function deckHaunch(add: AddBox,x: number,y: number,z: number,w: number,d: number,depth: number,tint: number){
+  const drop=Math.min(22,depth*.72);
+  add(x,y-drop/2+.24,z,w,drop,d,tint,MAT.panel,true,false,0,"deckHaunch");
+  add(x,y-drop+.28,z,w*.28,.23,d*.56,0x829ba6,MAT.steel);
+  for(const offset of [-.21,.21]){
+    add(x,y-drop-.01,z+d*offset,w*.24,.34,2.1,0x7cc3d1,MAT.light);
   }
 }
 
@@ -139,14 +152,19 @@ function buildSurface(add: AddBox,seed: string,cx: number,cz: number,shaft: Shaf
     const x=sx*lerp(112,157,r()),z=sz*lerp(175,185,r());
     const light=0xf5c794;
     const tint=[0xa7a291,0x8c9391,0x99978c,0x9c9b8a][Math.floor(r()*4)];
-    add(x,-.86,z,69,2.9,19,0x656e70,MAT.steel,true,true,0,"",0,true);
+    add(x,-18,z,51,32,14,0x4c5e65,MAT.steel,true,false,0,"towerShoulder");
+    add(x,-.86,z,69,2.9,19,0x586974,MAT.deck,true,true,0,"bridgeKeel",0,true);
     for(const offset of [-21,0,20]){
       const h=lerp(3.2,12.5,r()),w=lerp(12,17,r());
-      add(x+offset,h/2+.48,z,w,h,13,tint,MAT.concrete,true,true,0,"",0,true);
+      add(x+offset,h/2+.48,z,w,h,13,tint,MAT.panel,true,true,0,"oct",0,true,{kind:"oct"});
       if(!detailed) continue;
-      add(x+offset,h+.77,z,w*.82,.51,12,0x5c6e73,MAT.steel);
-      add(x+offset,h*.65,z-sz*6.53,w*.67,.21,.19,light,MAT.light);
+      add(x+offset,h+1.10,z,w*.83,1.3,11.8,0x556b77,MAT.steel,false,false,0,"towerShoulder");
+      add(x+offset,h*.65,z-sz*6.53,w*.59,.52,.19,light,MAT.light);
+      for(const side of [-1,1]){
+        add(x+offset+side*w*.27,h*.42,z-sz*6.53,w*.075,h*.52,.31,0x4c616d,MAT.grating);
+      }
     }
+    if(detailed) add(x,-.79,z-sz*9.53,64,.28,.16,light,MAT.light);
   }
 }
 
@@ -189,11 +207,18 @@ function buildRidgeCanyon(add: AddBox,access: ClearanceBounds[],solids: WorldBox
     };
     wall(front+26,back,SURFACE_DECK,podium,z+dir*11,d*.70,level.wall,MAT.concrete,"flare");
     wall(front,back,podium-5,podium+18,z,d,level.metal,MAT.steel,"oct");
-    wall(front+7,back,podium+18,height*.59,z-dir*3,d*.93,paint,MAT.tower);
+    wall(front+7,back,podium+18,height*.59,z-dir*3,d*.93,paint,MAT.tower,dir>0?"civicShell":"facadePier");
     wall(front+21,back-6,height*.59,height*.87,z+dir*10,d*.73,paint,MAT.glasswall,"oct");
     wall(front+41,back-19,height*.86,height,z+dir*15,d*.48,level.wall,MAT.tower,dir>0?"spire":"blade");
     bankVolume(s*(front-.1),podium+12.1,z,.46,1.32,d*.87,accent,MAT.light);
     bankVolume(s*(front+6.6),height*.35,z-dir*d*.23,.66,height*.34,1.55,0xa9dfe9,MAT.light);
+    for(const offset of [-.24,.24]){
+      const pierZ=z+offset*d;
+      bankVolume(s*(front+8),height*.31,pierZ,19,height*.42,d*.10,level.metal,MAT.steel,
+        false,false,0,"towerShoulder");
+      if(detailed) bankVolume(s*(front-1.42),height*.28,pierZ,.47,height*.29,d*.035,
+        offset*s>0?0xa9ecff:accent,MAT.light);
+    }
     if(detailed){
       for(const row of [.28,.43]){
         bankVolume(s*(front+9),height*row,z-dir*d*.10,13,3.8,d*.73,level.metal,MAT.steel,false,false,0,"oct");
@@ -201,7 +226,7 @@ function buildRidgeCanyon(add: AddBox,access: ClearanceBounds[],solids: WorldBox
       }
     }
   }
-  add(0,y-1.6,z,43,3.2,17,level.metal,MAT.deck,true,true,0,"",0,true);
+  add(0,y-1.6,z,43,3.2,17,level.metal,MAT.deck,true,true,0,"bridgeKeel",0,true);
   for(const side of [-1,1]){
     const runs=side>0?[[-21,-5],[5,21]]:[[-21,21]];
     for(const [a,b] of runs){
@@ -217,7 +242,7 @@ function buildRidgeCanyon(add: AddBox,access: ClearanceBounds[],solids: WorldBox
     const terraceWidth=Math.min(33,(end-21)*.48),start=end-terraceWidth,center=(start+end)/2;
     const terraceY=y+(side<0?-8:11)*(start-21)/47;
     districtSpan(add,{x:side*21,y,z},{x:side*start,y:terraceY,z},10.8,level.metal,level.wall,accent,detailed);
-    add(side*center,terraceY-1.34,z,terraceWidth+.4,2.68,22,level.metal,MAT.deck,true,true,0,"",0,true);
+    add(side*center,terraceY-1.34,z,terraceWidth+.4,2.68,22,level.metal,MAT.deck,true,true,0,"bridgeKeel",0,true);
     for(const dir of [-1,1]){
       add(side*center,terraceY+.80,z+dir*10.6,terraceWidth,1.6,.47,level.metal,MAT.steel,true);
       add(side*center,terraceY+1.65,z+dir*10.6,terraceWidth,.14,.33,accent,MAT.light);
@@ -350,7 +375,11 @@ function buildCanyonDeck(add: AddBox,y: number,depth: number,tint: number,level:
   const sideWidth=SIZE/2-58;
   for(const s of [-1,1]){
     const edge=s*58;
-    add(s*(SIZE/2-sideWidth/2),y-depth/2,0,sideWidth,depth,SIZE,tint,MAT.concrete,true,true,0,"",0,true);
+    for(let i=1;i<streetRows.length;i++){
+      const back=streetRows[i-1],front=streetRows[i];
+      addStreetDeck(add,s*(SIZE/2-sideWidth/2),(back+front)/2,sideWidth,front-back,y,depth,tint,(i+s)%2===0);
+    }
+    for(const z of [-108,108]) deckHaunch(add,s*134,y-streetTileHeight(depth)*.54,z,104,150,depth,tint);
     if(!services) continue;
     for(const [from,to] of [[-SIZE/2,-166],[166,SIZE/2]]){
       add(edge,y+1.06,(from+to)/2,.41,2.12,to-from,level.metal,MAT.steel,true);
@@ -359,7 +388,7 @@ function buildCanyonDeck(add: AddBox,y: number,depth: number,tint: number,level:
   }
   if(services){
     // Keep the services hall and its two ramps on a real bridge between the two banks.
-    add(0,y-depth/2,48,116,depth,138,tint,MAT.concrete,true,true,0,"",0,true);
+    add(0,y-depth/2,48,116,depth,138,tint,MAT.concrete,true,true,0,"bridgeKeel",0,true);
     for(const z of [-20.6,116.6]){
       add(0,y+1.06,z,37,2.12,.41,level.metal,MAT.steel,true);
       if(detailed) add(0,y+2.16,z,37,.11,.37,level.light,MAT.light);
@@ -398,9 +427,9 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
       };
       // The service cores touch the deck. The wider blocks leave the lower access ways clear.
       if(foot) wall(176,216,-.001,.43,end*204,25,frame,MAT.steel);
-      wall(face+inset,back,foot?.18:.36,.61,z,d,faceColor,shell);
-      wall(face,back+2,foot?.36:.375,.78,z+end*4,d-14,frame,shell,height>.55?"oct":"");
-      wall(face+17,back+2,.75,roof?1.002:.91,z-end*8,d-21,faceColor,technical?MAT.steel:MAT.glasswall,height>.55?"blade":"");
+      wall(face+inset,back,foot?.18:.36,.61,z,d,faceColor,shell,technical?"industrialShell":"civicShell");
+      wall(face,back+2,foot?.36:.375,.78,z+end*4,d-14,frame,shell,height>.55?"facadePier":"towerShoulder");
+      wall(face+17,back+2,.75,roof?1.002:.91,z-end*8,d-21,faceColor,technical?MAT.steel:MAT.glasswall,height>.55?"spireCrown":"civicShell");
       if(roof){
         wall(face-9,216,.941,1.001,z,d+2,frame,MAT.steel);
         add(s*(face-9.2),y+span*.952,z,.47,1.9,d*.85,accent,MAT.light);
@@ -434,8 +463,16 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
   if(lowerAtrium || upperAtrium) return;
 
   const crossing=(z: number,at: number,d: number,thickness: number,color: number,material: number,width=201)=>{
-    add(0,y+span*at-thickness/2,z,width,thickness,d,color,material,true,true,0,"",0,true);
-    if(detailed) add(0,y+span*at-thickness+.58,z+d/2+.11,width-7,.73,.24,accent,MAT.light);
+    const bottom=y+span*at-thickness;
+    add(0,bottom+thickness/2,z,width,thickness,d,color,material,true,true,0,"bridgeKeel",0,true);
+    if(detailed){
+      for(const side of [-1,1]){
+        add(0,bottom+thickness*.76,z+side*d*.5,width-7,.73,.28,accent,MAT.light);
+        for(const x of [-.37,-.19,0,.19,.37]){
+          add(width*x,bottom+thickness*.63,z+side*d*.466,2.3,thickness*.64,d*.068,level.wall,MAT.steel);
+        }
+      }
+    }
   };
   crossing(seam-86,.25,17,10,level.metal,MAT.steel,229);
   const top=y+span*.70,landing=top+.021,absoluteTop=level.y+top;
@@ -514,17 +551,17 @@ function buildHangingTower(add: AddBox,band: number,x: number,z: number,w: numbe
   body(-.18,collar,1.08,1.02,type===1?"oct":"rotunda",level.metal,MAT.steel);
   add(x,anchor-collar-.10,z,w*1.085,1.49,d*1.026,accent,MAT.light,false,false,0,type===1?"octRim":"rotundaRim");
   if(type===0){
-    body(collar,height*.42,1.02,.92,"blade",tint);
+    body(collar,height*.42,1.02,.92,"spireCrown",tint);
     body(height*.42,height*.79,.58,.67,"oct",style.wall[1]);
   }else if(type===1){
-    body(collar,height*.28,1,.94,"oct",tint);
+    body(collar,height*.28,1,.94,"industrialShell",tint);
     body(height*.28,height*.78,.54,.42,"oct",style.wall[2]);
     for(const side of [-1,1]){
       body(height*.21,height*(side<0?.69:.60),.77,.31,"blade",tint,MAT.glasswall,side*d*.34);
       body(height*.21,height*.235,.79,.33,"oct",level.metal,MAT.steel,side*d*.34);
     }
   }else{
-    body(collar,height*.69,.93,.92,"observatory",style.wall[2],MAT.glasswall);
+    body(collar,height*.69,.93,.92,"civicShell",style.wall[2],MAT.glasswall);
     body(height*.62,height*.81,.60,.59,"vault",tint);
   }
   body(height*.75,height,tip,.71,type===1?"oct":"rotunda",tint,MAT.glasswall);
@@ -624,8 +661,8 @@ function buildDeckTowers(attach: AttachBuilding,seed: string,cx: number,cz: numb
         buildHangingTower(add,band,x,z,w,d,height,anchor,type,pad,face,sx,detailed);
         return;
       }
-      const caps=band===3?["blade","oct","spire"]:band===4?["vault","observatory","blade"]:["spire","vault","observatory"];
-      const shapeFor=(i: number)=>i===2 && !rooftop?caps[type]:!detailed && style.shape[i]==="rotunda"?"oct":style.shape[i];
+      const caps=["spireCrown","civicShell","facadePier"];
+      const shapeFor=(i: number)=>i===2 && !rooftop?caps[type]:i===0?"industrialShell":"towerShoulder";
       const section=(from: number,to: number,width: number,depth: number,shape: string,color: number)=>{
         add(x,anchor+direction*(from+to)/2,z,w*width,to-from,d*depth,color,MAT.tower,true,
           true,0,shape,0,false,null,style.warm?-storeyHeight:storeyHeight);
@@ -876,7 +913,6 @@ function buildIntermediateDecks(add: AddBox,attach: AttachBuilding,seed: string,
     }else{
       addDeckSlab(add,shaft,y,depth,tint);
     }
-    buildDeckRelief(add,seed,cx,cz,band,y,shaft,[],Boolean(theme));
     const streets: Omit<DistrictStreet, "band">[]=[];
     if(theme?.district){
       buildCityDistrict(add,attach,seed,cx,cz,theme,shaft,core,y+8,upper,detailed,themeDocks,places,streets);
@@ -951,7 +987,7 @@ function buildRail(add: AddBox,band: number,stop: boolean,detailed: boolean){
 }
 
 export {
-  supportSite, buildSupport, buildScrapyard, addDeckSlab, buildDeckRelief, buildSurface,
+  supportSite, buildSupport, buildScrapyard, addDeckSlab, streetHeight, buildSurface,
   buildRidgeCanyon, atriumCell, deckAltitude, intermediateDecks, deckSpacing, canyonSection,
   canyonAt, canyonVolumes, buildCanyonCanopy, buildAirCanyon, buildTowerLanding, buildDeckTowers,
   buildIntermediateDecks, buildRail,

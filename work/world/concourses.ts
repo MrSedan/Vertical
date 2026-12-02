@@ -88,7 +88,7 @@ function buildConcourse(add: AddBox,band: number,plan: Concourse,detailed: boole
     const x=(s.a.x+s.b.x)/2,z=(s.a.z+s.b.z)/2;
     const angle=Math.atan2(s.dx,s.dz);
     const y=from-.075+index*.0035;
-    add(x,y-1.42,z,s.width,2.84,s.length+1.4,level.metal,MAT.steel,true,true,angle,"",0,true);
+    add(x,y-1.42,z,s.width,2.84,s.length+1.4,level.metal,MAT.steel,true,true,angle,"bridgeKeel",0,true);
     add(x,y+.021,z,s.width-1.05,.04,s.length,tint,index%2?MAT.grating:MAT.deck,false,false,angle);
     const railLength=s.length-s.railStart-s.railEnd;
     if(railLength<2) continue;

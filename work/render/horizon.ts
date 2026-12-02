@@ -23,6 +23,8 @@ const horizon: {
   tiles: THREE.InstancedMesh | null; plates: Plate[];
 }={x:Infinity,z:Infinity,seed:null,kind:"",boxes:[],visible:false,sector:null,pending:[],tiles:null,plates:[]};
 
+let pendingQueue: typeof queue | undefined;
+let pendingCount=-1,pendingY=Infinity;
 function updateHorizon(p: Position){
   const band=levelAt(p.y);
   const visible=p.y<ORBIT_EDGE && Number.isFinite(streamX) && Number.isFinite(streamZ);
@@ -58,6 +60,7 @@ function updateHorizon(p: Position){
     horizon.kind=kind;
     horizon.boxes=boxes;
     horizon.plates=plates;
+    pendingCount=-1;
     if(webgl){
       const data={cx,cz,ox:cx*SIZE,oz:cz*SIZE,bands:LEVELS.map((_,i)=>i===band?boxes:[])};
       const sector={...data,mesh:renderSector(data)};
@@ -65,8 +68,13 @@ function updateHorizon(p: Position){
       horizon.sector=sector;
     }
   }
-  horizon.pending=queue.filter(tile=>!sectors.has(chunkKey(tile.x,tile.z)));
-  if(webgl) drawPendingDecks();
+  if(pendingQueue!==queue || pendingCount!==queue.length || pendingY!==origin.y){
+    pendingQueue=queue;
+    pendingCount=queue.length;
+    pendingY=origin.y;
+    horizon.pending=queue.filter(tile=>!sectors.has(chunkKey(tile.x,tile.z)));
+    if(webgl) drawPendingDecks();
+  }
   if(horizon.sector) horizon.sector.mesh.position.set(horizon.x*SIZE-origin.x,-origin.y,horizon.z*SIZE-origin.z);
 }
 
@@ -75,15 +83,24 @@ function buildDistantSurface(add: AddHorizonBox,cx: number,cz: number,y: number,
     const radius=Math.max(Math.abs(dx),Math.abs(dz));
     if(radius<=worldRadius) continue;
     const r=randomFor(state.seed,cx+dx,cz+dz,"distant-city");
-    const number=radius<=worldRadius+2?5:3;
+    const number=radius<=worldRadius+2?7:5;
+    for(const side of [-1,1]){
+      const base=lerp(15,42,r());
+      add(dx*SIZE+side*111,y+base*.5,dz*SIZE+lerp(-38,38,r()),188,base,279,
+        side<0?0x56616a:0x706d67,MAT.panel,radius>worldRadius+2?"":"industrialShell");
+    }
     for(let i=0;i<number;i++){
       const px=dx*SIZE+lerp(-148,148,r()),pz=dz*SIZE+lerp(-148,148,r());
       const wide=r()>.62;
       const w=lerp(36,wide?127:84,r()),d=lerp(34,wide?108:79,r());
       const h=lerp(27,wide?165:360,r()**1.35);
       const tint=[0x69717d,0x5d7884,0x797471,0x5b6673][Math.floor(r()*4)];
-      add(px,y+h/2,pz,w,h,d,tint,MAT.tower,r()>.67?"oct":"");
-      if(radius<=worldRadius+3 && r()>.44) add(px,y+h+9,pz,w*.65,18,d*.7,tint,MAT.steel,"flare");
+      const crown=r()>.67;
+      add(px,y+h/2,pz,w,h,d,tint,MAT.tower,radius>worldRadius+3?"":crown?"civicShell":"facadePier");
+      if(radius<=worldRadius+3 && r()>.44){
+        add(px,y+h+8,pz,w*.70,20,d*.71,tint,MAT.steel,"towerShoulder");
+        add(px,y+h+19,pz,w*.08,14,d*.1,0x899db0,MAT.steel,"spireCrown");
+      }
     }
   }
 }
@@ -102,12 +119,16 @@ function buildDistantDecks(add: AddHorizonBox,cx: number,cz: number,band: number
     }
     if(r()<.45){
       const y=lerp(floor+60,roof-30,r());
-      add(dx*SIZE,y,dz*SIZE,217,lerp(9,24,r()),23,tint,MAT.steel);
+      add(dx*SIZE,y,dz*SIZE,217,lerp(9,24,r()),23,tint,MAT.steel,"bridgeKeel");
     }
   }
 }
 
 function drawPendingDecks(){
+  if(!horizon.pending.length){
+    if(horizon.tiles) horizon.tiles.count=0;
+    return;
+  }
   if(!horizon.tiles){
     const geometry=makeGeometry("surfacePanel").clone(),size=2*(worldRadius*2+1)**2;
     geometry.setAttribute("aKind",new THREE.InstancedBufferAttribute(new Float32Array(size).fill(MAT.concrete),1));

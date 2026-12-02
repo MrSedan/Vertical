@@ -15,7 +15,7 @@ const uDepth: THREE.IUniform<THREE.DepthTexture | null>={value:null};
 const postUniforms={
   uColor,uDepth,uProjection:{value:camera.projectionMatrix},
   uInverseProjection:{value:camera.projectionMatrixInverse},uUp:{value:new THREE.Vector3()},
-  uSsr:{value:0},uRays:{value:0},uDay:{value:0},uLight:{value:new THREE.Vector2()}
+  uLogFar:{value:Math.log2(camera.far+1)},uSsr:{value:0},uRays:{value:0},uDay:{value:0},uLight:{value:new THREE.Vector2()}
 };
 let postResources: ReturnType<typeof startPost> | undefined;
 let shadowResources: {
@@ -49,10 +49,12 @@ function startPost(){
       uniform mat4 uProjection,uInverseProjection;
       uniform vec3 uUp;
       uniform vec2 uLight;
-      uniform float uSsr,uRays,uDay;
+      uniform float uLogFar,uSsr,uRays,uDay;
       varying vec2 vUV;
       vec3 unproject(vec2 uv,float depth){
-        vec4 p=uInverseProjection*vec4(uv*2.-1.,depth*2.-1.,1.);
+        float distance=exp2(depth*uLogFar)-1.;
+        float z=-uProjection[2][2]+uProjection[3][2]/distance;
+        vec4 p=uInverseProjection*vec4(uv*2.-1.,z,1.);
         return p.xyz/p.w;
       }
       vec2 onscreen(vec3 p){

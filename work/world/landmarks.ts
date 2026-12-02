@@ -33,11 +33,11 @@ function buildLandmark(add: AddBox,type: LandmarkType,spot: HorizontalPoint,side
       }
     }
     for(const z of [-40,40]){
-      roof(0,32,z,146,11,69,"canopy");
+      roof(0,32,z,146,17,69,"civicShell");
       strip(0,26.35,z+(z<0?16:-16),141,1.8);
       addLocal(0,36,z,112,7,23,0x72838a,MAT.glasswall);
     }
-    roof(0,42,0,138,9,37,"flare");
+    roof(0,49,0,142,23,41,"industrialShell");
     strip(0,37.18,0,131,1.4);
     panel(-72,18,0,8,29);
     for(const z of [-48,-24,24,48]){
@@ -59,9 +59,9 @@ function buildLandmark(add: AddBox,type: LandmarkType,spot: HorizontalPoint,side
     const h=admin?143:70;
     const pale=admin?0xa9a09a:0x858f99;
     for(const z of [-53,53]){
-      addLocal(12,h*.43,z,119,h*.86,33,pale,MAT.glasswall,true,true,0,"flare");
+      addLocal(12,h*.43,z,119,h*.86,33,pale,MAT.glasswall,true,true,0,"civicShell");
       addLocal(12,h*.87,z,122,8,36,trim,MAT.steel,true,true);
-      addLocal(16,h*.96,z,93,h*.22,29,pale,MAT.concrete,true,true,0,"oct");
+      addLocal(16,h*.96,z,93,h*.22,29,pale,MAT.concrete,true,true,0,"spireCrown");
       for(const x of [-60,-44,-28,-12,4,20,36,52]){
         pier(x,z*.67,3.4,admin?24:16,3.4,"oct");
         if(detailed) strip(x,4,z*.66,1.45,1.45);
@@ -71,7 +71,7 @@ function buildLandmark(add: AddBox,type: LandmarkType,spot: HorizontalPoint,side
     for(const z of [-36,36]) pier(36,z,13,beam,13);
     addLocal(32,beam+13,0,76,26,128,pale,MAT.concrete,true,true,0,"flare");
     addLocal(40,beam+39,0,62,29,100,trim,MAT.glasswall,true,true,0,"oct");
-    roof(41,beam+58,0,57,9,94,"flare");
+    roof(41,beam+60,0,62,16,94,"civicShell");
     roof(-59,18,0,14,4,110);
     for(const z of [-49,-27,27,49]) pier(-60,z,3.4,18,3.4,"oct");
     for(const z of [-23,23]){
@@ -85,7 +85,7 @@ function buildLandmark(add: AddBox,type: LandmarkType,spot: HorizontalPoint,side
     const terminal=type===2;
     for(const z of [-48,48]){
       for(const x of [-54,1,55]) pier(x,z,5.1,23,5.1,"oct");
-      roof(0,26,z,142,8,terminal?28:41,"canopy");
+      roof(0,26,z,142,11,terminal?28:41,terminal?"civicShell":"industrialShell");
       strip(0,21.6,z,129,1.6);
       floor(8,z,116,terminal?24:37);
       if(detailed){
@@ -97,7 +97,7 @@ function buildLandmark(add: AddBox,type: LandmarkType,spot: HorizontalPoint,side
       }
     }
     if(terminal){
-      roof(5,37,0,119,9,56,"flare");
+      roof(5,44,0,119,21,56,"spireCrown");
       for(const z of [-26,26]){
         addLocal(12,30,z,100,6.8,1,0x6a8a9b,MAT.glass);
         strip(5,25,z,106,1);
@@ -119,8 +119,8 @@ function buildLandmark(add: AddBox,type: LandmarkType,spot: HorizontalPoint,side
         addLocal(x,3.5,z*.55,1.3,7,1.3,0x637270,MAT.steel,false,false,0,"oct");
         addLocal(x,8.0,z*.55,8.5,7.0,9.1,0x648b6d,MAT.foliage,false,false,.35,"flare");
       }
-      roof(0,33,z,140,5,35,"canopy");
-      addLocal(0,35,z,115,5,29,0x68828c,MAT.glass);
+      roof(0,33,z,140,9,35,"civicShell");
+      addLocal(0,38,z,116,7,30,0x68828c,MAT.glasswall,false,false,0,"vault");
       strip(0,29.9,z,130,1.2);
     }
     for(const x of [-46,-17,18,51]) addLocal(x,.75,0,9,1.5,5,0x6e8e87,MAT.glass,true,true);
@@ -131,7 +131,7 @@ function buildLandmark(add: AddBox,type: LandmarkType,spot: HorizontalPoint,side
     for(const z of [-48,0,48]){
       addLocal(25,34,z,39,68,34,trim,MAT.steel,true,true,0,"tank");
       addLocal(25,51,z,41,4,36,light,MAT.light,false,false,0,"oct");
-      addLocal(22,79,z,12,25,11,concrete,MAT.concrete,true,false,0,"oct");
+      addLocal(22,79,z,17,34,14,concrete,MAT.concrete,true,false,0,"spireCrown");
       pier(-38,z,9,17,13,"oct");
       roof(-15,22,z,59,5,13);
       strip(-15,19,z,51,1.3);
@@ -153,7 +153,7 @@ function buildLandmark(add: AddBox,type: LandmarkType,spot: HorizontalPoint,side
     strip(x,38.8,0,2,122);
     addLocal(x,33,21,9,12,12,0x82685b,MAT.steel);
   }
-  roof(12,58,14,119,13,108,"flare");
+  roof(12,61,14,119,22,108,"industrialShell");
   panel(-67,20,0,8,34);
 }
 

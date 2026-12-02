@@ -3,7 +3,7 @@ import "../assets/modular-assets.js";
 import { models } from "../assets/asset-meshes.js";
 import {
   RAIL_Y, SHAFT_FLOOR_RADIUS, SHAFT_GATE, SHAFT_RADIUS, SHAFT_RAIL_RADIUS, SHAFT_WALL_RADIUS,
-  SHAFT_Z, SIZE, STAIRS_BASE, STAIRS_DEPTH,
+  SHAFT_Z, SHAFT_FOUNDATION_HALF_WIDTH, SHAFT_FOUNDATION_FRONT, SIZE, STAIRS_BASE, STAIRS_DEPTH,
 } from "./world-constants.ts";
 import { clamp } from "./world.ts";
 
@@ -22,9 +22,9 @@ function defineShape(name: string,points: number[][],faces: number[][],paint: nu
   });
   shapes[name]={points,faces,normals,paint,preserveWinding};
 }
-function defineRing(name: string,rings: [number, number][],angles: number[]){
+function defineRing(name: string,rings: [number, number, number?, number?][],angles: number[]){
   const count=angles.length;
-  const points=rings.flatMap(([y,s])=>angles.map(a=>[Math.cos(a)*s,y,Math.sin(a)*s]));
+  const points=rings.flatMap(([y,w,d=w,z=0])=>angles.map(a=>[Math.cos(a)*w,y,Math.sin(a)*d+z]));
   const faces=[Array.from({length:count},(_,i)=>i),Array.from({length:count},(_,i)=>points.length-1-i)];
   for(let j=0;j<rings.length-1;j++) for(let i=0;i<count;i++){
     const a=j*count+i,b=j*count+(i+1)%count;
@@ -51,6 +51,46 @@ defineRing("vault",[[-.5,.51],[-.20,.51],[.20,.44],[.41,.32],[.5,.14]],roundTowe
 defineRing("spire", [[-.5,.51],[-.35,.49],[-.05,.36],[.24,.23],[.5,.035]],roundTower);
 defineRing("observatory", [[-.5,.21],[-.34,.40],[-.10,.51],[.16,.52],[.39,.42],[.5,.20]],roundTower);
 defineRing("blade", [[-.5,.50],[-.23,.51],[.11,.40],[.38,.26],[.5,.10]],octagon);
+defineRing("towerShoulder", [[-.5,.54],[-.28,.54],[.19,.47],[.5,.40]],octagon);
+defineRing("spireCrown",[[-.5,.49],[-.39,.54],[-.21,.47],[.09,.29],[.37,.13],[.5,.045]],octagon);
+defineRing("civicShell",[[-.5,.53],[-.39,.53],[-.31,.45],[.12,.42],[.32,.49],[.5,.34]],roundTower);
+defineRing("facadePier",[[-.5,.33],[-.35,.53],[.30,.52],[.5,.26]],octagon);
+defineRing("industrialShell",[[-.5,.52],[-.27,.52],[-.13,.46],[.28,.46],[.5,.31]],octagon);
+const squareCorners=[Math.PI*.25,Math.PI*.75,Math.PI*1.25,Math.PI*1.75];
+const deckProfiles: Record<string, [number, number, number][]>={
+  deckHaunch:[[-.5,.25,.48],[-.28,.33,.62],[.16,.60,.69],[.5,Math.SQRT1_2,Math.SQRT1_2]],
+  bridgeKeel:[[-.5,.30,.68],[-.15,.62,.70],[.24,Math.SQRT1_2,Math.SQRT1_2],[.5,Math.SQRT1_2,Math.SQRT1_2]],
+};
+for(const [shape,profile] of Object.entries(deckProfiles)) defineRing(shape,profile,squareCorners);
+
+defineRing("stationArmor",[[-.5,.42,.49],[-.37,.64,.65],[.27,.70,.70],[.5,.56,.655]],squareCorners);
+defineRing("stationCarapace",[[-.5,.51],[-.28,.56],[.03,.51],[.32,.36],[.5,.21]],roundTower);
+
+function deckProfileContains(shape: string,x: number,z: number,w: number,d: number,y: number,r: number){
+  const profile=deckProfiles[shape];
+  if(!profile || y>=.5) return true;
+  for(let i=1;i<profile.length;i++){
+    const [upper,width,depth]=profile[i];
+    if(y>upper) continue;
+    const [lower,baseW,baseD]=profile[i-1];
+    const t=clamp((y-lower)/(upper-lower),0,1);
+    return Math.abs(x)<(baseW+(width-baseW)*t)*Math.SQRT1_2*w+r &&
+      Math.abs(z)<(baseD+(depth-baseD)*t)*Math.SQRT1_2*d+r;
+  }
+  return true;
+}
+
+{
+  const outline=[[-.5,-.5],[.5,-.5],[.5,.29],[.37,.5],[-.37,.5],[-.5,.29]];
+  const points=[[-.5,1],[.14,1],[.5,.83]].flatMap(([z,scale])=>
+    outline.map(([x,y])=>[x*scale,y*scale,z]));
+  const faces=[[5,4,3,2,1,0],[12,13,14,15,16,17]];
+  for(let row=0;row<2;row++) for(let i=0;i<6;i++){
+    const a=row*6+i,b=row*6+(i+1)%6;
+    faces.push([a,b,b+6,a+6]);
+  }
+  defineShape("bulkhead",points,faces);
+}
 
 function defineCrownArch(){
   const points=[],faces=[];
@@ -75,35 +115,58 @@ for(const [name,[points,polygons,paints]] of Object.entries(models)) defineShape
 defineShape("surfacePanel",BOX_POINTS,BOX_FACES.slice(2,4).map(face=>[...face]));
 
 const TERRACE_CROWN=.78;
-const terraceCorners=[Math.PI*.25,Math.PI*.75,Math.PI*1.25,Math.PI*1.75];
-defineRing("terrace", [[-.5,Math.SQRT1_2],[.5,Math.SQRT1_2*TERRACE_CROWN]],terraceCorners);
+defineRing("terrace", [[-.5,Math.SQRT1_2],[.5,Math.SQRT1_2*TERRACE_CROWN]],squareCorners);
 defineShape("grade",BOX_POINTS.map(([x,y,z])=>[x,z<0 && y>0?-.30:z>0 && y<0?.30:y,z]),BOX_FACES.map(face=>[...face]));
 
-const reliefProfile=[
+const streetProfile=[
   [0,0,0,0,0],
-  [0,.16,.54,.42,0],
-  [0,.38,.94,.76,0],
-  [0,.20,.65,.65,0],
-  [0,0,0,0,0]
+  [0,.38,.38,.20,0],
+  [0,.38,1,.62,0],
+  [0,.38,1,.62,0],
+  [0,0,0,0,0],
 ];
-{
-  const points=reliefProfile.flatMap((row,z)=>row.map((height,x)=>[x/4-.5,height-.5,z/4-.5]));
-  const faces=[];
-  for(let z=0;z<4;z++) for(let x=0;x<4;x++){
-    const a=z*5+x;
-    for(const face of [[a,a+5,a+1],[a+1,a+5,a+6]]){
-      if(face.some(i=>points[i][1]>-.5)) faces.push(face);
+const streetDepth=.28;
+const streetDrop=1-streetDepth;
+function defineStreetDeck(name: string,profile: number[][],open=false){
+  const size=profile.length;
+  const top=profile.flatMap((row,z)=>row.map((drop,x)=>[x/(size-1)-.5,.5-drop*streetDrop,z/(size-1)-.5]));
+  const points=[...top,...top.map(([x,y,z])=>[x,y-streetDepth,z])];
+  const count=top.length,faces=[],paint=[];
+  for(let z=0;z<size-1;z++) for(let x=0;x<size-1;x++){
+    const a=z*size+x;
+    if(open && x===2 && z===2){
+      for(const [i,j] of [[a,a+1],[a+1,a+size+1],[a+size+1,a+size],[a+size,a]]){
+        faces.push([i,i+count,j+count,j]);
+        paint.push([.54,.59,.63]);
+      }
+      continue;
+    }
+    for(const face of [[a,a+size,a+1],[a+1,a+size,a+size+1]]){
+      faces.push(face);
+      const depth=face.reduce((sum,i)=>sum+profile[Math.floor(i/size)][i%size],0)/3;
+      paint.push(depth>.65?[.63,.69,.66]:depth>.23?[.84,.77,.66]:[.91,.96,1]);
+      faces.push(face.map(i=>i+count).reverse());
+      paint.push([.63,.67,.67]);
     }
   }
-  defineShape("deckRelief",points,faces,null,true);
+  defineShape(name,points,faces,paint,true);
 }
-function reliefHeight(x: number,z: number){
+defineStreetDeck("streetDeck",streetProfile);
+defineStreetDeck("streetDeckOpening",streetProfile,true);
+defineStreetDeck("streetDeckLow",[[0,0,0],[0,.66,0],[0,0,0]]);
+
+function streetDeckHole(x: number,z: number,dx=0,dz=0){
+  return x>dx && x<.25-dx && z>dz && z<.25-dz;
+}
+
+function streetDeckHeight(x: number,z: number){
   const u=clamp((x+.5)*4,0,4),v=clamp((z+.5)*4,0,4);
   const i=Math.min(3,Math.floor(u)),j=Math.min(3,Math.floor(v));
   const a=u-i,b=v-j;
-  const north=reliefProfile[j],south=reliefProfile[j+1];
+  const [north,south]=[streetProfile[j],streetProfile[j+1]];
   const nw=north[i],ne=north[i+1],sw=south[i],se=south[i+1];
-  return a+b<=1?nw+(ne-nw)*a+(sw-nw)*b:se+(sw-se)*(1-a)+(ne-se)*(1-b);
+  const drop=a+b<=1?nw+(ne-nw)*a+(sw-nw)*b:se+(sw-se)*(1-a)+(ne-se)*(1-b);
+  return .5-streetDrop*drop;
 }
 
 const stairLow=-.5+STAIRS_DEPTH/(RAIL_Y-STAIRS_BASE+STAIRS_DEPTH);
@@ -164,25 +227,29 @@ function roundAngles(steps: number,extras: number[]){
   }
   return angles.sort((a,b)=>a-b);
 }
-const shaftCenterZ=SHAFT_Z/SIZE;
+const shaftFoundationDepth=SIZE/2+SHAFT_FOUNDATION_FRONT;
+const shaftFoundationZ=SHAFT_FOUNDATION_FRONT-shaftFoundationDepth/2;
 const shaftAngles=roundAngles(48,[
   -SHAFT_GATE,SHAFT_GATE,Math.PI-SHAFT_GATE,Math.PI+SHAFT_GATE,
-  ...[-.5,.5].flatMap(x=>[-.5,.5].map(z=>Math.atan2(z-shaftCenterZ,x)))
+  ...[-SHAFT_FOUNDATION_HALF_WIDTH,SHAFT_FOUNDATION_HALF_WIDTH].flatMap(x=>
+    [-SIZE/2,SHAFT_FOUNDATION_FRONT].map(z=>Math.atan2(z-SHAFT_Z,x)))
 ]);
 
-function defineShaftShape(name: string,inner: number,doors=false,square=false){
-  const zCenter=square?shaftCenterZ:0;
+function defineShaftShape(name: string,inner: number,doors=false,foundation=false){
   // Share the shaft profile so adjacent segments meet along the same edge.
   const angles=shaftAngles;
   const points=[],faces=[];
   for(const angle of angles){
     const cos=Math.cos(angle),sin=Math.sin(angle);
-    const outer=square?Math.min(
-      Math.abs(cos)<1e-8?Infinity:.5/Math.abs(cos),
-      Math.abs(sin)<1e-8?Infinity:((sin>0?.5:-.5)-zCenter)/sin
+    const outer=foundation?Math.min(
+      Math.abs(cos)<1e-8?Infinity:SHAFT_FOUNDATION_HALF_WIDTH/Math.abs(cos),
+      Math.abs(sin)<1e-8?Infinity:((sin>0?SHAFT_FOUNDATION_FRONT:-SIZE/2)-SHAFT_Z)/sin
     ):.5;
-    points.push([inner*cos,-.5,zCenter+inner*sin],[inner*cos,.5,zCenter+inner*sin],
-      [outer*cos,-.5,zCenter+outer*sin],[outer*cos,.5,zCenter+outer*sin]);
+    const xScale=foundation?1/(2*SHAFT_FOUNDATION_HALF_WIDTH):1;
+    const zScale=foundation?1/shaftFoundationDepth:1;
+    const zCenter=foundation?SHAFT_Z-shaftFoundationZ:0;
+    points.push([inner*cos*xScale,-.5,(zCenter+inner*sin)*zScale],[inner*cos*xScale,.5,(zCenter+inner*sin)*zScale],
+      [outer*cos*xScale,-.5,(zCenter+outer*sin)*zScale],[outer*cos*xScale,.5,(zCenter+outer*sin)*zScale]);
   }
   for(let i=0;i<angles.length;i++){
     const j=(i+1)%angles.length,a=i*4,b=j*4;
@@ -191,13 +258,13 @@ function defineShaftShape(name: string,inner: number,doors=false,square=false){
       continue;
     }
     faces.push([a+1,b+1,b+3,a+3],[a,a+2,b+2,b],[a,b,b+1,a+1]);
-    if(!square) faces.push([a+2,a+3,b+3,b+2]);
+    if(!foundation) faces.push([a+2,a+3,b+3,b+2]);
     if(doors && Math.abs(Math.abs(Math.sin(angles[i]))-Math.sin(SHAFT_GATE))<1e-8) faces.push([a,a+1,a+3,a+2]);
     if(doors && Math.abs(Math.abs(Math.sin(angles[j]))-Math.sin(SHAFT_GATE))<1e-8) faces.push([b,b+2,b+3,b+1]);
   }
   defineShape(name,points,faces,null,true);
 }
-defineShaftShape("surfaceDeck",SHAFT_RADIUS/SIZE,false,true);
+defineShaftShape("shaftFoundation",SHAFT_RADIUS,false,true);
 defineShaftShape("shaftFloor",SHAFT_RADIUS/(2*SHAFT_FLOOR_RADIUS));
 defineShaftShape("shaftWall",SHAFT_RADIUS/(2*SHAFT_WALL_RADIUS));
 defineShaftShape("shaftGate",SHAFT_RADIUS/(2*SHAFT_WALL_RADIUS),true);
@@ -208,34 +275,53 @@ function defineTrafficHull(name: string,sections: [number, number, number, numbe
     [-w*.72,bottom,z],[w*.72,bottom,z],[w,shoulder,z],[w*.73,roof,z],[-w*.73,roof,z],[-w,shoulder,z]
   ]);
   const count=points.length;
-  const faces=[[0,1,2,3,4,5],[count-1,count-2,count-3,count-4,count-5,count-6]];
+  const faces=[[5,4,3,2,1,0],[count-6,count-5,count-4,count-3,count-2,count-1]];
   const paint=[[.46,.54,.56],[.19,.33,.41]];
   for(let row=0;row<sections.length-1;row++){
     for(let i=0;i<6;i++){
       const a=row*6+i,b=row*6+(i+1)%6;
-      faces.push([a,a+6,b+6,b]);
-      paint.push(windowFaces.includes(row) && (i===2 || i===4)?[.19,.35,.43]:i===0?[.40,.49,.51]:[1,.92,.79]);
+      faces.push([a,b,b+6,a+6]);
+      paint.push(windowFaces.includes(row) && i>=2 && i<=4?[.18,.36,.45]:
+        i===0?[.35,.44,.49]:i===1 || i===5?[.60,.70,.72]:[1,.94,.87]);
     }
   }
-  defineShape(name,points,faces);
-  shapes[name].paint=paint;
+  defineShape(name,points,faces,paint,true);
 }
 defineTrafficHull("courier",[
-  [-.5,.39,-.27,.0,.10],[-.27,.50,-.32,.09,.49],[.15,.42,-.33,.06,.47],[.5,.22,-.18,.00,.13]
-],[1,2]);
+  [-.5,.32,-.26,.08,.20],[-.30,.50,-.39,.06,.29],[-.12,.43,-.42,.09,.49],
+  [.15,.34,-.34,.08,.43],[.37,.38,-.24,.02,.15],[.5,.24,-.17,.01,.09]
+],[2,3]);
+defineTrafficHull("speeder",[
+  [-.5,.43,-.32,.10,.26],[-.31,.50,-.48,.13,.42],[-.05,.43,-.47,.11,.50],
+  [.17,.39,-.34,.10,.46],[.36,.41,-.29,.06,.21],[.5,.29,-.19,.02,.12]
+],[2,3]);
+defineTrafficHull("shuttle",[
+  [-.5,.39,-.36,.17,.31],[-.31,.50,-.49,.20,.43],[-.02,.46,-.50,.19,.50],
+  [.21,.37,-.40,.12,.43],[.40,.34,-.30,.06,.28],[.5,.23,-.19,.03,.15]
+],[2,3,4]);
 defineTrafficHull("liner",[
-  [-.5,.40,-.44,.15,.41],[-.39,.50,-.5,.21,.50],[.29,.50,-.5,.23,.50],[.5,.31,-.27,.11,.34]
-],[1,2]);
+  [-.5,.36,-.31,.20,.32],[-.40,.47,-.44,.22,.47],[-.20,.50,-.50,.24,.50],
+  [.28,.50,-.46,.24,.49],[.42,.37,-.34,.20,.40],[.5,.29,-.24,.14,.24]
+],[1,2,3,4]);
 defineTrafficHull("freighter",[
-  [-.5,.46,-.44,.36,.48],[-.34,.50,-.49,.38,.50],[.11,.50,-.49,.37,.50],[.25,.44,-.45,.09,.27],[.5,.31,-.33,.08,.23]
+  [-.5,.42,-.32,.19,.27],[-.35,.50,-.50,.32,.50],[.06,.50,-.50,.32,.50],
+  [.24,.40,-.45,.11,.34],[.40,.41,-.39,.10,.31],[.5,.27,-.28,.07,.22]
 ],[3]);
 
 defineTrafficHull("pilot",[
-  [-.5,.41,-.37,.11,.21],[-.31,.50,-.45,.19,.38],[-.05,.44,-.41,.19,.48],
-  [.21,.32,-.34,.10,.46],[.5,.11,-.18,.01,.15]
+  [-.5,.37,-.30,.11,.22],[-.31,.46,-.45,.16,.34],[-.09,.40,-.41,.20,.50],
+  [.17,.35,-.34,.12,.46],[.35,.45,-.29,.06,.27],[.5,.23,-.15,.02,.14]
 ],[2,3]);
+defineTrafficHull("orbitalCourier",[
+  [-.5,.39,-.30,.12,.20],[-.29,.50,-.48,.18,.38],[-.07,.33,-.38,.19,.50],
+  [.24,.27,-.29,.12,.43],[.43,.30,-.20,.07,.25],[.5,.19,-.12,.02,.15]
+],[2,3]);
+defineTrafficHull("orbitalFreighter",[
+  [-.5,.41,-.39,.12,.23],[-.37,.50,-.50,.31,.48],[-.14,.50,-.50,.32,.50],
+  [.16,.43,-.47,.26,.45],[.32,.35,-.39,.08,.27],[.46,.37,-.31,.06,.25],[.5,.29,-.26,.05,.18]
+],[4]);
 
 export {
-  BOX_POINTS, shapes, OCT_EDGE, OCT_DIAGONAL, TERRACE_CROWN, reliefHeight, atriumWallDistance,
-  atriumHalfWidth,
+  BOX_POINTS, shapes, OCT_EDGE, OCT_DIAGONAL, TERRACE_CROWN, atriumWallDistance,
+  atriumHalfWidth, deckProfileContains, streetDeckHeight, streetDeckHole, streetDepth,
 };

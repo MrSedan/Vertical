@@ -11,10 +11,10 @@ import { complexAt, concoursePlan } from "./layout.ts";
 import { buildDeck, buildShaftTerminal } from "./shafts.ts";
 import { buildSpaceport, surfaceShuttlePier } from "./spaceport.ts";
 import {
-  addDeckSlab, buildAirCanyon, buildCanyonCanopy, buildDeckRelief, buildDeckTowers,
+  addDeckSlab, buildAirCanyon, buildCanyonCanopy, buildDeckTowers,
   buildIntermediateDecks, buildRail, buildRidgeCanyon, buildScrapyard, buildSupport, buildSurface,
   buildTowerLanding, canyonSection, canyonVolumes, deckAltitude, deckSpacing, intermediateDecks,
-  supportSite,
+  supportSite, streetHeight,
 } from "./structure.ts";
 import { LEVELS, SHAFT_RADIUS, SHAFT_Z, SIZE, TOP } from "./world-constants.ts";
 import type {
@@ -184,7 +184,11 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
         const upper=levelAt(box.y+ht/2-.065);
         for(let i=bottom;i<=upper;i++) solids[i].push(box);
       }
-      if(walkable) surfaces[levelAt(box.y+ht/2)].push(box);
+      if(walkable){
+        const high=levelAt(box.y+ht/2);
+        const low=shape.startsWith("streetDeck")?levelAt(box.y-ht/2):high;
+        for(let i=low;i<=high;i++) surfaces[i].push(box);
+      }
     };
 
     const attach: AttachBuilding=(building,build)=>{
@@ -274,12 +278,15 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
     const plan=concoursePlan(seed,cx,cz,band,shaft,complex,buildings);
     const square=top && (poiType===4 || poiType===5 || hash(seed+"/"+cx+"/"+cz+"/public-square")%5===0);
     if(square) plan.accessRamp=publicSquareRamp(plan);
+    if(plan.accessRamp){
+      const a=plan.accessRamp.a;
+      a.y=streetHeight(a.x,a.z,SURFACE_DECK,top?SURFACE_DEPTH:DISTRICT_DEPTH,shaft);
+    }
     for(const b of buildings) if(b.type>=0){
       const place=places.find(item=>item.id===b.id);
       if(place) place.y+=b.raise;
     }
     plans.push(plan);
-    if(!complex && band>0) buildDeckRelief(add,seed,cx,cz,band,SURFACE_DECK,shaft,buildings,false,plan);
     buildSupport(add,attach,seed,cx,cz,band,core,detailed);
     buildConcourse(add,band,plan,detailed);
     if(top && shaft){
@@ -327,6 +334,10 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
           const outer=b.raise>21?198:218;
           const width=Math.min(b.w+10,2*TERRACE_CROWN*Math.min(Math.abs(center)-inner,outer-Math.abs(center)));
           addTerrace(add,center,b.z,base,b.raise-.22,width,depth,level.wall);
+        }
+        if(band>0){
+          const h=40+b.raise;
+          add(b.x,(b.raise-40)/2,b.z,b.w*.69,h,b.d*.66,level.metal,MAT.panel,true,false,0,"deckHaunch");
         }
         owner=buildingKey(b.id);
         register(b,b.edge-side*1.6,b.z);

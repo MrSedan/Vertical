@@ -24,6 +24,7 @@ MODELS = {
 
 def convert(archive, name, texture):
     vertices, uv, faces, paints = [], [], [], []
+    seen_faces = set()
     source = archive.read(f"Models/OBJ format/{name}.obj").decode()
     for line in source.splitlines():
         tags = line.split()
@@ -36,15 +37,21 @@ def convert(archive, name, texture):
         if tags[0] != "f":
             continue
         indices = [part.split("/") for part in tags[1:]]
-        faces.append([int(point[0]) - 1 for point in indices])
+        face = tuple(int(point[0]) - 1 for point in indices)
         coordinates = [uv[int(point[1]) - 1] for point in indices if point[1]]
         if coordinates:
             u, v = [sum(column) / len(column) for column in zip(*coordinates)]
             x = max(0, min(texture.width - 1, int(u * texture.width)))
             y = max(0, min(texture.height - 1, int((1 - v) * texture.height)))
-            paints.append([round(channel / 255, 4) for channel in texture.getpixel((x, y))])
+            paint = tuple(round(channel / 255, 4) for channel in texture.getpixel((x, y)))
         else:
-            paints.append([0.75, 0.80, 0.80])
+            paint = (0.75, 0.80, 0.80)
+        key = (face, paint)
+        if key in seen_faces:
+            continue
+        seen_faces.add(key)
+        faces.append(face)
+        paints.append(paint)
     axes = list(zip(*vertices))
     low, high = map(min, axes), map(max, axes)
     bounds = [(a, max(b - a, 1e-6)) for a, b in zip(low, high)]

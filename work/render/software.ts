@@ -1,3 +1,4 @@
+import orbitTexture from "../assets/ORBIT.webp" with { type: "file" };
 import concreteTexture from "../assets/CONCRETE.webp" with { type: "file" };
 import metalTexture from "../assets/METAL.webp" with { type: "file" };
 import panelTexture from "../assets/PANEL.webp" with { type: "file" };
@@ -16,7 +17,7 @@ import { orbitSectors, orbitTrafficParts } from "../game/orbit.ts";
 import { orbitViewActive, sectors } from "../game/play.ts";
 import { graphics } from "../ui/preferences.ts";
 import {
-  activeBands, camera, cityEdge, cityMist, enclosedCity, fogTone, grade, hiddenOwner, hull, layerAir,
+  camera, renderShape, renderSlice, visibleSlices, cityEdge, cityMist, enclosedCity, fogTone, grade, hiddenOwner, hull, layerAir,
   lightLevel, mistTime, neighboringTier, nightSky, origin, skyAltitude, spaceMix, vehicle, type Renderer,
 } from "./render.ts";
 import { residentParts, residentProfiles } from "../game/residents.ts";
@@ -27,7 +28,7 @@ import { MAT, clamp, hash, lerp, levelAt, smoothstep } from "../world/world.ts";
 type CanvasPolygon = {
   points: number[]; depth: number; fill: string; kind: number; distance: number;
   minX: number; maxX: number; minY: number; maxY: number; side: number; fog: number;
-  width: number; height: number; warm: boolean; closeSeam: boolean;
+  width: number; height: number; warm: boolean; closeSeam: boolean; fixedShading: boolean;
 };
 type CanvasFace = CanvasPolygon | {
   depth: number;
@@ -46,8 +47,14 @@ function canvasRenderer(): Renderer {
   const facade=assetImage(facadeTexture);
   const asphalt=assetImage(asphaltTexture);
   const signsImage=assetImage(signTexture);
-  const skylineShapes=new Set(["spire","observatory","crownArch","blade","grade","terrace","deckRelief","rotundaRim","octRim"]);
+  const skylineShapes=new Set(["spire","observatory","crownArch","blade","grade","terrace","streetDeck","stationArmor","stationCarapace","facadePier","industrialShell","civicShell","spireCrown","rotundaRim","octRim"]);
   const atlasWalk=assetImage(walkSheet);
+  const orbitLights=assetImage(orbitTexture);
+  const orbitBuffer=document.createElement("canvas");
+  const orbitContext=orbitBuffer.getContext("2d");
+  let orbitSource: ImageData | undefined;
+  let orbitFrame: ImageData | undefined;
+  let orbitProjection="";
   let concretePattern: CanvasPattern | null, metalPattern: CanvasPattern | null, panelPattern: CanvasPattern | null;
   let asphaltPattern: CanvasPattern | null, facadePattern: CanvasPattern | null;
   const faces=[
@@ -96,6 +103,52 @@ function canvasRenderer(): Renderer {
         ctx.fillStyle="#f8d4a7";ctx.fill();
       }
     }
+  }
+  function projectOrbitLights(distance: number,limb: number,world: number[]){
+    if(!orbitContext || !orbitLights.naturalWidth) return;
+    if(!orbitSource){
+      orbitBuffer.width=orbitLights.naturalWidth;
+      orbitBuffer.height=orbitLights.naturalHeight;
+      orbitContext.drawImage(orbitLights,0,0);
+      orbitSource=orbitContext.getImageData(0,0,orbitBuffer.width,orbitBuffer.height);
+    }
+    const width=Math.ceil(canvas.width/3),height=Math.ceil(canvas.height/3);
+    if(!orbitFrame || orbitFrame.width!==width || orbitFrame.height!==height){
+      orbitBuffer.width=width;
+      orbitBuffer.height=height;
+      orbitFrame=orbitContext.createImageData(width,height);
+    }
+    const key=[width,height,distance,centerX,centerY,focal,camera.rotation.x,camera.rotation.y,camera.rotation.z].join("/");
+    if(orbitProjection!==key){
+      orbitProjection=key;
+      const frame=orbitFrame.data,lights=orbitSource.data;
+      const sw=orbitSource.width,sh=orbitSource.height;
+      for(let y=0;y<height;y++){
+        const v=(centerY-(y+.5)*canvas.height/height)/focal;
+        for(let x=0;x<width;x++){
+          const u=((x+.5)*canvas.width/width-centerX)/focal;
+          const length=Math.hypot(u,v,1),down=-(world[1]*u+world[5]*v-world[9])/length;
+          const pixel=(y*width+x)*4;
+          if(down<=limb){
+            frame[pixel+3]=0;
+            continue;
+          }
+          const t=(distance*down-Math.sqrt(Math.max(0,1-distance*distance*(1-down*down))))/length;
+          const nx=t*(world[0]*u+world[4]*v-world[8]),nz=t*(world[2]*u+world[6]*v-world[10]);
+          const sx=clamp(Math.round((.5+.5*(.91*nx+.41*nz))*(sw-1)),0,sw-1);
+          const sy=clamp(Math.round((.5+.5*(.91*nz-.41*nx))*(sh-1)),0,sh-1);
+          const source=(sy*sw+sx)*4;
+          frame[pixel]=lights[source];
+          frame[pixel+1]=lights[source+1];
+          frame[pixel+2]=lights[source+2];
+          frame[pixel+3]=Math.round(204*smoothstep(limb,limb+.028,down));
+        }
+      }
+      orbitContext.putImageData(orbitFrame,0,0);
+    }
+    ctx.globalCompositeOperation="screen";
+    ctx.drawImage(orbitBuffer,0,0,canvas.width,canvas.height);
+    ctx.globalCompositeOperation="source-over";
   }
   function spaceBackground(){
     const space=spaceMix.value;
@@ -160,6 +213,7 @@ function canvasRenderer(): Renderer {
     earth.addColorStop(0,"#253d59");
     earth.addColorStop(1,"#122337");
     disc(limb,earth);
+    projectOrbitLights(distance,limb,world);
     ctx.globalAlpha=1;
   }
   function box(x: number,y: number,z: number,w: number,h: number,d: number,paint: number,kind: number,angle=0,shape="",roll=0,storey=0,pitch=0){
@@ -177,7 +231,7 @@ function canvasRenderer(): Renderer {
     const up=dy*cp+localZ*sp,forward=localZ*cp-dy*sp;
     const eyeX=-(localX*cr+up*sr)/w,eyeY=(localX*sr-up*cr)/h,eyeZ=-forward/d;
     const model=shape && shapes[shape];
-    const roof=shape==="surfaceDeck" || shape==="surfacePanel" || shape==="atriumPanel";
+    const roof=shape==="shaftFoundation" || shape.startsWith("streetDeck") || shape==="surfacePanel" || shape==="atriumPanel";
     const objects=model && (roof || shape==="atriumRim" || skylineShapes.has(shape) || distance<820 || model.paint || (model.preserveWinding && distance<1900)) ? model:null;
     const source=objects?objects.points:signs;
     while(corners.length<source.length) corners.push([0,0,0]);
@@ -232,8 +286,8 @@ function canvasRenderer(): Renderer {
         lerp(Math.min(r*light*Math.max(.17,tint[0]),255),fogRed*airTint,haze),
         lerp(Math.min(g*light*Math.max(.17,tint[1]),255),fogGreen*airTint,haze),
         lerp(Math.min(b*light*Math.max(.17,tint[2]),255),fogBlue*airTint,haze)
-      ),kind, distance, minX,maxX,minY,maxY, side:objects?-1:side, fog:haze, width:side<2?d:w,height:h,
-        warm:storey<0,closeSeam:roof && Math.abs(normal[1])>.8});
+      ),kind, distance, minX,maxX,minY,maxY, side:objects?(Math.abs(normal[1])>.83?normal[1]>0?3:2:-1):side, fog:haze, width:side<2?d:w,height:h,
+        warm:storey<0,closeSeam:roof && Math.abs(normal[1])>.8,fixedShading:shape.startsWith("shaft")});
     }
   }
   function pedestrian(p: (typeof pedestrians)[number]){
@@ -282,7 +336,7 @@ function canvasRenderer(): Renderer {
         ctx.restore();
       }
     }
-    if(p.distance<320 && wide>12 && tall>11){
+    if(!p.fixedShading && p.distance<320 && wide>12 && tall>11){
       const pavers=p.kind===MAT.steel && p.side===3 && p.width>20;
       const pattern=pavers?concretePattern:p.kind===MAT.panel?panelPattern:p.kind===MAT.steel?metalPattern:p.kind===MAT.grating?metalPattern:p.kind===MAT.glasswall?facadePattern:p.kind===MAT.deck?asphaltPattern:(p.kind===MAT.concrete || p.kind===MAT.tower)?concretePattern:null;
       if(pattern){
@@ -299,14 +353,14 @@ function canvasRenderer(): Renderer {
       const ox=p.points[0],oy=p.points[1];
       const ax=p.points[2]-ox,ay=p.points[3]-oy,bx=p.points[6]-ox,by=p.points[7]-oy;
       const axisA=Math.abs(ay)>Math.abs(by);
-      const columns=clamp(Math.round(p.width/4.5),2,16), rows=clamp(Math.round(p.height/6.2),2,33);
+      const columns=clamp(Math.round(p.width/(p.side<0?22:14)),1,p.side<0?4:12), rows=clamp(Math.round(p.height/8.4),2,28);
       if(Math.min(Math.hypot(ax,ay),Math.hypot(bx,by))<10) return;
       ctx.save();
       ctx.clip();
       ctx.globalAlpha=(1-p.fog)*.79;
       for(let row=1;row<=rows;row++){
         for(let col=1;col<=columns;col++){
-          if((col*17+row*11+row*col*7)%29>9) continue;
+          if((col*17+row*11+row*col*7)%29>10 || (col+row)%7===0) continue;
           const U=col/(columns+1), V=row/(rows+1);
           const u=axisA?V:U,v=axisA?U:V;
           const px=ox+ax*u+bx*v,py=oy+ay*u+by*v;
@@ -314,7 +368,8 @@ function canvasRenderer(): Renderer {
           const amber=p.warm?(col+row)%4!==0:(col+row)%4===0;
           ctx.fillStyle=amber?"#ffb676":"#97dfe9";
           const size=clamp(focal/p.distance*1.85,.85,12);
-          ctx.fillRect(px,py,size*1.41,size*.75);
+          const vertical=col%3===0;
+          ctx.fillRect(px,py,size*(vertical?.51:2.26),size*(vertical?1.54:.42));
         }
       }
       ctx.restore();
@@ -373,15 +428,16 @@ function canvasRenderer(): Renderer {
           }
         }
       }
-      const [firstBand,lastBand]=activeBands(levelAt(camera.position.y+origin.y));
+      const worldY=camera.position.y+origin.y,band=levelAt(worldY),slice=renderSlice(worldY);
       for(const sector of orbitViewActive?orbitSectors.values():sectors.values()){
         if("stations" in sector && !sector.visible) continue;
         const offX=sector.ox-origin.x,offZ=sector.oz-origin.z;
         if(!orbitViewActive && horizon.kind!=="surface" && Math.hypot(offX-camera.position.x,offZ-camera.position.z)>1810) continue;
-        for(let band=firstBand;band<=lastBand;band++) for(const b of sector.bands[band]){
+        const detailed="detailed" in sector?sector.detailed:undefined;
+        for(const {boxes} of visibleSlices(sector,band,detailed===undefined?undefined:slice)) for(const b of boxes){
           if(hiddenOwner.value && hiddenOwner.value===b.owner) continue;
           if(b.shape.startsWith("prop") && Math.hypot(b.x+offX-camera.position.x,b.y-origin.y-camera.position.y,b.z+offZ-camera.position.z)>214) continue;
-          if(b.shape==="surfacePanel" && (band===TOP ||
+          if(b.shape==="surfacePanel" && (levelAt(b.y)===TOP ||
               (Math.abs(b.y-origin.y-camera.position.y)<250 && Math.hypot(offX-camera.position.x,offZ-camera.position.z)<900))){
             const tile=SIZE/4;
             for(let iz=0;iz<4;iz++) for(let ix=0;ix<4;ix++){
@@ -392,7 +448,7 @@ function canvasRenderer(): Renderer {
           }
           const count=!b.shape&&(b.material===MAT.tower||b.material===MAT.glasswall)?Math.min(7,Math.ceil(b.h/355)):1;
           const height=b.h/count;
-          for(let sub=0;sub<count;sub++) box(b.x+offX,b.y-origin.y+(sub+.5-count/2)*height,b.z+offZ,b.w,height,b.d,b.color,b.material,b.angle,b.shape,b.roll,b.storey);
+          for(let sub=0;sub<count;sub++) box(b.x+offX,b.y-origin.y+(sub+.5-count/2)*height,b.z+offZ,b.w,height,b.d,b.color,b.material,b.angle,renderShape(b.shape,detailed),b.roll,b.storey);
         }
       }
       for(const part of orbitTrafficParts) box(part.x-origin.x,part.y-origin.y,part.z-origin.z,

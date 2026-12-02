@@ -53,7 +53,7 @@ function buildThemedDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx:
     floors:3,floorHeight:upper,w:84,d:86,type,pad,doors,walkIn:true},build=>{
     const put: AddBox=(u,h,v,...params)=>build(x+sx*u,y+h,z+v,...params);
     put(0,-5,0,92,10,89,wall,MAT.steel,true,true);
-    put(0,8.35,0,92,16.3,89,wall,MAT.glasswall,true);
+    put(0,8.35,0,92,16.3,89,wall,MAT.glasswall,true,false,0,"civicShell");
     put(-45,2.4,0,2.6,4.6,12,0x26343e,MAT.steel);
     put(-46.4,4.9,0,.4,.46,13,accent,MAT.light);
     put(-45,upper+2.28,0,2.6,4.6,9,0x334a54,MAT.steel);
@@ -201,8 +201,8 @@ function buildMegablock(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
     floors,floorHeight:rise,w:173,d:175,large:true,type:18,pad,doors,walkIn:true,
     section:[{until:9,w:173,d:175},{until:19,w:149,d:157},{until:26,w:127,d:135}]},build=>{
     const mass: AddBox=(u,h,z,...params)=>build(sx*u,y+h,z,...params);
-    mass(116,40.5,frontZ,176,81,174,wall,MAT.tower,true,false,0,"",0,false,null,-rise);
-    mass(116,126.5,frontZ,162,94,153,0x766d75,MAT.tower,true,false,0,"oct",0,false,null,-rise);
+    mass(116,40.5,frontZ,176,81,174,wall,MAT.tower,true,false,0,"industrialShell",0,false,null,-rise);
+    mass(116,126.5,frontZ,162,94,153,0x766d75,MAT.tower,true,false,0,"civicShell",0,false,null,-rise);
     mass(116,199.5,frontZ,140,52,132,0x665d6c,MAT.glasswall,true,false,0,"oct");
     for(const [z,u] of [[27,175],[142,165],[164,98]]){
       const size=34+r()*18,tower=142+r()*95;

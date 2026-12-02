@@ -65,7 +65,6 @@ type Place = Position & {
 
 type Footprint =
   | { kind: "oct" }
-  | { kind: "relief" }
   | { kind: "terrace" }
   | { kind: "ramp"; base: number; rise: number }
   | { kind: "atrium"; x: number; z: number; angle: number }
