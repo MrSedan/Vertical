@@ -427,8 +427,8 @@ function buildOrbitSector(seed: string,cx: number,cz: number){
       const mx=x-axisX*(length-.3)/2,mz=z-axisZ*(length-.3)/2;
       deck(mx,mz,axisX?length+1.5:10.4,axisX?10.4:length+1.5,6.6);
       for(const side of [-1,1]){
-        add(mx+axisZ*5.0,3.28,mz-axisX*5.0,.48,6.56,length+1.04,edge,MAT.panel,"",heading,true);
-        add(x+axisZ*4.74,2.58,z-axisX*4.74,.34,4.9,.55,accent,MAT.light,"",heading);
+        add(mx+axisZ*side*5.0,3.36,mz-axisX*side*5.0,.48,6.72,length+1.04,edge,MAT.panel,"",heading,true);
+        add(x+axisZ*side*4.74,2.58,z-axisX*side*4.74,.34,4.9,.55,accent,MAT.light,"",heading);
       }
       const hatchX=x-axisX*(length-.25),hatchZ=z-axisZ*(length-.25);
       add(hatchX,2.4,hatchZ,8.9,4.8,.53,0x526a75,MAT.steel,"bulkhead",heading);
