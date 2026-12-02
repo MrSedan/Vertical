@@ -1,13 +1,15 @@
+import type { LandmarkType } from "./districts.ts";
 import { MAT, SITES } from "./world.ts";
+import type { AddBox, HorizontalPoint } from "./world-types.ts";
 
-function buildLandmark(add,type,spot,side,concrete,trim,detailed){
+function buildLandmark(add: AddBox,type: LandmarkType,spot: HorizontalPoint,side: number,concrete: number,trim: number,detailed: boolean){
   const light=SITES[type].color;
-  const addLocal=(x,y,z,...args)=>add(spot.x+side*x,y,spot.z+z,...args);
-  const pier=(x,z,width,height,depth,shape="")=>addLocal(x,height/2,z,width,height,depth,trim,MAT.concrete,true,false,0,shape);
-  const roof=(x,y,z,width,height,depth,shape="")=>addLocal(x,y,z,width,height,depth,trim,MAT.steel,true,true,0,shape);
-  const strip=(x,y,z,width,depth)=>addLocal(x,y,z,width,.55,depth,light,MAT.light);
-  const panel=(x,y,z,height,depth)=>addLocal(x,y,z,.42,height,depth,0xffffff,MAT.sign+4+type);
-  const floor=(x,z,w,d)=>addLocal(x,.237,z,w,.08,d,concrete,MAT.concrete,true,true);
+  const addLocal: AddBox=(x,y,z,...args)=>add(spot.x+side*x,y,spot.z+z,...args);
+  const pier=(x: number,z: number,width: number,height: number,depth: number,shape="")=>addLocal(x,height/2,z,width,height,depth,trim,MAT.concrete,true,false,0,shape);
+  const roof=(x: number,y: number,z: number,width: number,height: number,depth: number,shape="")=>addLocal(x,y,z,width,height,depth,trim,MAT.steel,true,true,0,shape);
+  const strip=(x: number,y: number,z: number,width: number,depth: number)=>addLocal(x,y,z,width,.55,depth,light,MAT.light);
+  const panel=(x: number,y: number,z: number,height: number,depth: number)=>addLocal(x,y,z,.42,height,depth,0xffffff,MAT.sign+4+type);
+  const floor=(x: number,z: number,w: number,d: number)=>addLocal(x,.237,z,w,.08,d,concrete,MAT.concrete,true,true);
   addLocal(0,-3.81,0,151,8,154,trim,MAT.steel,true,true,0,"",0,true);
   addLocal(0,-18,0,126,22,129,concrete,MAT.concrete,true,false,0,"flare");
   addLocal(0,.21,0,147,.04,150,type===0?0x9b8676:0x9aa9a5,MAT.deck);

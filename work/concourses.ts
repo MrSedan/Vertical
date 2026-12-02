@@ -1,14 +1,16 @@
 import { TERRACE_CROWN } from "./geometry.ts";
+import type { Complex, Concourse, ConcoursePad, ConcoursePlan } from "./layout.ts";
 import { LEVELS, SIZE, TOP } from "./world-constants.ts";
 import { MAT, lerp, randomFor } from "./world.ts";
+import type { AddBox, AttachBuilding, Position, ThemeDock } from "./world-types.ts";
 
-function addTerrace(add,x,z,base,top,w,d,tint){
+function addTerrace(add: AddBox,x: number,z: number,base: number,top: number,w: number,d: number,tint: number){
   const height=top-base;
   add(x,base+height/2,z,w/TERRACE_CROWN,height,d/TERRACE_CROWN,tint,MAT.concrete,true,true,0,
     "terrace",0,true,{kind:"terrace"});
 }
 
-function buildGrade(add,a,b,width,color,light,detailed){
+function buildGrade(add: AddBox,a: Position,b: Position,width: number,color: number,light: number,detailed: boolean){
   const low=a.y<b.y?a:b,high=a.y<b.y?b:a;
   const dx=high.x-low.x,dz=high.z-low.z,length=Math.hypot(dx,dz);
   const rise=high.y-low.y,height=rise/.80,angle=Math.atan2(dx,dz);
@@ -31,13 +33,13 @@ function buildGrade(add,a,b,width,color,light,detailed){
   }
 }
 
-function buildConcourse(add,band,plan,detailed){
+function buildConcourse(add: AddBox,band: number,plan: Concourse,detailed: boolean){
   const level=LEVELS[band];
   const {dock,segments,joints,court,accessRamp}=plan;
   const tint=band>=4?0x9badab:0x68828a;
   const mark=band<3?0xffb581:0x9af5e3;
-  const pad=(p,landing)=>{
-    const put=(x,y,z,...args)=>add(x,y+(p.y??0),z,...args);
+  const pad=(p: ConcoursePad,landing: boolean)=>{
+    const put: AddBox=(x,y,z,...args)=>add(x,y+(p.y??0),z,...args);
     put(p.x,-2.36,p.z,p.w,5,p.d,level.metal,MAT.steel,true,true,0,"",0,true);
     put(p.x,.16,p.z,p.w-.8,.04,p.d-.8,tint,MAT.deck);
     put(p.x,-9,p.z,p.w*.69,10,p.d*.67,level.wall,MAT.concrete,true,false,0,"flare",0,true);
@@ -113,7 +115,7 @@ function buildConcourse(add,band,plan,detailed){
   }
 }
 
-function buildPromenade(add,plan,detailed){
+function buildPromenade(add: AddBox,plan: Pick<ConcoursePlan, "hub">,detailed: boolean){
   const {hub}=plan;
   const center={x:hub.x+10,z:hub.z+54};
   const radius=29, width=17, count=10;
@@ -138,7 +140,7 @@ function buildPromenade(add,plan,detailed){
   }
 }
 
-function buildComplex(add,band,complex,height,detailed){
+function buildComplex(add: AddBox,band: number,complex: Complex,height: number,detailed: boolean){
   const level=LEVELS[band];
   const joint=SIZE/2;
   const outer=joint-complex.length;
@@ -146,7 +148,7 @@ function buildComplex(add,band,complex,height,detailed){
   const half=complex.width/2;
   const bulk=band>=3?0x779ca4:0x998473;
   const rib=band>=3?0x586f83:0x5c6e71;
-  const parts=(u,y,v,w,h,d,c,mat,solid=false,walkable=false,shape="",deck=false)=>{
+  const parts=(u: number,y: number,v: number,w: number,h: number,d: number,c: number,mat: number,solid=false,walkable=false,shape="",deck=false)=>{
     if(complex.axis==="x") add(complex.join*u,y,v,w,h,d,c,mat,solid,walkable,0,shape,0,deck);
     else add(v,y,complex.join*u,d,h,w,c,mat,solid,walkable,0,shape,0,deck);
   };
@@ -192,11 +194,11 @@ function buildComplex(add,band,complex,height,detailed){
   }
 }
 
-function buildComplexRoof(add,attach,complex,band,height,ox,oz,detailed,docks){
+function buildComplexRoof(add: AddBox,attach: AttachBuilding,complex: Complex,band: number,height: number,ox: number,oz: number,detailed: boolean,docks: ThemeDock[]){
   const level=LEVELS[band],roof=Math.max(139,height);
   const roadY=roof+3.8,axisX=complex.axis==="x";
-  const point=(u,v)=>axisX?{x:u*complex.join,z:v}:{x:v,z:u*complex.join};
-  const part=(u,y,v,w,h,d,...params)=>{
+  const point=(u: number,v: number)=>axisX?{x:u*complex.join,z:v}:{x:v,z:u*complex.join};
+  const part: AddBox=(u,y,v,w,h,d,...params)=>{
     const p=point(u,v);
     add(p.x,y,p.z,axisX?w:d,h,axisX?d:w,...params);
   };
@@ -236,7 +238,7 @@ function buildComplexRoof(add,attach,complex,band,height,ox,oz,detailed,docks){
   });
 }
 
-function buildRaisedStreet(add,x,z,w,d,top,base,metal,accent,detailed){
+function buildRaisedStreet(add: AddBox,x: number,z: number,w: number,d: number,top: number,base: number,metal: number,accent: number,detailed: boolean){
   add(x,top-.86,z,w,1.72,d,metal,MAT.deck,true,true,0,"",0,true);
   add(x,top-1.65,z,w*.94,.67,d*.99,metal,MAT.steel);
   if(top-base>4){
@@ -250,7 +252,7 @@ function buildRaisedStreet(add,x,z,w,d,top,base,metal,accent,detailed){
   }
 }
 
-function buildDeckServices(add,attach,seed,cx,cz,band,index,y,detailed){
+function buildDeckServices(add: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,band: number,index: number,y: number,detailed: boolean){
   const level=LEVELS[band],r=randomFor(seed,cx,cz,"deck-services/"+band+"/"+index);
   const side=r()<.5?1:-1,z=lerp(11,16,r()),front=z+17;
   const rises=[8.4,16.8],lane=11.2,start=front+59,turn=front+9,end=turn+54;

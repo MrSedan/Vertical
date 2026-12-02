@@ -1,13 +1,13 @@
 import walkSheet from "./WALK.webp" with { type: "file" };
 import * as THREE from "three";
-import type { WalkerPath } from "./world-types.ts";
+import type { DistrictStreet, HorizontalPoint, Position, WalkerPath } from "./world-types.ts";
 import { interior, roomContainsWalker } from "./interiors.ts";
 import { collision, orbitViewActive, sectors, state, streamX, streamZ, surface } from "./play.ts";
 import { graphics } from "./preferences.ts";
 import {
   camera, fogTone, hullMesh, loader, makeGeometry, neighboringTier, origin, scene, webgl,
 } from "./render.ts";
-import { residentGeometry, residentParts, residentProfiles } from "./residents.ts";
+import { residentGeometry, residentParts, residentProfiles, type ResidentPose } from "./residents.ts";
 import { galleryAt } from "./shafts.ts";
 import { atriumCell, canyonAt } from "./structure.ts";
 import { activePowerBolts } from "./themed-districts.ts";
@@ -16,14 +16,18 @@ import {
   THEMED_LEVELS, chunkCoord, chunkKey, hash, levelAt, randomFor, shaftIn, themedAltitude, themedAt,
 } from "./world.ts";
 
+type Pedestrian = Position & { yaw: number; dist: number; phase: number; kind: number; pose: ResidentPose };
+type Car = Position & { yaw: number; dist: number; kind: number; tint: number };
+type Fire = HorizontalPoint & { pulse: number };
+
 const deviceMemory=(navigator as Navigator & { deviceMemory?: number }).deviceMemory;
 const lightDevice=(navigator.hardwareConcurrency||6)<=4 || (deviceMemory||8)<=4 || matchMedia("(pointer:coarse)").matches;
 const walkerLimit=lightDevice?24:42;
 const detailedWalkers=lightDevice?5:9;
 const trafficLimit=lightDevice?102:192;
 const worldRadius=lightDevice?3:4;
-let pedestrians=[], flowingTraffic=[], nearbyFires=[];
-let powerBolts=[];
+let pedestrians: Pedestrian[]=[], flowingTraffic: Car[]=[], nearbyFires: Fire[]=[];
+let powerBolts: ReturnType<typeof activePowerBolts>=[];
 const powerMeshes=webgl?new THREE.InstancedMesh(hullMesh,new THREE.MeshBasicMaterial({color:0xffffff}),256):null;
 if(powerMeshes){
   powerMeshes.count=0;
@@ -33,13 +37,13 @@ if(powerMeshes){
 const trousers=new THREE.Color(0xe4eadf);
 
 const turnMatrix=new THREE.Object3D();
-const runnerBatches=[];
-const distantWalkers=[];
-const walkerMaterials=[];
-let nextWalkUpdate=0, walkerBand=-1, walkerRoom=null, walkOriginX=Infinity, walkOriginZ=Infinity;
-const flameBatches=[];
-const trafficBatches=[];
-let trafficLights;
+const runnerBatches: THREE.InstancedMesh[][]=[];
+const distantWalkers: THREE.Sprite[]=[];
+const walkerMaterials: THREE.SpriteMaterial[]=[];
+let nextWalkUpdate=0, walkerBand=-1, walkerRoom: typeof interior=null, walkOriginX=Infinity, walkOriginZ=Infinity;
+const flameBatches: THREE.InstancedMesh[]=[];
+const trafficBatches: THREE.InstancedMesh[]=[];
+let trafficLights: THREE.InstancedMesh | undefined;
 const trafficClasses=[
   {shape:"courier",w:1.75,h:.88,d:3.85,paint:[0x70beaf,0xe27061,0x8094cc]},
   {shape:"speeder",w:2.85,h:1.38,d:4.7,paint:[0xf2ba62,0x70a4ad,0xd78b55]},
@@ -60,9 +64,9 @@ const trafficPeriod=960;
 const trafficQueue=480;
 const trafficDistance=trafficPeriod-trafficQueue*2/3;
 const trafficSpacing=45;
-const wrap=(n,length)=>((n%length)+length)%length;
-const walkerYaw=(dx,dz)=>Math.atan2(dx,dz);
-const walkerSprite=(person,x,z)=>wrap(Math.round((person.yaw-Math.atan2(x-person.x,z-person.z))*4/Math.PI),8);
+const wrap=(n: number,length: number)=>((n%length)+length)%length;
+const walkerYaw=(dx: number,dz: number)=>Math.atan2(dx,dz);
+const walkerSprite=(person: Pedestrian,x: number,z: number)=>wrap(Math.round((person.yaw-Math.atan2(x-person.x,z-person.z))*4/Math.PI),8);
 
 function preparePeople() {
   if(!webgl) return;
@@ -125,12 +129,13 @@ function prepareTraffic(){
 preparePeople();
 prepareTraffic();
 
-const districtPedestrians={buried:[31,[0,1]],service:[34,[1,4]],repair:[24,[1,3,4]],closed:[19,[1,2,4]],
+const districtPedestrians: Record<DistrictStreet["program"], [number, number[]]>={buried:[31,[0,1]],service:[34,[1,4]],repair:[24,[1,3,4]],closed:[19,[1,2,4]],
   market:[10,[0,2,3,5]],canyon:[14,[2,3,4]],housing:[15,[0,2,3,5]],diplomatic:[26,[2,4,5]],leisure:[10,[2,3,4,5]]};
-function makeWalkers(sector,band,seed,gallery=null,theme=null){
+function makeWalkers(sector: NonNullable<ReturnType<typeof sectors.get>>,band: number,seed: string,
+    gallery: ReturnType<typeof galleryAt>,themeY?: number){
   const paths: WalkerPath[]=[];
   const r=randomFor(seed,sector.cx,sector.cz,"pedestrians-"+band);
-  const mark=(points,spacing,profiles=null)=>{
+  const mark=(points: (HorizontalPoint & { y?: number })[],spacing: number,profiles: number[] | null=null)=>{
     let length=0;
     const segments=[];
     for(let i=1;i<points.length;i++){
@@ -150,18 +155,17 @@ function makeWalkers(sector,band,seed,gallery=null,theme=null){
       paths.push({segments,length,offset:(i+start)*2*length/count,speed:(kind===1?.71:1.04)+r()*.62,kind});
     }
   };
-  const path=(x,z,endX,endZ,spacing)=>mark([{x,z},{x:endX,z:endZ}],spacing);
+  const path=(x: number,z: number,endX: number,endZ: number,spacing: number)=>mark([{x,z},{x:endX,z:endZ}],spacing);
   if(gallery){
     for(const s of [-1,1]) for(const d of [-1,1]){
-      const z=sector.shaft.z+d*7;
+      const z=gallery.shaft.z+d*7;
       path(s*60,z,s*128,z,18);
     }
     return paths;
   }
-  if(theme){
-    const y=theme.bridge??themedAltitude(theme);
+  if(themeY!==undefined){
     for(const {a,b,band:layer,program} of sector.districtStreets??[]){
-      if(layer!==band || Math.abs(LEVELS[band].y+a.y-y)>62) continue;
+      if(layer!==band || Math.abs(LEVELS[band].y+a.y-themeY)>62) continue;
       const [spacing,kinds]=districtPedestrians[program];
       mark([a,b],spacing,kinds);
     }
@@ -180,26 +184,27 @@ function makeWalkers(sector,band,seed,gallery=null,theme=null){
     return paths;
   }
   for(const place of sector.places){
-    if(place.level!==band) continue;
+    if(place.level!==band || place.cx===undefined || place.cz===undefined) continue;
     const x=place.cx-sector.ox,z=place.cz-sector.oz;
     const side=Math.sign(x);
     for(const row of [-16,0,16]) path(side*50,z+row,x+side*49,z+row,15);
   }
   return paths;
 }
-function visibleWalkers(p,now){
+function visibleWalkers(p: Position,now: number){
   const band=levelAt(p.y);
   const gallery=galleryAt(state.seed,p);
   const theme=themedAt(p.y);
   const canyon=canyonAt(p.y);
   const bridge=canyon && canyon.y+canyon.span*.70;
-  const onBridge=bridge && Math.abs(bridge-p.y)<76;
-  const localTheme=theme?.district || theme?.id==="leisure"?theme:onBridge?{id:"canyon-bridge-"+canyon.index,bridge}:null;
-  const h=gallery?.y??(localTheme?localTheme.bridge??themedAltitude(localTheme):LEVELS[band].y);
+  const localTheme=theme?.district || theme?.id==="leisure"
+    ?{id:theme.id,y:theme.bridge??themedAltitude(theme)}
+    :canyon && bridge && Math.abs(bridge-p.y)<76?{id:"canyon-bridge-"+canyon.index,y:bridge}:null;
+  const h=gallery?.y??localTheme?.y??LEVELS[band].y;
   const limit=lightDevice?83:125;
   if(Math.abs(p.y-h)>(localTheme?69:46)) return [];
   const cx=chunkCoord(p.x),cz=chunkCoord(p.z);
-  const bodies=[];
+  const bodies: Pedestrian[]=[];
   const heading=state.yaw+(interior?.building.heading??0);
   const forwardX=-Math.sin(heading),forwardZ=-Math.cos(heading);
   for(let qx=cx-1;qx<=cx+1;qx++) for(let qz=cz-1;qz<=cz+1;qz++){
@@ -208,7 +213,7 @@ function visibleWalkers(p,now){
     if(!sector?.detailed || (gallery && (qx!==gallery.cx || qz!==gallery.cz))) continue;
     sector.walkers??={};
     const pathKey=localTheme?.id??(gallery?LEVELS.length+gallery.band*3+gallery.floor:band);
-    const routes=sector.walkers[pathKey]??=makeWalkers(sector,band,state.seed,gallery,localTheme);
+    const routes=sector.walkers[pathKey]??=makeWalkers(sector,band,state.seed,gallery,localTheme?.y);
     for(const route of routes){
       const time=now+route.offset;
       const cycle=wrap(now*route.speed+route.offset,route.length*2);
@@ -236,15 +241,15 @@ function visibleWalkers(p,now){
   }
   return bodies.sort((a,b)=>a.dist-b.dist).slice(0,walkerLimit);
 }
-function trafficPosition(phase){
+function trafficPosition(phase: number){
   const cycle=Math.floor(phase/trafficPeriod), offset=wrap(phase,trafficPeriod);
   return cycle*trafficDistance+Math.min(offset,trafficQueue)/3+Math.max(0,offset-trafficQueue);
 }
-function trafficPhase(position){
+function trafficPhase(position: number){
   const cycle=Math.floor(position/trafficDistance),offset=wrap(position,trafficDistance);
   return cycle*trafficPeriod+Math.min(offset,trafficQueue/3)*3+Math.max(0,offset-trafficQueue/3);
 }
-function visibleCars(p,now){
+function visibleCars(p: Position,now: number){
   const theme=themedAt(p.y);
   const canyon=canyonAt(p.y);
   if(canyon && p.y>canyon.y+canyon.span*.23 && p.y<canyon.top-45) return canyonTraffic(p,now,canyon);
@@ -294,7 +299,7 @@ function visibleCars(p,now){
   }
   return cars.sort((a,b)=>a.priority-b.priority).slice(0,webgl?trafficLimit:62);
 }
-function canyonTraffic(p,now,{y:altitude,span,band,index}){
+function canyonTraffic(p: Position,now: number,{y:altitude,span,band,index}: {y: number; span: number; band: number; index: number}){
   const cars=[];
   const near=chunkCoord(p.x);
   const jets=span?[
@@ -328,7 +333,7 @@ function canyonTraffic(p,now,{y:altitude,span,band,index}){
   }
   return cars.sort((a,b)=>a.dist-b.dist).slice(0,trafficLimit);
 }
-function inhabit(now,p){
+function inhabit(now: number,p: Position){
   const band=levelAt(p.y);
   if(now>=nextWalkUpdate || band!==walkerBand || walkerRoom!==interior || walkOriginX!==streamX || walkOriginZ!==streamZ){
     pedestrians=orbitViewActive?[]:visibleWalkers(p,now);
@@ -349,8 +354,8 @@ function inhabit(now,p){
     }
   }
   const powerLevel=THEMED_LEVELS.find(level=>level.id==="power");
-  powerBolts=Math.abs(themedAltitude(powerLevel)-p.y)<1100?activePowerBolts(p,now,sectors).slice(0,256):[];
-  if(!webgl) return;
+  powerBolts=powerLevel && Math.abs(themedAltitude(powerLevel)-p.y)<1100?activePowerBolts(p,now,sectors).slice(0,256):[];
+  if(!powerMeshes || !trafficLights) return;
   powerMeshes.count=powerBolts.length;
   for(const [i,bolt] of powerBolts.entries()){
     turnMatrix.position.set(bolt.x-origin.x,bolt.y-origin.y,bolt.z-origin.z);
@@ -362,7 +367,7 @@ function inhabit(now,p){
   }
   if(powerMeshes.count){
     powerMeshes.instanceMatrix.needsUpdate=true;
-    powerMeshes.instanceColor.needsUpdate=true;
+    if(powerMeshes.instanceColor) powerMeshes.instanceColor.needsUpdate=true;
   }
   for(const poses of runnerBatches) for(const batch of poses) batch.count=0;
   distantWalkers.forEach(item=>{item.visible=false;});
@@ -435,7 +440,7 @@ function inhabit(now,p){
   for(const batch of [...trafficBatches,trafficLights]){
     if(!batch.count) continue;
     batch.instanceMatrix.needsUpdate=true;
-    batch.instanceColor.needsUpdate=true;
+    if(batch.instanceColor) batch.instanceColor.needsUpdate=true;
   }
 }
 

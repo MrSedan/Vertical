@@ -7,13 +7,23 @@ import {
 } from "./render.ts";
 import { canyonAt, deckAltitude } from "./structure.ts";
 import { LEVELS, SIZE, TOP } from "./world-constants.ts";
+import type { HorizontalPoint, Position, WorldBox } from "./world-types.ts";
 import {
   CITY_FLOOR, MAT, SURFACE_DECK, SURFACE_DEPTH, chunkKey, lerp, levelAt, randomFor,
 } from "./world.ts";
 
-const horizon={x:Infinity,z:Infinity,seed:null,kind:"",boxes:[],visible:false,sector:null,pending:[],tiles:null,plates:[]};
+type Plate = [altitude: number, depth: number, color: number];
+type AddHorizonBox = (
+  x: number, y: number, z: number, w: number, h: number, d: number,
+  color: number, material: number, shape?: string,
+) => void;
+const horizon: {
+  x: number; z: number; seed: string | null; kind: string; boxes: WorldBox[]; visible: boolean;
+  sector: { mesh: THREE.Group } | null; pending: HorizontalPoint[];
+  tiles: THREE.InstancedMesh | null; plates: Plate[];
+}={x:Infinity,z:Infinity,seed:null,kind:"",boxes:[],visible:false,sector:null,pending:[],tiles:null,plates:[]};
 
-function updateHorizon(p){
+function updateHorizon(p: Position){
   const band=levelAt(p.y);
   const visible=p.y<ORBIT_EDGE && Number.isFinite(streamX) && Number.isFinite(streamZ);
   const surface=band===TOP;
@@ -31,10 +41,10 @@ function updateHorizon(p){
     const floor=section?.y??(band===0?CITY_FLOOR:LEVELS[band].y+SURFACE_DECK);
     const roof=surface?0:section?.top??LEVELS[band].y+deckAltitude(band,0)-32;
     const tint=band<=2?0x4d4644:0x485660;
-    const plates=surface?[[y-SURFACE_DEPTH/2,SURFACE_DEPTH,0x646e73]]:[[floor-16,32,tint],[roof+24,48,tint]];
-    const boxes=[],reach=surface?(lightDevice?10:13):worldRadius+3;
+    const plates: Plate[]=surface?[[y-SURFACE_DEPTH/2,SURFACE_DEPTH,0x646e73]]:[[floor-16,32,tint],[roof+24,48,tint]];
+    const boxes: WorldBox[]=[],reach=surface?(lightDevice?10:13):worldRadius+3;
     const range=surface?10200:(reach+.5)*SIZE;
-    const add=(x,h,z,w,height,d,color,material,shape="")=>
+    const add: AddHorizonBox=(x,h,z,w,height,d,color,material,shape="")=>
       boxes.push({x,y:h,z,w,h:height,d,color,material,shape,angle:0,roll:0,storey:0});
     for(const [altitude,depth,color] of plates) for(const side of [-1,1]){
       add(side*(range+seam)/2,altitude,0,range-seam,depth,range*2,color,MAT.concrete,"surfacePanel");
@@ -60,7 +70,7 @@ function updateHorizon(p){
   if(horizon.sector) horizon.sector.mesh.position.set(horizon.x*SIZE-origin.x,-origin.y,horizon.z*SIZE-origin.z);
 }
 
-function buildDistantSurface(add,cx,cz,y,reach){
+function buildDistantSurface(add: AddHorizonBox,cx: number,cz: number,y: number,reach: number){
   for(let dz=-reach;dz<=reach;dz++) for(let dx=-reach;dx<=reach;dx++){
     const radius=Math.max(Math.abs(dx),Math.abs(dz));
     if(radius<=worldRadius) continue;
@@ -78,7 +88,7 @@ function buildDistantSurface(add,cx,cz,y,reach){
   }
 }
 
-function buildDistantDecks(add,cx,cz,band,kind,floor,roof,tint,reach){
+function buildDistantDecks(add: AddHorizonBox,cx: number,cz: number,band: number,kind: string,floor: number,roof: number,tint: number,reach: number){
   const level=LEVELS[band];
   for(let dz=-reach;dz<=reach;dz++) for(let dx=-reach;dx<=reach;dx++){
     if(Math.max(Math.abs(dx),Math.abs(dz))<=worldRadius) continue;
@@ -123,7 +133,7 @@ function drawPendingDecks(){
   }
   if(tiles.count){
     tiles.instanceMatrix.needsUpdate=true;
-    tiles.instanceColor.needsUpdate=true;
+    if(tiles.instanceColor) tiles.instanceColor.needsUpdate=true;
   }
 }
 

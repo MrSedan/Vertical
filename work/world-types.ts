@@ -1,6 +1,56 @@
-type Position = { x: number; y: number; z: number };
+import type { cityPrograms } from "./city-districts.ts";
+import type { LEVELS } from "./world-constants.ts";
+
+type HorizontalPoint = { x: number; z: number };
+type Position = HorizontalPoint & { y: number };
 type LandingPad = Position & { w: number; d: number };
 type Door = Position & { floor: number; walkIn?: boolean; pad?: LandingPad };
+type Shaft = HorizontalPoint & { r: number };
+type ThemeDock = LandingPad & { theme?: ThemedLevel["id"]; yaw?: number; deckTower?: boolean; canyon?: number | "surface"; band?: number };
+type PowerTerminal = Position & { id: string; height: number };
+type BuildingProgram = keyof typeof cityPrograms;
+type DistrictProgram = Exclude<BuildingProgram, "civic" | "factory">;
+type DistrictStreet = { a: Position; b: Position; band: number; program: DistrictProgram | "leisure" };
+type Level = (typeof LEVELS)[number];
+type ThemedLevel = {
+  band: number;
+  index: number;
+  title: string;
+  color: number;
+  bridge?: number;
+} & (
+  | { id: "recycling" | "prison" | "power" | "leisure"; type?: undefined; wall?: undefined; district?: undefined; air?: undefined }
+  | { id: "megablocks"; type: number; wall: number; district?: undefined; air?: undefined }
+  | { id: "water" | "freight" | "exchange" | "gardens" | "observatory"; type: number; wall: number; district?: undefined; air?: undefined }
+  | { id: DistrictProgram; type: number; wall: number; district: DistrictProgram; air: [color: number, height: number, density: number] }
+);
+type Building = LandingPad & {
+  id: string;
+  title: string;
+  type: number;
+  floors: number;
+  cx: number;
+  cz: number;
+  band: number;
+  centerX: number;
+  centerZ: number;
+  heading: number;
+  owner: number;
+  program?: BuildingProgram;
+  kind?: number;
+  pad?: LandingPad;
+  doors?: Door[];
+  walkIn?: boolean;
+  entryFloor?: number;
+  floorHeight?: number;
+  floorHeights?: number[];
+  large?: boolean;
+  section?: { until: number; w: number; d: number }[];
+  sections?: number[][] | null;
+  orbit?: boolean;
+  galleryExit?: boolean;
+  use?: string;
+};
 type Place = Position & {
   id: string;
   title: string;
@@ -14,7 +64,9 @@ type Place = Position & {
 };
 
 type Footprint =
-  | { kind: "oct" | "relief" | "terrace" }
+  | { kind: "oct" }
+  | { kind: "relief" }
+  | { kind: "terrace" }
   | { kind: "ramp"; base: number; rise: number }
   | { kind: "atrium"; x: number; z: number; angle: number }
   | { kind: "hole"; x: number; z: number; r: number }
@@ -39,6 +91,15 @@ type AddBox = (
   footprint?: Footprint | null, storey?: number,
 ) => void;
 
+type AttachBuilding = (
+  building: Omit<Building, "cx" | "cz" | "band" | "owner"> & { pad: LandingPad },
+  build: (add: AddBox) => void,
+) => void;
+
+type ClearanceBounds = [
+  left: number, right: number, bottom: number, top: number, near: number, far: number,
+];
+
 type WalkerPath = {
   segments: { x: number; z: number; y?: number; start: number; dx: number; dz: number; end: number }[];
   length: number;
@@ -47,4 +108,8 @@ type WalkerPath = {
   kind: number;
 };
 
-export type { AddBox, Door, LandingPad, Place, Position, WalkerPath, WorldBox };
+export type {
+  AddBox, AttachBuilding, Building, BuildingProgram, ClearanceBounds, DistrictProgram, DistrictStreet,
+  Door, Footprint, HorizontalPoint, LandingPad, Level, Place, Position, PowerTerminal, Shaft, ThemeDock,
+  ThemedLevel, WalkerPath, WorldBox,
+};

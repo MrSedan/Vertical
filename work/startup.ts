@@ -1,6 +1,7 @@
 function showStartupError(error: unknown) {
   console.error(error);
   const button = document.querySelector<HTMLButtonElement>("#start");
+  if (!button) return;
   button.textContent = "Для запуска нужен WebGL 2";
   button.disabled = true;
 }

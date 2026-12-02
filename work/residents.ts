@@ -1,5 +1,9 @@
 import * as THREE from "three";
 import { makeGeometry } from "./render.ts";
+import type { Position } from "./world-types.ts";
+
+type ResidentPose = "walk" | "rest";
+type ResidentPart = Position & { w: number; h: number; d: number; color: number; shape: string };
 
 const residentProfiles=[
   {skin:0xd9c7bc,coat:0x695658,legs:0x534c48,height:.97,width:.89,head:"hood"},
@@ -10,10 +14,11 @@ const residentProfiles=[
   {skin:0xdfb393,coat:0x587679,legs:0x6a6d64,height:1.02,width:1.03,head:"pack"}
 ];
 
-function residentParts(kind,phase,pose){
+function residentParts(kind: number,phase: number,pose: ResidentPose){
   const look=residentProfiles[kind],{skin,coat,legs,height,width,head}=look;
-  const parts=[];
-  const block=(x,y,z,w,h,d,color,shape="")=>parts.push({x:x*width,y:y*height,z,w:w*width,h:h*height,d,color,shape});
+  const parts: ResidentPart[]=[];
+  const block=(x: number,y: number,z: number,w: number,h: number,d: number,color: number,shape="")=>
+    parts.push({x:x*width,y:y*height,z,w:w*width,h:h*height,d,color,shape});
   if(pose==="rest"){
     block(0,.27,.15,.47,.35,.60,coat,"flare");
     block(-.02,.27,-.29,.43,.28,.32,coat,"oct");
@@ -63,7 +68,7 @@ function residentParts(kind,phase,pose){
   return parts;
 }
 
-function residentGeometry(parts){
+function residentGeometry(parts: ResidentPart[]){
   const positions=[],colors=[];
   const color=new THREE.Color();
   for(const part of parts){
@@ -84,3 +89,4 @@ function residentGeometry(parts){
 }
 
 export { residentProfiles, residentParts, residentGeometry };
+export type { ResidentPose };

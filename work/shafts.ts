@@ -7,13 +7,14 @@ import {
 import {
   CITY_FLOOR, DISTRICT_DEPTH, MAT, SURFACE_DECK, SURFACE_DEPTH, chunkCoord, levelAt, shaftIn,
 } from "./world.ts";
+import type { AddBox, AttachBuilding, Footprint, Level, Position, Shaft, ThemeDock, WorldBox } from "./world-types.ts";
 
-function galleryOffsets(band){
+function galleryOffsets(band: number){
   const depth=LEVELS[band].depth;
   return [-depth+12,-Math.round(depth*.58),-Math.round(depth*.24),0];
 }
 
-function galleryAt(seed,p){
+function galleryAt(seed: string,p: Position){
   const cx=chunkCoord(p.x),cz=chunkCoord(p.z);
   const shaft=shaftIn(seed,cx,cz);
   if(!shaft) return null;
@@ -29,7 +30,7 @@ function galleryAt(seed,p){
   return null;
 }
 
-function buildDeck(add,band,shaft,detailed){
+function buildDeck(add: AddBox,band: number,shaft: Shaft | null,detailed: boolean){
   const level=LEVELS[band];
   if(band===0){
     add(0,CITY_FLOOR-8,0,SIZE,16,SIZE,0x434a4d,MAT.concrete,true,false,0,"",0,true);
@@ -48,8 +49,8 @@ function buildDeck(add,band,shaft,detailed){
     }
     return;
   }
-  const rim={kind:"wall",x:shaft.x,z:shaft.z,r:shaft.r-.24,outer:SHAFT_FLOOR_RADIUS};
-  const sleeve={kind:"wall",x:shaft.x,z:shaft.z,r:shaft.r-.24,outer:SHAFT_WALL_RADIUS};
+  const rim: Footprint={kind:"wall",x:shaft.x,z:shaft.z,r:shaft.r-.24,outer:SHAFT_FLOOR_RADIUS};
+  const sleeve: Footprint={kind:"wall",x:shaft.x,z:shaft.z,r:shaft.r-.24,outer:SHAFT_WALL_RADIUS};
   const rail={...sleeve,outer:SHAFT_RAIL_RADIUS};
   const floors=galleryOffsets(band);
   const portal=0x9fe0db;
@@ -98,7 +99,7 @@ function buildDeck(add,band,shaft,detailed){
   }
 }
 
-function buildDocks(add,shaft,y,level,portal,detailed,indoors,index=0){
+function buildDocks(add: AddBox,shaft: Shaft,y: number,level: Level,portal: number,detailed: boolean,indoors: boolean,index=0){
   const r=shaft.r,z=shaft.z;
   for(const s of [-1,1]){
     const x=s*(r+2);
@@ -151,7 +152,7 @@ function buildDocks(add,shaft,y,level,portal,detailed,indoors,index=0){
   }
 }
 
-function buildShaftTerminal(add,attach,shaft,band,cx,cz,detailed,docks){
+function buildShaftTerminal(add: AddBox,attach: AttachBuilding,shaft: Shaft,band: number,cx: number,cz: number,detailed: boolean,docks: ThemeDock[]){
   const level=LEVELS[band],z=shaft.z;
   const levels=galleryOffsets(band);
   for(const s of [-1,1]){
@@ -175,7 +176,7 @@ function buildShaftTerminal(add,attach,shaft,band,cx,cz,detailed,docks){
   }
 }
 
-function footprintHit(box,x,z,padding){
+function footprintHit(box: WorldBox,x: number,z: number,padding: number){
   const foot=box.footprint;
   if(foot?.kind==="oct"){
     const u=(Math.abs(x-box.x)-padding)/box.w,v=(Math.abs(z-box.z)-padding)/box.d;

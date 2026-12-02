@@ -4,6 +4,7 @@ import {
   buildCamp, buildIndustrialBlock, buildIndustrialLinks, buildJoinedPodiums, buildShack, buildTower,
   districtBuilding, storeyHeight, towerStyles,
 } from "./districts.ts";
+import type { DistrictLot, LandmarkLot, LandmarkType } from "./districts.ts";
 import { TERRACE_CROWN } from "./geometry.ts";
 import { buildLandmark } from "./landmarks.ts";
 import { complexAt, concoursePlan } from "./layout.ts";
@@ -16,20 +17,13 @@ import {
   supportSite,
 } from "./structure.ts";
 import { LEVELS, SHAFT_RADIUS, SHAFT_Z, SIZE, TOP } from "./world-constants.ts";
-import type { AddBox, Place, Position, WorldBox } from "./world-types.ts";
+import type {
+  AddBox, AttachBuilding, Building, ClearanceBounds, DistrictStreet, Door, HorizontalPoint,
+  Place, Position, PowerTerminal, ThemeDock, ThemedLevel, WorldBox,
+} from "./world-types.ts";
 
-type ThemedLevel = {
-  id: string;
-  band: number;
-  index: number;
-  title: string;
-  color: number;
-  type?: number;
-  wall?: number;
-  district?: string;
-  air?: [color: number, height: number, density: number];
-  bridge?: number;
-};
+type BuildingRecord = Omit<Building, "x" | "y" | "z" | "cx" | "cz" | "band" | "centerX" | "centerZ" | "heading" | "owner"> &
+  Partial<HorizontalPoint> & { raise?: number };
 
 const THEMED_LEVELS: ThemedLevel[]=[
   {id:"recycling",band:0,index:1,title:"Ярус переработки",color:0xc2dc86},
@@ -51,11 +45,11 @@ const THEMED_LEVELS: ThemedLevel[]=[
   {id:"housing",band:4,index:1,title:"Жилые дворы",color:0xedcc9c,wall:0x6a726a,type:29,district:"housing",air:[0x626963,3,.12]},
   {id:"diplomatic",band:5,index:2,title:"Дипломатические кварталы",color:0xaed3ee,wall:0x718094,type:30,district:"diplomatic",air:[0x626f87,2,.07]}
 ];
-function themedAltitude(level){return LEVELS[level.band].y+deckAltitude(level.band,level.index)+8.14;}
-function themedAt(y){return THEMED_LEVELS.find(level=>Math.abs(themedAltitude(level)-y)<210);}
+function themedAltitude(level: Pick<ThemedLevel, "band" | "index">){return LEVELS[level.band].y+deckAltitude(level.band,level.index)+8.14;}
+function themedAt(y: number){return THEMED_LEVELS.find(level=>Math.abs(themedAltitude(level)-y)<210);}
 const previousLevelY=[0,320,720,1170,1680,2200,2760];
-const buildingKey=id=>1+(hash(id)%16777213);
-function newAltitude(y){
+const buildingKey=(id: string)=>1+(hash(id)%16777213);
+function newAltitude(y: number){
   const above=previousLevelY.findIndex(a=>a>y);
   if(above===0 || above===-1) return above===0?y:LEVELS[TOP].y+y-previousLevelY[TOP];
   const below=above-1, low=previousLevelY[below], high=previousLevelY[above];
@@ -102,24 +96,24 @@ const SITES = [
   {name:"Пересадка у каньона",tag:"Воздушный каньон",note:"Пешеходные мосты идут над сквозным пролётом. На верхней галерее есть отдельная посадка."},
   {name:"Двор над жилой палубой",tag:"Жилой ярус",note:"Через двор идут два маршрута. Нижний ведёт к вестибюлю, верхний соединяет жилые корпуса."},
   {name:"Дипломатический корпус",tag:"Верхнее жильё",note:"Выдвинутые крылья закрывают сад от ветра. Гости и персонал входят с разных галерей."}
-];
-const siteTypes = [[0,1],[0,1,6],[1,6],[2,1,7],[3,4],[3,4],[4,5]];
+] as const;
+const siteTypes: LandmarkType[][] = [[0,1],[0,1,6],[1,6],[2,1,7],[3,4],[3,4],[4,5]];
 const MAT = { panel:-1, concrete:0, steel:1, tower:2, light:3, deck:4, glass:5, foliage:6, grating:7, glasswall:8, sign:9 };
 const landHeight = 2.8;
 const chunkCoord = (n: number) => Math.floor((n + SIZE / 2) / SIZE);
 const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
 const lerp = (a: number,b: number,t: number) => a+(b-a)*t;
-function smoothstep(low,high,value){
+function smoothstep(low: number,high: number,value: number){
   const t=clamp((value-low)/(high-low),0,1);
   return t*t*(3-2*t);
 }
 const distances = (a: Pick<Position, "x" | "z">,b: Pick<Position, "x" | "z">) => Math.hypot(a.x-b.x,a.z-b.z);
 const chunkKey = (x: number,z: number) => x + "," + z;
-function levelAt(y){
+function levelAt(y: number){
   for(let i=TOP;i>0;i--) if(y>=LEVELS[i].y+SURFACE_DECK-.01) return i;
   return 0;
 }
-function hash(value) {
+function hash(value: string) {
   let n = 2166136261;
   for (let i=0; i<value.length; i++) n = Math.imul(n ^ value.charCodeAt(i), 16777619);
   n ^= n >>> 16;
@@ -127,7 +121,7 @@ function hash(value) {
   n ^= n >>> 15;
   return n >>> 0;
 }
-function randomFor(seed,x,z,part) {
+function randomFor(seed: string,x: number,z: number,part: string) {
   let state = hash(seed + "/" + x + "/" + z + "/" + part);
   return () => {
     state = (state + 0x6D2B79F5) | 0;
@@ -137,25 +131,27 @@ function randomFor(seed,x,z,part) {
   };
 }
 
-function shaftSector(seed,gx,gz){
+function shaftSector(seed: string,gx: number,gz: number){
   if(gx===0 && gz===0) return {cx:0,cz:0};
   const r=randomFor(seed,gx,gz,"shaft-location");
   return {cx:gx*3+Math.floor(r()*3),cz:gz*3+Math.floor(r()*3)};
 }
-function shaftIn(seed,cx,cz){
+function shaftIn(seed: string,cx: number,cz: number){
   const cell=shaftSector(seed,Math.floor(cx/3),Math.floor(cz/3));
   if(cell.cx!==cx || cell.cz!==cz) return null;
   return {x:0,z:SHAFT_Z,r:SHAFT_RADIUS};
 }
-function nearestShaft(seed,p){
+function nearestShaft(seed: string,p: HorizontalPoint){
   const gx=Math.floor(chunkCoord(p.x)/3), gz=Math.floor(chunkCoord(p.z)/3);
-  let nearest=null;
-  for(let dx=-1;dx<=1;dx++) for(let dz=-1;dz<=1;dz++){
+  const candidateAt=(dx: number,dz: number)=>{
     const {cx,cz}=shaftSector(seed,gx+dx,gz+dz);
-    const shaft=shaftIn(seed,cx,cz);
-    const candidate={x:cx*SIZE+shaft.x,z:cz*SIZE+shaft.z,r:shaft.r};
-    const distance=distances(p,candidate);
-    if(!nearest || distance<nearest.distance) nearest={...candidate,distance};
+    const candidate={x:cx*SIZE,z:cz*SIZE+SHAFT_Z,r:SHAFT_RADIUS};
+    return {...candidate,distance:distances(p,candidate)};
+  };
+  let nearest=candidateAt(-1,-1);
+  for(let dx=-1;dx<=1;dx++) for(let dz=dx===-1?0:-1;dz<=1;dz++){
+    const candidate=candidateAt(dx,dz);
+    if(candidate.distance<nearest.distance) nearest=candidate;
   }
   return nearest;
 }
@@ -168,9 +164,11 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
   const solids=LEVELS.map<WorldBox[]>(()=>[]);
   const surfaces=LEVELS.map<WorldBox[]>(()=>[]);
   const places: Place[]=[];
-  const plans: ReturnType<typeof concoursePlan>[]=[],entrances=LEVELS.map(()=>[]),deckEntrances=LEVELS.map(()=>[]),fires=[];
-  const themeDocks=[],powerTerminals=[],districtStreets=[];
-  const canyonBuilders=[],access=[];
+  const plans: ReturnType<typeof concoursePlan>[]=[];
+  const entrances=LEVELS.map<Building[]>(()=>[]),deckEntrances=LEVELS.map<Building[]>(()=>[]);
+  const fires: Position[]=[];
+  const themeDocks: ThemeDock[]=[],powerTerminals: PowerTerminal[]=[],districtStreets: DistrictStreet[]=[];
+  const canyonBuilders: (()=>void)[]=[],access: ClearanceBounds[]=[];
   let shuttleDock: ReturnType<typeof surfaceShuttlePier> | null=null;
   const core=supportSite(seed,cx,cz);
   for(const [band,level] of LEVELS.entries()){
@@ -189,10 +187,10 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
       if(walkable) surfaces[levelAt(box.y+ht/2)].push(box);
     };
 
-    const attach=(building,build)=>{
+    const attach: AttachBuilding=(building,build)=>{
       owner=buildingKey(building.id);
       build(add);
-      const localDoors=building.doors??[{x:building.x,y:building.y,z:building.z,floor:building.entryFloor??0}];
+      const localDoors: Door[]=building.doors??[{x:building.x,y:building.y,z:building.z,floor:building.entryFloor??0}];
       for(const door of localDoors){
         const pad=door.pad??building.pad;
         const approach=!(door.walkIn??building.walkIn);
@@ -243,9 +241,9 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
     const poiType=home && band===0?0:home && top?5:home && band===3?2:r()<.22?options[Math.floor(r()*options.length)]:-1;
     const placeSide=home?-1:(r()<.5?-1:1);
     const placeRow=shaft && band>0?1:home?-1:(r()<.5?-1:1);
-    const buildings=[];
+    const lots: (DistrictLot | LandmarkLot)[]=[];
     const complex=complexAt(seed,cx,cz,band);
-    const register=(b,x,z,centerX=b.x,centerZ=b.z)=>{
+    const register=(b: BuildingRecord,x: number,z: number,centerX=b.x??x,centerZ=b.z??z)=>{
       const heading=Math.atan2(x-centerX,z-centerZ);
       const program=band===TOP && (b.type===4 || b.type===5)?"civic":b.type===0?"market":b.program;
       if(top) access.push([x-9,x+9,level.y+(b.raise??0)-1,level.y+(b.raise??0)+16,z-10,z+10]);
@@ -254,29 +252,32 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
     };
     if(!complex){
       for(const sx of [-1,1]) for(const sz of [-1,1]){
-        if(poiType>=0 && sx===placeSide && sz===placeRow){
+        if(poiType!==-1 && sx===placeSide && sz===placeRow){
           const record=SITES[poiType];
           const id=cx+":"+cz+":"+band;
           const title=record.name+(home?"":" №"+(hash(seed+"/site/"+cx+"/"+cz+"/"+band)%900+100));
           const floors=[2,4,6,9,10,19,8,7][poiType];
-          buildings.push({id,title,x:sx*120,z:sz*103,edge:sx*44,type:poiType,floors,w:151,d:154,kind:poiType===3?5:3});
+          lots.push({id,title,x:sx*120,z:sz*103,edge:sx*44,type:poiType,floors,w:151,d:154,kind:poiType===3?5:3});
           places.push({id,x:ox+sx*44,z:oz+sz*103,y:level.y,level:band,type:poiType,title,w:150,d:154,cx:ox+sx*120,cz:oz+sz*103});
         }else{
-          buildings.push(districtBuilding(seed,cx,cz,band,sx,sz,shaft));
+          lots.push(districtBuilding(seed,cx,cz,band,sx,sz,shaft));
         }
       }
     }
-    for(const b of buildings){
+    const buildings=lots.map(b=>{
       const onShaft=shaft && b.z===shaft.z;
       const cap=[7,12,16,19,24,27,31][band];
       const rise=Math.floor(lerp(cap*.54,cap,hash(seed+"/"+b.id+"/terrace")/4294967296));
       const permitted=!onShaft && !b.airEntry && !(home && band===0 && b.type===0);
-      b.raise=permitted?Math.min(rise,b.type>=0?8:rise):0;
-    }
+      return Object.assign(b,{raise:permitted?Math.min(rise,b.type>=0?8:rise):0});
+    });
     const plan=concoursePlan(seed,cx,cz,band,shaft,complex,buildings);
     const square=top && (poiType===4 || poiType===5 || hash(seed+"/"+cx+"/"+cz+"/public-square")%5===0);
     if(square) plan.accessRamp=publicSquareRamp(plan);
-    for(const b of buildings) if(b.type>=0) places.find(item=>item.id===b.id).y+=b.raise;
+    for(const b of buildings) if(b.type>=0){
+      const place=places.find(item=>item.id===b.id);
+      if(place) place.y+=b.raise;
+    }
     plans.push(plan);
     if(!complex && band>0) buildDeckRelief(add,seed,cx,cz,band,SURFACE_DECK,shaft,buildings,false,plan);
     buildSupport(add,attach,seed,cx,cz,band,core,detailed);
@@ -330,7 +331,7 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
         owner=buildingKey(b.id);
         register(b,b.edge-side*1.6,b.z);
         const raised: AddBox=(x,y,z,...args)=>add(x,y+b.raise,z,...args);
-        if(b.type>=0){
+        if(b.type!==-1){
           buildLandmark(raised,b.type,b,side,level.wall,level.metal,detailed);
         }else if(band===0){
           buildShack(raised,b,detailed);
@@ -347,7 +348,8 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
       if(square) buildPublicSquare(add,plan,detailed);
     }
     if(top){
-      for(const {a,b,width} of [...plan.segments,{...plan.accessRamp,width:6.6}]){
+      const ramps=plan.accessRamp?[{...plan.accessRamp,width:6.6}]:[];
+      for(const {a,b,width} of [...plan.segments,...ramps]){
         const margin=width/2+1;
         const steps=Math.max(1,Math.ceil(distances(a,b)/19));
         for(let i=0;i<steps;i++){
@@ -376,3 +378,4 @@ export {
   smoothstep, distances, chunkKey, levelAt, hash, randomFor, shaftSector, shaftIn, nearestShaft,
   buildSector,
 };
+export type Sector = ReturnType<typeof buildSector>;

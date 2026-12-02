@@ -1,5 +1,6 @@
 import ambienceUrl from "./ambience.ogg" with { type: "file" };
 import * as THREE from "three";
+import { requiredElement as $ } from "./dom.ts";
 import { renderFrame } from "./effects.ts";
 import { TERRACE_CROWN, reliefHeight } from "./geometry.ts";
 import { updateHorizon } from "./horizon.ts";
@@ -29,6 +30,7 @@ import {
   callShip, floorTrip, journey, recall, renderRail, resetTransit, showTransit, transportAt,
   updateFloorTrip, updateJourney, updateRecall,
 } from "./transit.ts";
+import type { Ride } from "./transit.ts";
 import { LEVELS, RIDGE_Y, SHAFT_FLOOR_RADIUS, SIZE, TOP } from "./world-constants.ts";
 import {
   CITY_FLOOR, SURFACE_DECK, WASTE_LIMIT, buildSector, chunkCoord, chunkKey, clamp, distances,
@@ -43,7 +45,7 @@ type GameState = {
   cityLayout?: number;
   reliefLayout?: number;
   player: Position;
-  ship: Position & { yaw?: number };
+  ship: Position & { yaw: number };
   yaw: number;
   pitch: number;
   flying: boolean;
@@ -54,7 +56,16 @@ type GameState = {
   inside?: { id: string; cx: number; cz: number; band: number; floor: number; orbit?: boolean; outsideYaw?: number } | null;
 };
 
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+type SavedGame = Omit<Partial<GameState>, "ship" | "yaw" | "pitch" | "flying"> & {
+  ship?: (Position & { yaw?: number | null }) | null;
+  yaw?: number | null;
+  pitch?: number | null;
+  flying?: boolean | null;
+};
+
+type RuntimeSector = ReturnType<typeof buildSector> & { mesh: THREE.Group; walkers?: Record<string | number, WalkerPath[]> };
+type SectorJob = { x: number; z: number; priority: number };
+
 const stickHandle=$("stick").querySelector("i");
 const ambience=new Audio();
 ambience.preload="none";
@@ -62,7 +73,7 @@ ambience.loop=true;
 ambience.volume=graphics.volume*.45;
 ambience.src=ambienceUrl;
 let soundOn=false;
-async function toggleSound(button){
+async function toggleSound(button: HTMLElement | null){
   if(soundOn){
     ambience.pause();
     soundOn=false;
@@ -77,18 +88,23 @@ async function toggleSound(button){
 const storageKey = "vertical-survey-v2";
 let cameraMotion=!matchMedia("(prefers-reduced-motion: reduce)").matches;
 const CELL = 55;
-const sectors = new Map<string, ReturnType<typeof buildSector> & { mesh: THREE.Group; walkers?: Record<string | number, WalkerPath[]> }>();
+const sectors = new Map<string, RuntimeSector>();
 const keys = new Set<string>();
 let touch = matchMedia("(pointer:coarse)").matches || navigator.maxTouchPoints>0;
 document.documentElement.classList.toggle("touch",touch);
 let saveError=false;
+function finiteAngle(value: number | null | undefined,fallback: number){
+  return typeof value==="number" && Number.isFinite(value)?value:fallback;
+}
 function readSave(): GameState | null {
   try {
     const text=localStorage.getItem(storageKey);
-    const saved=text?JSON.parse(text):null;
-    return saved && typeof saved.seed==="string" && Array.isArray(saved.cells) && Array.isArray(saved.log)
-      && [saved.player?.x,saved.player?.y,saved.player?.z,saved.ship?.x,saved.ship?.y,saved.ship?.z].every(Number.isFinite)
-      ?saved:null;
+    const saved: SavedGame | null=text?JSON.parse(text):null;
+    if(!saved || typeof saved.seed!=="string" || !Array.isArray(saved.cells) || !Array.isArray(saved.log) || !saved.player || !saved.ship) return null;
+    if(![saved.player.x,saved.player.y,saved.player.z,saved.ship.x,saved.ship.y,saved.ship.z].every(Number.isFinite)) return null;
+    const yaw=finiteAngle(saved.yaw,0);
+    return {...saved,seed:saved.seed,player:saved.player,ship:{...saved.ship,yaw:finiteAngle(saved.ship.yaw,yaw)},
+      yaw,pitch:finiteAngle(saved.pitch,.03),flying:saved.flying===true,cells:saved.cells,log:saved.log};
   } catch {
     return null;
   }
@@ -101,7 +117,8 @@ function freshState(seed=crypto.getRandomValues(new Uint32Array(2)).join("-")): 
 }
 function previousSeed() {
   try {
-    const seed=JSON.parse(localStorage.getItem("vertical-survey-v1"))?.seed;
+    const text=localStorage.getItem("vertical-survey-v1");
+    const seed: unknown=text?JSON.parse(text)?.seed:undefined;
     return typeof seed==="string"?seed:undefined;
   } catch {
     return undefined;
@@ -111,10 +128,10 @@ let previous=readSave();
 let state=previous ?? freshState(previousSeed());
 if(typeof state.cameraMotion==="boolean") cameraMotion=state.cameraMotion;
 let seen=new Set(state.cells), found=new Map(state.log.map(item=>[item.id,item]));
-let started=false, flySpeed=0, fall=0, onGround=true, safeWalk=null;
-let stickX=0, stickY=0, stickPointer=null, lookPointer=null;
+let started=false, flySpeed=0, fall=0, onGround=true, safeWalk: Position | null=null;
+let stickX=0, stickY=0, stickPointer: number | null=null, lookPointer: number | null=null;
 let lookX=0,lookY=0,dragLook=false,toastUntil=0,simTick=0,saveTick=0,dirty=false;
-let queue=[], streamX=Infinity, streamZ=Infinity, streamBand=-1, orbitViewActive=false;
+let queue: SectorJob[]=[], streamX=Infinity, streamZ=Infinity, streamBand=-1, orbitViewActive=false;
 const bandFog=LEVELS.map(level=>new THREE.Color(level.fog));
 const surfaceNightFog=new THREE.Color(0x314453);
 let stridePhase=0,stepWeight=0,airWeight=0;
@@ -136,7 +153,7 @@ function toggleTouch(){
 }
 function toggleCameraMotion(){cameraMotion=!cameraMotion;}
 
-function installSector(x,z,detailed) {
+function installSector(x: number,z: number,detailed: boolean) {
   const key=chunkKey(x,z);
   const old=sectors.get(key);
   if (old?.detailed===detailed) return;
@@ -146,7 +163,7 @@ function installSector(x,z,detailed) {
   if(webgl) drawBands(sector,streamBand);
   sectors.set(key,sector);
 }
-function stream(x,y,z) {
+function stream(x: number,y: number,z: number) {
   const away=y>=ORBIT_EDGE;
   if(away!==orbitViewActive){
     orbitViewActive=away;
@@ -194,6 +211,7 @@ function stream(x,y,z) {
   let budget=5;
   while(queue.length && budget>0) {
     const next=queue.shift();
+    if(!next) break;
     if(sectors.get(chunkKey(next.x,next.z))?.detailed===false) continue;
     installSector(next.x,next.z,false);
     budget--;
@@ -219,13 +237,13 @@ function spans(
   }
   return false;
 }
-function floorOf(box: WorldBox,forward: number,across?: number){
+function floorOf(box: WorldBox,forward: number,across: number){
   const top=box.y+box.h/2, ramp=box.footprint;
   if(ramp?.kind==="relief") return top-box.h+box.h*reliefHeight(across/box.w,forward/box.d);
   if(ramp?.kind!=="ramp") return top;
   return top+ramp.base+ramp.rise*clamp(.5+forward/box.d,0,1);
 }
-function terraceContains(box,x,z,y,padding){
+function terraceContains(box: WorldBox,x: number,z: number,y: number,padding: number){
   if(box.footprint?.kind!=="terrace") return true;
   const scale=lerp(1,TERRACE_CROWN,clamp((y-(box.y-box.h/2))/box.h,0,1));
   return Math.abs(x)<box.w*.5*scale+padding && Math.abs(z)<box.d*.5*scale+padding;
@@ -240,8 +258,8 @@ function collision(x: number,z: number,bottom: number,top: number,r: number){
           const ground=floorOf(box,forward,across);
           return top>box.y-box.h/2+.012 && bottom<ground-.012;
         }
-        const underside=box.shape==="grade"?floorOf(box,forward-r)-box.h*.20:box.y-box.h/2;
-        return top>underside+.012 && bottom<floorOf(box,forward+r)-.012 && terraceContains(box,across,forward,bottom,r);
+        const underside=box.shape==="grade"?floorOf(box,forward-r,across)-box.h*.20:box.y-box.h/2;
+        return top>underside+.012 && bottom<floorOf(box,forward+r,across)-.012 && terraceContains(box,across,forward,bottom,r);
       })) return true;
   }
   return false;
@@ -270,7 +288,7 @@ function save(){
     notify("Браузер не смог сохранить экспедицию");
   }
 }
-function notify(text){
+function notify(text: string){
   $("toast").textContent=text;
   $("toast").hidden=false;
   toastUntil=performance.now()+4300;
@@ -284,7 +302,7 @@ function exitHeight(ship=state.ship){
   const gap=ship.y-h;
   return gap>=landHeight-.48 && gap<=landHeight+.85 ? h:null;
 }
-function standingByShip(ship,h){
+function standingByShip(ship: Position,h: number | null){
   if(h===null) return null;
   for(const [dx,dz] of [[3,0],[-3,0],[0,3],[0,-3],[0,0],[8,0],[-8,0],[0,8],[0,-8]]){
     const x=ship.x+dx,z=ship.z+dz,y=surface(x,z,h+.43);
@@ -312,7 +330,7 @@ function recoverAtShip(){
   }
   if(!player){
     const cx=chunkCoord(ship.x),cz=chunkCoord(ship.z),band=levelAt(ship.y);
-    const sector=sectors.get(chunkKey(cx,cz));
+    const sector=sectors.get(chunkKey(cx,cz))??buildSector(state.seed,cx,cz,false);
     const {dock}=sector.plans[band];
     player={x:sector.ox+dock.x-4,y:LEVELS[band].y+.14,z:sector.oz+dock.z};
     Object.assign(ship,{x:player.x+4,y:player.y+landHeight,z:player.z});
@@ -391,7 +409,7 @@ function use(){
   updateHUD();
   save();
 }
-function move(dt){
+function move(dt: number){
   const p=activePosition();
   let dx=(keys.has("KeyD")?1:0)-(keys.has("KeyA")?1:0)+stickX;
   let dz=(keys.has("KeyS")?1:0)-(keys.has("KeyW")?1:0)+stickY;
@@ -421,6 +439,7 @@ function move(dt){
       const ty=Math.min(ORBIT_LIMIT,Math.max(CITY_FLOOR+landHeight,floor+landHeight,p.y+my/steps));
       if(ty<WASTE_LIMIT){
         const sector=sectors.get(chunkKey(chunkCoord(p.x),chunkCoord(p.z)));
+        if(!sector) return;
         const dock=sector.plans[0].dock;
         Object.assign(p,{x:sector.ox+dock.x,y:.14+landHeight,z:sector.oz+dock.z,yaw:state.yaw});
         flySpeed=0;
@@ -437,7 +456,7 @@ function move(dt){
       fall=5.2;
       onGround=false;
     }
-    const walk=(x,z)=>{
+    const walk=(x: number,z: number)=>{
       const support=onGround?surface(x,z,p.y+.46):-Infinity;
       const supported=support>=p.y-.46;
       const y=supported?support:p.y;
@@ -479,17 +498,19 @@ function move(dt){
 }
 function visiblePlace(){
   const p=activePosition();
-  let closest=null;
+  let closest: { place: Position & { title: string }; distance: number } | null=null;
   for(let dx=-1;dx<=1;dx++) for(let dz=-1;dz<=1;dz++){
     const sector=sectors.get(chunkKey(streamX+dx,streamZ+dz));
     if(!sector) continue;
     if(state.flying) for(const entry of sector.deckEntrances[levelAt(p.y)]){
       if(entry.walkIn && entry.type===21) continue;
       const pad=entry.pad;
+      if(!pad) continue;
       const distance=Math.hypot(p.x-pad.x,p.z-pad.z,p.y-pad.y);
-      const high=entry.entryFloor>0 && entry.entryFloor<entry.floors-1;
+      const entryFloor=entry.entryFloor??0;
+      const high=entryFloor>0 && entryFloor<entry.floors-1;
       if(distance<(high?285:155) && (!closest||distance<closest.distance)){
-        const title=high?"Вход · этаж "+(entry.entryFloor+1)+" · "+entry.title:"Причал · "+entry.title;
+        const title=high?"Вход · этаж "+(entryFloor+1)+" · "+entry.title:"Причал · "+entry.title;
         closest={place:{...pad,title},distance};
       }
     }
@@ -497,7 +518,8 @@ function visiblePlace(){
       if(found.has(place.id)) continue;
       const horizontal=Math.hypot(place.x-p.x,place.z-p.z);
       const vertical=Math.abs(place.y-p.y);
-      const inside=Math.abs(p.x-place.cx)<place.w/2 && Math.abs(p.z-place.cz)<place.d/2;
+      const inside=place.cx!==undefined && place.cz!==undefined && place.w!==undefined && place.d!==undefined &&
+        Math.abs(p.x-place.cx)<place.w/2 && Math.abs(p.z-place.cz)<place.d/2;
       if((inside||horizontal<=20) && vertical<=16){
         found.set(place.id,place);
         notify("Открыто · "+place.title);
@@ -535,7 +557,7 @@ function survey(){
   const band=levelAt(p.y),height=p.y-LEVELS[band].y;
   const sector=sectors.get(chunkKey(chunkCoord(p.x),chunkCoord(p.z)));
   const ramp=sector?.plans[band].accessRamp;
-  if(!state.flying && ramp && height>=SURFACE_DECK-.02 && height< -1.8){
+  if(!state.flying && sector && ramp && height>=SURFACE_DECK-.02 && height< -1.8){
     const target={x:sector.ox+ramp.a.x,z:sector.oz+ramp.a.z};
     if(sector.shaft){
       const x=p.x<sector.ox?-16:16;
@@ -563,7 +585,7 @@ function survey(){
     shaft.textContent=gate.distance<gate.r*.65?"▲ Круглая шахта":guideArrow(p,gate)+" Шахта · "+Math.round(gate.distance)+" м";
   }
 }
-function guideArrow(p,target){
+function guideArrow(p: Pick<Position, "x" | "z">,target: Pick<Position, "x" | "z">){
   const bearing=Math.atan2(target.x-p.x,-(target.z-p.z));
   const difference=bearing+state.yaw;
   const dot=Math.cos(difference);
@@ -574,8 +596,8 @@ function updateHUD(){
   const transportButton=$("transport");
   transportButton.hidden=!transport;
   if(transport){
-    const label=(transport.kind==="shuttle"?"Шаттл":transport.kind==="rail"?"Поезда":transport.spaceport?"Космопорт":
-      transport.kind==="orbit"?"Ангар":"Транспорт")+(touch?"":" · F");
+    const label=(transport.kind==="shuttle"?"Шаттл":transport.kind==="rail"?"Поезда":transport.kind==="orbit"?"Ангар":
+      transport.spaceport?"Космопорт":"Транспорт")+(touch?"":" · F");
     if(transportButton.textContent!==label) transportButton.textContent=label;
   }
   const degree=(Math.round(-state.yaw*180/Math.PI)%360+360)%360;
@@ -626,7 +648,7 @@ function updateHUD(){
   $("touch-use").textContent=state.flying?"Выйти":boarding?"Шаттл":entry?"Войти":"Сесть";
   $("touch-use").hidden=!state.flying&&!close&&!entry&&!boarding;
 }
-function look(dx,dy){
+function look(dx: number,dy: number){
   if(!canMove()) return;
   state.yaw=(state.yaw-dx*.00245)%(2*Math.PI);
   state.pitch=clamp(state.pitch-dy*.00193,-1.37,1.36);
@@ -637,22 +659,26 @@ function resetInput(){
   stickX=stickY=0;
   stickPointer=lookPointer=null;
   dragLook=false;
-  stickHandle.style.transform="";
+  if(stickHandle) stickHandle.style.transform="";
 }
 function pointerLock(){
-  if(touch || !engine.domElement.requestPointerLock) return;
+  if(touch || !engine?.domElement.requestPointerLock) return;
   try {engine.domElement.requestPointerLock()?.catch(()=>{});} catch {}
 }
 function migrateLayout(){
   if(state.layout===17) return;
-  if(![8,9,10,11,12,13,14,15,16].includes(state.layout)){
+  if(state.layout===undefined || ![8,9,10,11,12,13,14,15,16].includes(state.layout)){
     state.player.y=newAltitude(state.player.y);
     state.ship.y=newAltitude(state.ship.y);
-    const visited=new Map();
+    const visited=new Map<string, ReturnType<typeof buildSector>>();
     for(const [id,entry] of found){
       const x=chunkCoord(entry.x),z=chunkCoord(entry.z),key=chunkKey(x,z);
-      if(!visited.has(key)) visited.set(key,buildSector(state.seed,x,z,false));
-      const place=visited.get(key).places.find(item=>item.id===id);
+      let sector=visited.get(key);
+      if(!sector){
+        sector=buildSector(state.seed,x,z,false);
+        visited.set(key,sector);
+      }
+      const place=sector.places.find(item=>item.id===id);
       if(place) found.set(id,place);
       else if(Number.isFinite(entry.y)) entry.y=newAltitude(entry.y);
     }
@@ -684,13 +710,14 @@ function migrateLayout(){
     if(blocked || shipBlocked){
       const band=levelAt(p.y),cx=chunkCoord(p.x),cz=chunkCoord(p.z);
       stream(p.x,p.y,p.z);
-      const sector=sectors.get(chunkKey(cx,cz));
-      const pad=sector.deckEntrances[band].filter(entry=>!entry.walkIn && Math.abs(entry.pad.y-p.y)<42)
-        .sort((a,b)=>distances(p,a.pad)-distances(p,b.pad)).map(entry=>entry.pad).find(pad=>
+      const sector=sectors.get(chunkKey(cx,cz))??buildSector(state.seed,cx,cz,false);
+      const pad=sector.deckEntrances[band].filter(entry=>!entry.walkIn).map(entry=>entry.pad)
+        .filter(pad=>pad!==undefined).filter(pad=>Math.abs(pad.y-p.y)<42)
+        .sort((a,b)=>distances(p,a)-distances(p,b)).find(pad=>
           !collision(pad.x,pad.z,pad.y+landHeight-.65,pad.y+landHeight+.65,1.05) && standingByShip(pad,pad.y));
       const {x:lx,z:lz}=sector.plans[band].hub;
       const x=pad?.x??sector.ox+lx+4,z=pad?.z??sector.oz+lz+5,y=pad?.y??LEVELS[band].y+.14;
-      state.player=pad?standingByShip(pad,y):{x:x-4,y,z:z-5};
+      state.player=(pad && standingByShip(pad,y))??{x:x-4,y,z:z-5};
       state.ship={x,y:y+landHeight,z,yaw:state.yaw};
     }
   }
@@ -708,6 +735,7 @@ function migrateCity(){
       const blocked=isShip?collision(x,z,y-.65,y+.65,1.05):collision(x,z,y+.38,y+1.69,.34);
       if(!blocked) continue;
       const sector=sectors.get(chunkKey(chunkCoord(x),chunkCoord(z)));
+      if(!sector) continue;
       const dock=sector.plans[TOP].dock;
       if(isShip && state.flying && !collision(sector.ox,z,y-.65,y+.65,1.05)){
         object.x=sector.ox;
@@ -745,7 +773,7 @@ function migrateCity(){
       }
     }
     const dock=[...sectors.values()].filter(s=>s.detailed).flatMap(s=>s.themeDocks)
-      .filter(d=>theme?.district?d.theme===theme.id:d.band===canyon.band && d.canyon===canyon.index)
+      .filter(d=>theme?.district?d.theme===theme.id:canyon && d.band===canyon.band && d.canyon===canyon.index)
       .sort((a,b)=>distances(a,object)-distances(b,object))[0];
     if(dock) Object.assign(object,{x:dock.x+(isShip?0:4),y:dock.y+(isShip?landHeight:0),z:dock.z});
   }
@@ -767,7 +795,7 @@ function migrateDeckRelief(){
 
     if(band!==TOP || isShip && state.flying) continue;
     const sector=sectors.get(chunkKey(chunkCoord(x),chunkCoord(z)));
-    const dock=sector.themeDocks.find(d=>d.canyon==="surface");
+    const dock=sector?.themeDocks.find(d=>d.canyon==="surface");
     if(!dock || Math.abs(dock.y+height-y)>1 || Math.abs(x-dock.x)>145 || Math.abs(z-dock.z+25)>10) continue;
     const floor=surface(x,z,y-height+12);
     if(Math.abs(floor-(y-height))<=12 && !collision(x,z,floor+height+bottom,floor+height+top,radius)) object.y=floor+height;
@@ -846,7 +874,7 @@ document.addEventListener("keydown",event=>{
 });
 document.addEventListener("keyup",event=>keys.delete(event.code));
 document.addEventListener("mousemove",event=>{
-  if(document.pointerLockElement===engine.domElement) look(event.movementX,event.movementY);
+  if(engine && document.pointerLockElement===engine.domElement) look(event.movementX,event.movementY);
 });
 view.addEventListener("pointerdown",event=>{
   if(!canMove() || lookPointer!==null) return;
@@ -864,16 +892,16 @@ view.addEventListener("pointermove",event=>{
   lookX=event.clientX;
   lookY=event.clientY;
 });
-for(const eventName of ["pointerup","pointercancel","lostpointercapture"]){
+for(const eventName of ["pointerup","pointercancel","lostpointercapture"] as const){
   view.addEventListener(eventName,event=>{if(lookPointer===event.pointerId){lookPointer=null;dragLook=false;}});
 }
-function dragStick(event){
+function dragStick(event: PointerEvent){
   const box=$("stick").getBoundingClientRect();
   const dx=event.clientX-box.x-box.width/2,dy=event.clientY-box.y-box.height/2;
   const scale=Math.max(34,Math.hypot(dx,dy));
   stickX=dx/scale;
   stickY=dy/scale;
-  stickHandle.style.transform="translate("+(stickX*34)+"px,"+(stickY*34)+"px)";
+  if(stickHandle) stickHandle.style.transform="translate("+(stickX*34)+"px,"+(stickY*34)+"px)";
 }
 $("stick").addEventListener("pointerdown",event=>{
   if(stickPointer!==null || !canMove()) return;
@@ -882,12 +910,12 @@ $("stick").addEventListener("pointerdown",event=>{
   dragStick(event);
 });
 $("stick").addEventListener("pointermove",event=>{if(stickPointer===event.pointerId) dragStick(event);});
-for(const eventName of ["pointerup","pointercancel","lostpointercapture"]){
+for(const eventName of ["pointerup","pointercancel","lostpointercapture"] as const){
   $("stick").addEventListener(eventName,event=>{
     if(stickPointer!==event.pointerId) return;
     stickPointer=null;
     stickX=stickY=0;
-    stickHandle.style.transform="";
+    if(stickHandle) stickHandle.style.transform="";
   });
 }
 for(const button of document.querySelectorAll<HTMLButtonElement>("[data-hold]")){
@@ -895,10 +923,10 @@ for(const button of document.querySelectorAll<HTMLButtonElement>("[data-hold]"))
     if(!canMove()) return;
     event.preventDefault();
     button.setPointerCapture(event.pointerId);
-    keys.add(button.dataset.hold);
+    if(button.dataset.hold) keys.add(button.dataset.hold);
   });
-  for(const eventName of ["pointerup","pointercancel","lostpointercapture"]){
-    button.addEventListener(eventName,()=>keys.delete(button.dataset.hold));
+  for(const eventName of ["pointerup","pointercancel","lostpointercapture"] as const){
+    button.addEventListener(eventName,()=>{if(button.dataset.hold) keys.delete(button.dataset.hold);});
   }
 }
 $("touch-use").addEventListener("click",use);
@@ -914,7 +942,7 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden){resetInput
 
 let previousFrame=performance.now(), elapsed=0;
 const behind=new THREE.Vector3();
-function renderExterior(p,dt,now,ride=null){
+function renderExterior(p: Position,dt: number,now: number,ride: Ride | null=null){
   sky.position.copy(camera.position);
   const band=levelAt(p.y);
   const gallery=galleryAt(state.seed,p);
@@ -935,8 +963,8 @@ function renderExterior(p,dt,now,ride=null){
   fogTone.lerp(surfaceNightFog,daylight);
   if(daylight>0) fogTone.lerp(color.setHex(dusk>.61?0xd4a17e:0xb8c3c4),daylight*day);
   const air=theme?.air??(theme?.id==="leisure"?[theme.color,12,.23]:null);
-  const mist=air?air[2]*smoothstep(209,27,Math.abs(p.y-themedAltitude(theme))):0;
-  cityMist.value.set(mist?themedAltitude(theme)-1-origin.y:0,air?.[1]??1,mist);
+  const mist=air && theme?air[2]*smoothstep(209,27,Math.abs(p.y-themedAltitude(theme))):0;
+  cityMist.value.set(mist && theme?themedAltitude(theme)-1-origin.y:0,air?.[1]??1,mist);
   mistTime.value=elapsed;
   spaceMix.value=smoothstep(2900,VACUUM_Y-RIDGE_Y,aboveRidge(p.y));
   skyAltitude.value=aboveRidge(p.y)/1000;
@@ -951,16 +979,16 @@ function renderExterior(p,dt,now,ride=null){
   if(interior || orbitViewActive){
     shadowStrength.value=0;
     reflectionMask.value=0;
-    engine.render(scene,camera);
+    engine?.render(scene,camera);
   }else renderFrame(now,p);
 }
-function updateSteps(distance,dt){
+function updateSteps(distance: number,dt: number){
   stridePhase+=distance*2.7;
   const bob=started && cameraMotion ? clamp(distance/Math.max(.001,dt)/7.7,0,1.15):0;
   stepWeight=lerp(stepWeight,bob,1-Math.exp(-dt*11));
 }
 
-function walkingCamera(x,y,z,yaw){
+function walkingCamera(x: number,y: number,z: number,yaw: number){
   const gait=Math.sin(stridePhase),step=Math.cos(stridePhase*2);
   const motion=gait*.039*stepWeight;
   camera.position.set(x+Math.cos(yaw)*motion,y+1.68+step*.052*stepWeight,z-Math.sin(yaw)*motion);
@@ -969,7 +997,7 @@ function walkingCamera(x,y,z,yaw){
 
 let nextFrame=0;
 
-function frame(now){
+function frame(now: number){
   if(webgl){
     if(now+1<nextFrame){requestAnimationFrame(frame);return;}
     const interval=1000/graphics.fps;
@@ -1078,3 +1106,5 @@ export {
   toggleCameraMotion, stream, collision, surface, activePosition, save, notify, recoverAtShip,
   survey, guideArrow, updateHUD, resetInput, pointerLock, renderExterior, walkingCamera,
 };
+
+export type { GameState };

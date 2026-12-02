@@ -1,5 +1,17 @@
+import type { ConcoursePlan } from "./layout.ts";
 import { LEVELS, TOP } from "./world-constants.ts";
 import { MAT, hash, lerp, randomFor } from "./world.ts";
+import type { AddBox, Building, HorizontalPoint, Shaft } from "./world-types.ts";
+
+type LandmarkType = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+type Lot = HorizontalPoint & Pick<Building, "id" | "title" | "w" | "d" | "floors"> & {
+  type: LandmarkType | -1;
+  edge: number;
+  kind: number;
+};
+type DistrictLot = Lot & { type: -1; airEntry: "" | "middle" | "roof"; tone: number; lean: number };
+type LandmarkLot = Lot & { type: LandmarkType; airEntry?: never };
+type RaisedLot = (DistrictLot | LandmarkLot) & { raise: number };
 
 const towerNames=["Башня с террасами","Круглая башня","Башня с двумя крыльями","Башня с аркадой","Ступенчатая башня","Башня с куполом"];
 const storeyHeight=5.8;
@@ -14,10 +26,10 @@ const towerStyles=[
   {wall:[0xc3ac88,0x8ca4ab,0xaa9585,0xa0b2b5], trim:0xffd791, root:.31, neck:.81, shape:["rotunda","oct","rotunda"], warm:true}
 ];
 
-function dressTower(add,band,x,z,side,y,h,w,d,direction){
+function dressTower(add: AddBox,band: number,x: number,z: number,side: number,y: number,h: number,w: number,d: number,direction: number){
   const level=LEVELS[band],accent=towerStyles[band].trim;
   const face=x-side*(w/2+.35);
-  const height=f=>y+direction*h*f;
+  const height=(f: number)=>y+direction*h*f;
   if(band<2){
     for(const f of [.22,.69]){
       add(x,height(f),z,w*1.025,2.1,d*1.025,level.metal,MAT.steel);
@@ -45,11 +57,11 @@ function dressTower(add,band,x,z,side,y,h,w,d,direction){
   }
 }
 
-function districtBuilding(seed,cx,cz,band,sx,sz,shaft){
+function districtBuilding(seed: string,cx: number,cz: number,band: number,sx: number,sz: number,shaft: Shaft | null): DistrictLot{
   const r=randomFor(seed,cx,cz,"tower-"+band+"/"+sx+"/"+sz);
   const kind=Math.floor(r()*towerNames.length);
   const technical=band===1 || band===2;
-  const lower=band===0, nearShaft=Boolean(shaft && sz<0 && !lower);
+  const lower=band===0, nearShaft=shaft && sz<0 && !lower;
   const civic=band>=3 && !shaft;
   const width=r(),depth=r();
   const x=sx*(nearShaft?163:lower?lerp(107,136,r()):civic?lerp(107,153,r()):lerp(123,135,r()));
@@ -69,7 +81,7 @@ function districtBuilding(seed,cx,cz,band,sx,sz,shaft){
   return {id,x,z,w,d,edge,kind,floors,title,airEntry,type:-1,tone:Math.floor(r()*4), lean:lerp(-.15,.15,r())};
 }
 
-function buildIndustrialBlock(add,band,b,detailed){
+function buildIndustrialBlock(add: AddBox,band: number,b: DistrictLot,detailed: boolean){
   const level=LEVELS[band],side=Math.sign(b.x);
   const {x,z,w,d,edge,floors}=b,height=floors*storeyHeight;
   const wall=towerStyles[band].wall[b.tone],accent=level.light;
@@ -89,7 +101,7 @@ function buildIndustrialBlock(add,band,b,detailed){
   if(detailed) add(edge-side*4.81,5.25,z,.21,1.8,11,0xffffff,MAT.sign+12);
 }
 
-function buildIndustrialLinks(add,band,buildings,detailed){
+function buildIndustrialLinks(add: AddBox,band: number,buildings: Lot[],detailed: boolean){
   const level=LEVELS[band],accent=level.light;
   for(const s of [-1,1]){
     const lots=buildings.filter(b=>Math.sign(b.x)===s).sort((a,b)=>a.z-b.z);
@@ -116,11 +128,11 @@ function buildIndustrialLinks(add,band,buildings,detailed){
   }
 }
 
-function buildJoinedPodiums(add,band,buildings,detailed){
+function buildJoinedPodiums(add: AddBox,band: number,buildings: RaisedLot[],detailed: boolean){
   const level=LEVELS[band],accent=towerStyles[band].trim;
   for(const s of [-1,1]){
     const [a,b]=buildings.filter(lot=>Math.sign(lot.x)===s).sort((a,b)=>a.z-b.z);
-    if(!b || a.type>=0 || b.type>=0) continue;
+    if(!b || a.type!==-1 || b.type!==-1) continue;
     const z0=a.z+a.d*.40,z1=b.z-b.d*.40,d=z1-z0;
     const inside=Math.max(Math.abs(a.edge),Math.abs(b.edge))+10;
     const outside=Math.min(Math.abs(a.x)+a.w*.5,Math.abs(b.x)+b.w*.5,193)-2;
@@ -139,14 +151,14 @@ function buildJoinedPodiums(add,band,buildings,detailed){
   }
 }
 
-function buildTower(add,band,b,detailed){
+function buildTower(add: AddBox,band: number,b: DistrictLot,detailed: boolean){
   const level=LEVELS[band],side=Math.sign(b.x);
   const {w,d,x,z,kind,floors}=b;
   const front=x-side*w/2;
   const style=towerStyles[band];
   const body=style.wall[b.tone],accent=style.trim;
   const windowHeight=style.warm?-storeyHeight:storeyHeight;
-  const base=(y,h,width=w,depth=d)=>add(x,y,z,width,h,depth,level.metal,MAT.concrete,true,true);
+  const base=(y: number,h: number,width=w,depth=d)=>add(x,y,z,width,h,depth,level.metal,MAT.concrete,true,true);
   base(-9,18);
   if(!b.airEntry) add(front+side*3,-.87,z,23,2,19,level.metal,MAT.deck,true,true,0,"",0,true);
   const lobby=storeyHeight*2;
@@ -158,12 +170,12 @@ function buildTower(add,band,b,detailed){
   add(x+side*(w/2-2),lobby/2,z,4,lobby,d-8,body,MAT.concrete,true);
   if(b.airEntry) add(front+side*2,lobby/2,z,4,lobby,12,body,MAT.steel,true);
   add(x,lobby-.65,z,w+1,1.3,d+1,level.metal,MAT.steel,true);
-  const stack=(bottom,top,width,depth,shape="",dx=0,dz=0,paint=body,mat=MAT.tower)=>{
+  const stack=(bottom: number,top: number,width: number,depth: number,shape="",dx=0,dz=0,paint=body,mat=MAT.tower)=>{
     if(top<=bottom) return;
     add(x+dx,(bottom+top)/2,z+dz,width,top-bottom,depth,paint,mat,true,true,0,shape,0,false,null,windowHeight);
   };
   const top=floors*storeyHeight;
-  const split=f=>Math.round(floors*f)*storeyHeight;
+  const split=(f: number)=>Math.round(floors*f)*storeyHeight;
   if(b.airEntry){
     stack(lobby,split(.72),w,d*.91,"oct");
     stack(split(.72),top,w*.62,d*.68,"oct",0,0,style.wall[(b.tone+1)%4],MAT.glasswall);
@@ -259,7 +271,7 @@ function buildTower(add,band,b,detailed){
   }
 }
 
-function buildShack(add,b,detailed){
+function buildShack(add: AddBox,b: DistrictLot,detailed: boolean){
   const {x,z,w,d,edge,floors,lean}=b,side=Math.sign(x);
   const colors=[0x756156,0x584e4d,0x767462,0x675252];
   const tint=colors[b.tone],height=floors*4.3;
@@ -282,7 +294,7 @@ function buildShack(add,b,detailed){
   }
 }
 
-function buildCamp(add,plan,home,detailed){
+function buildCamp(add: AddBox,plan: ConcoursePlan,home: boolean,detailed: boolean){
   if(!detailed || plan.complex) return [];
   const {dock}=plan;
   const camp={x:dock.x,z:dock.z-16};
@@ -302,7 +314,7 @@ function buildCamp(add,plan,home,detailed){
     add(shedX,2.63,shedZ-3.28,5.9,.18,.18,0xe68c54,MAT.light);
     add(shedX-2,.66,shedZ,2.3,1.3,2.6,0x786355,MAT.steel,false,false,.35,"propCargo");
   }
-  const addTent=(dx,dz,angle,tint)=>{
+  const addTent=(dx: number,dz: number,angle: number,tint: number)=>{
     add(x+dx,1.54,z+dz,5.8,2.6,5.3,tint,MAT.steel,false,false,angle,"tent");
     add(x+dx,2.7,z+dz,.22,.21,5.9,0x786e62,MAT.concrete,false,false,angle);
     add(x+dx,.18,z+dz,6.1,.12,5.9,0x483e40,MAT.grating,false,false,angle);
@@ -326,3 +338,4 @@ export {
   storeyHeight, towerStyles, dressTower, districtBuilding, buildIndustrialBlock,
   buildIndustrialLinks, buildJoinedPodiums, buildTower, buildShack, buildCamp,
 };
+export type { DistrictLot, LandmarkLot, LandmarkType, RaisedLot };

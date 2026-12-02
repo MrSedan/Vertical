@@ -3,33 +3,41 @@ import { state } from "./play.ts";
 import { graphics } from "./preferences.ts";
 import {
   camera, engine, origin, reflectionMask, scene, shadowDepth, shadowMatrix, shadowStrength, sky,
-  webgl,
+  webglEngine,
 } from "./render.ts";
 import { galleryAt } from "./shafts.ts";
 import { LEVELS, TOP } from "./world-constants.ts";
+import type { Position } from "./world-types.ts";
 import { levelAt, nearestShaft } from "./world.ts";
 
+const uColor: THREE.IUniform<THREE.Texture | null>={value:null};
+const uDepth: THREE.IUniform<THREE.DepthTexture | null>={value:null};
 const postUniforms={
-  uColor:{value:null},uDepth:{value:null},uProjection:{value:camera.projectionMatrix},
+  uColor,uDepth,uProjection:{value:camera.projectionMatrix},
   uInverseProjection:{value:camera.projectionMatrixInverse},uUp:{value:new THREE.Vector3()},
   uSsr:{value:0},uRays:{value:0},uDay:{value:0},uLight:{value:new THREE.Vector2()}
 };
-let sceneTarget=null,shadowTarget=null,postScene=null,postCamera=null,shadowCamera=null,depthOnly=null;
+let postResources: ReturnType<typeof startPost> | undefined;
+let shadowResources: {
+  shadowTarget: THREE.WebGLRenderTarget;
+  shadowCamera: THREE.OrthographicCamera;
+  depthOnly: THREE.MeshDepthMaterial;
+} | undefined;
 let lastShadow=-Infinity;
 const shadowOrigin=new THREE.Vector3(Infinity,Infinity,Infinity);
 const renderSize=new THREE.Vector2();
 const rayPoint=new THREE.Vector3();
 const sunVector=new THREE.Vector3(-.57,.10,-.81).normalize();
 
-function depthTarget(width,height){
+function depthTarget(width: number,height: number){
   const target=new THREE.WebGLRenderTarget(width,height);
   target.depthTexture=new THREE.DepthTexture(width,height,THREE.UnsignedIntType);
   return target;
 }
 function startPost(){
-  sceneTarget=depthTarget(1,1);
-  postScene=new THREE.Scene();
-  postCamera=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+  const sceneTarget=depthTarget(1,1);
+  const postScene=new THREE.Scene();
+  const postCamera=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
   const postMaterial=new THREE.ShaderMaterial({
     uniforms:postUniforms,depthWrite:false,depthTest:false,
     vertexShader:`
@@ -102,18 +110,21 @@ function startPost(){
   postScene.add(quad);
   postUniforms.uColor.value=sceneTarget.texture;
   postUniforms.uDepth.value=sceneTarget.depthTexture;
+  return {sceneTarget,postScene,postCamera};
 }
-function renderShadows(now,p){
+function renderShadows(renderer: THREE.WebGLRenderer,now: number,p: Position){
   if(!graphics.shadows){
     shadowStrength.value=0;
     return;
   }
-  if(!shadowTarget){
-    shadowTarget=depthTarget(1024,1024);
-    shadowCamera=new THREE.OrthographicCamera(-144,144,144,-144,.5,452);
-    depthOnly=new THREE.MeshDepthMaterial();
+  if(!shadowResources){
+    const shadowTarget=depthTarget(1024,1024);
+    const shadowCamera=new THREE.OrthographicCamera(-144,144,144,-144,.5,452);
+    const depthOnly=new THREE.MeshDepthMaterial();
+    shadowResources={shadowTarget,shadowCamera,depthOnly};
     shadowDepth.value=shadowTarget.depthTexture;
   }
+  const {shadowTarget,shadowCamera,depthOnly}=shadowResources;
   if(now-lastShadow>195 || !origin.equals(shadowOrigin)){
     const x=p.x-origin.x,y=p.y-origin.y,z=p.z-origin.z;
     const day=levelAt(p.y)===TOP;
@@ -124,9 +135,9 @@ function renderShadows(now,p){
     const previous=scene.overrideMaterial;
     scene.overrideMaterial=depthOnly;
     sky.visible=false;
-    engine.setRenderTarget(shadowTarget);
-    engine.render(scene,shadowCamera);
-    engine.setRenderTarget(null);
+    renderer.setRenderTarget(shadowTarget);
+    renderer.render(scene,shadowCamera);
+    renderer.setRenderTarget(null);
     sky.visible=true;
     scene.overrideMaterial=previous;
     lastShadow=now;
@@ -134,7 +145,7 @@ function renderShadows(now,p){
   }
   shadowStrength.value=levelAt(p.y)===TOP?.58:.34;
 }
-function lightScreenPosition(p){
+function lightScreenPosition(p: Position){
   const day=levelAt(p.y)===TOP;
   postUniforms.uDay.value=Number(day);
   if(day){
@@ -154,32 +165,32 @@ function lightScreenPosition(p){
   postUniforms.uLight.value.set(rayPoint.x*.5+.5,rayPoint.y*.5+.5);
   return day?.85:.56;
 }
-function renderFrame(now,p){
-  if(!webgl){
-    engine.render(scene,camera);
+function renderFrame(now: number,p: Position){
+  if(!webglEngine){
+    engine?.render(scene,camera);
     return;
   }
-  renderShadows(now,p);
+  renderShadows(webglEngine,now,p);
   camera.updateMatrixWorld();
   const rays=graphics.rays?lightScreenPosition(p):0;
   const post=graphics.ssr || rays>0;
   reflectionMask.value=Number(graphics.ssr);
   if(!post){
-    engine.render(scene,camera);
+    webglEngine.render(scene,camera);
     return;
   }
-  if(!sceneTarget) startPost();
-  engine.getDrawingBufferSize(renderSize);
+  const {sceneTarget,postScene,postCamera}=postResources??=startPost();
+  webglEngine.getDrawingBufferSize(renderSize);
   if(sceneTarget.width!==renderSize.x || sceneTarget.height!==renderSize.y){
     sceneTarget.setSize(renderSize.x,renderSize.y);
   }
   postUniforms.uUp.value.set(0,1,0).transformDirection(camera.matrixWorldInverse);
   postUniforms.uSsr.value=Number(graphics.ssr);
   postUniforms.uRays.value=rays;
-  engine.setRenderTarget(sceneTarget);
-  engine.render(scene,camera);
-  engine.setRenderTarget(null);
-  engine.render(postScene,postCamera);
+  webglEngine.setRenderTarget(sceneTarget);
+  webglEngine.render(scene,camera);
+  webglEngine.setRenderTarget(null);
+  webglEngine.render(postScene,postCamera);
 }
 
 export { renderFrame };

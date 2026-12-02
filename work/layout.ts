@@ -1,7 +1,30 @@
+import type { RaisedLot } from "./districts.ts";
 import { STAIRS_START, STOP_X, TOP } from "./world-constants.ts";
 import { SURFACE_DECK, distances, lerp, randomFor, shaftIn } from "./world.ts";
+import type { HorizontalPoint, LandingPad, Position, Shaft } from "./world-types.ts";
 
-function complexAt(seed,cx,cz,band){
+type Complex = HorizontalPoint & { axis: "x" | "z"; join: 1 | -1; length: number; width: number };
+type ConcoursePad = HorizontalPoint & { y?: number; w: number; d: number };
+type ConcourseSegment<P extends HorizontalPoint> = {
+  a: P; b: P; dx: number; dz: number; length: number; width: number; railStart: number; railEnd: number;
+};
+type Concourse = {
+  dock: ConcoursePad;
+  segments: ConcourseSegment<HorizontalPoint & { y?: number }>[];
+  joints: ConcoursePad[];
+  court?: ConcoursePad | null;
+  accessRamp?: { a: Position; b: Position };
+};
+type ConcoursePlan = Concourse & {
+  hub: Position;
+  dock: LandingPad;
+  segments: ConcourseSegment<Position>[];
+  joints: LandingPad[];
+  complex: Complex | null;
+};
+type PathPoint = Position & ({ w: number; d: number } | { w?: never; d?: never });
+
+function complexAt(seed: string,cx: number,cz: number,band: number): Complex | null{
   if(band===TOP) return null;
   const gx=Math.floor(cx/3),gz=Math.floor(cz/3);
   const x0=gx*3,z0=gz*3;
@@ -18,24 +41,24 @@ function complexAt(seed,cx,cz,band){
   return {x,z,axis,join:first?1:-1,length:342,width:band===1 || band===2?348:264};
 }
 
-function concoursePlan(seed,cx,cz,band,shaft,complex,buildings){
+function concoursePlan(seed: string,cx: number,cz: number,band: number,shaft: Shaft | null,complex: Complex | null,buildings: RaisedLot[]): ConcoursePlan{
   const r=randomFor(seed,cx,cz,"concourse-"+band);
   const home=cx===0 && cz===0;
-  const point=(x,z,y=0)=>({x,z,y});
+  const point=(x: number,z: number,y=0)=>({x,z,y});
   const hub=complex?(complex.axis==="x"?point(-170*complex.join,0):point(0,-170*complex.join))
     :home && band===0?point(8,55):point(lerp(-8,9,r()),shaft?48:lerp(-10,14,r()));
   const dock={...hub,w:complex && complex.axis==="x"?44:57,d:complex && complex.axis==="z"?44:57};
-  const segments=[],joints=[];
-  const junction=(x,z,w=22,d=22,y=0)=>{
+  const segments: ConcourseSegment<Position>[]=[],joints: LandingPad[]=[];
+  const junction=(x: number,z: number,w=22,d=22,y=0)=>{
     const pad={x,z,w,d,y};
     joints.push(pad);
     return pad;
   };
-  const path=(from,to,width,farTrim=3,lot=null)=>{
+  const path=(from: PathPoint,to: PathPoint,width: number,farTrim=3,lot: RaisedLot | null=null)=>{
     const length=distances(from,to);
     if(length<.1) return;
     const dx=(to.x-from.x)/length,dz=(to.z-from.z)/length;
-    const edge=p=>p.w?Math.min(p.w/2/(Math.abs(dx)||.001),p.d/2/(Math.abs(dz)||.001)):0;
+    const edge=(p: PathPoint)=>p.w?Math.min(p.w/2/(Math.abs(dx)||.001),p.d/2/(Math.abs(dz)||.001)):0;
     const overlap=from.y===to.y?3:.08;
     const start=Math.min(length*.46,Math.max(0,edge(from)-overlap));
     const end=Math.min(length*.40,Math.max(0,edge(to)-overlap));
@@ -45,7 +68,7 @@ function concoursePlan(seed,cx,cz,band,shaft,complex,buildings){
     segments.push({a,b,dx,dz,length:length-start-end,width,railStart:from.w?5.5:2,railEnd:to.w?5.5:farTrim});
   };
   if(complex){
-    const from=(u,v)=>complex.axis==="x"?point(complex.join*u,v):point(v,complex.join*u);
+    const from=(u: number,v: number)=>complex.axis==="x"?point(complex.join*u,v):point(v,complex.join*u);
     path(dock,from(-105,0),18,10);
     return {hub,dock,segments,joints,complex};
   }
@@ -67,9 +90,9 @@ function concoursePlan(seed,cx,cz,band,shaft,complex,buildings){
       path(elbow,point(side*113,shaft.z+12),14,9);
     }
     for(const b of lots){
-      const north=shaft && band>0 && b.z===shaft.z;
+      const north=shaft && band>0 && b.z===shaft.z?shaft:null;
       const porch=junction(b.edge-side*8,b.z,16,b.type>=0?25:20,b.raise);
-      path(north?point(side*124,shaft.z):split,porch,b.type>=0?15:11,3,b);
+      path(north?point(side*124,north.z):split,porch,b.type>=0?15:11,3,b);
       path(porch,point(b.edge+side*3,b.z,b.raise),11,3);
     }
   }
@@ -86,7 +109,7 @@ function concoursePlan(seed,cx,cz,band,shaft,complex,buildings){
     a:point(dock.x+10,dock.z+dock.d/2+39,SURFACE_DECK),
     b:point(dock.x+10,dock.z+dock.d/2-.16)
   };
-  let court=null;
+  let court: LandingPad | null=null;
   if(!shaft){
     const side=r()<.5?-1:1;
     const turn=junction(side*lerp(10,17,r()),lerp(-45,-37,r()),17,19);
@@ -98,3 +121,4 @@ function concoursePlan(seed,cx,cz,band,shaft,complex,buildings){
 }
 
 export { complexAt, concoursePlan };
+export type { Complex, Concourse, ConcoursePad, ConcoursePlan };

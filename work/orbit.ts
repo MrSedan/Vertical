@@ -10,38 +10,47 @@ import {
 } from "./render.ts";
 import { shuttlePier, surfaceShuttlePier } from "./spaceport.ts";
 import { cancelRecall, journey, setJourney } from "./transit.ts";
+import type { Ride } from "./transit.ts";
 import { LEVELS, RIDGE_Y, SIZE, TOP } from "./world-constants.ts";
 import {
   MAT, buildingKey, chunkCoord, chunkKey, distances, hash, landHeight, lerp, nearestShaft, randomFor,
   shaftIn, smoothstep,
 } from "./world.ts";
-import type { Door, LandingPad, WorldBox } from "./world-types.ts";
+import type { Building, LandingPad, Position, WorldBox } from "./world-types.ts";
 
-type OrbitEntry = Door & LandingPad & {
-  id: string;
+type OrbitSite = ReturnType<typeof orbitSites>[number];
+type OrbitStation = OrbitSite & {
+  solids: WorldBox[];
+  floors: WorldBox[];
+  entries: Building[];
+  pressure: Pick<LandingPad, "x" | "z" | "w" | "d">[];
+};
+type OrbitSector = ReturnType<typeof buildOrbitSector> & { seed: string; visible?: boolean; mesh: THREE.Group | null };
+type ShuttlePier = ReturnType<typeof shuttlePier>;
+type ShuttlePath = [Position, Position, Position, Position][];
+type ShuttleJourney = {
+  kind: "shuttle";
+  depart: ShuttlePier;
+  arrive: ShuttlePier;
+  path: ShuttlePath;
+  returning: boolean;
+  end: ShuttlePier["board"];
+  started: number;
+  duration: number;
   title: string;
-  use: string;
-  orbit: boolean;
-  owner: number;
+  label: string;
+};
+type ShuttleSchedule = {
+  seed: string;
   cx: number;
   cz: number;
-  band: number;
-  centerX: number;
-  centerZ: number;
-  heading: number;
-  entryFloor: number;
-  floors: number;
-  doors: Door[];
-  type: number;
-  galleryExit: boolean;
+  path: ShuttlePath;
+  duration: number;
+  layover: number;
+  phase: number;
 };
-type OrbitStation = ReturnType<typeof orbitSites>[number] & {
-  solids?: WorldBox[];
-  floors?: WorldBox[];
-  entries?: OrbitEntry[];
-  pressure?: { x: number; z: number; w: number; d: number }[];
-};
-type OrbitSector = ReturnType<typeof buildOrbitSector> & { seed: string; visible?: boolean; mesh?: THREE.Group };
+type ShipPose = Position & { heading: number; pitch: number };
+type TrafficPart = ShipPose & Pick<WorldBox, "w" | "h" | "d" | "color" | "shape"> & { glow: boolean };
 
 const ORBIT_CELL=17800;
 const STATION_VIEW_RANGE=6650;
@@ -52,11 +61,11 @@ const ORBIT_NAMES=["Кольцевая станция","Торговый узе�
 const orbitalFog=new THREE.Color(0x101d30);
 const ORBIT_COLORS=[0x8feaff,0xffcb8b,0xff9273];
 const orbitSectors=new Map<string, OrbitSector>();
-const orbitCoord=n=>Math.floor((n+ORBIT_CELL/2)/ORBIT_CELL);
-let orbitTarget=null,orbitTrafficParts=[];
-const aboveRidge=y=>Math.max(0,y-RIDGE_Y);
-const orbitalHeight=y=>(aboveRidge(y)/1000).toLocaleString("ru-RU",{maximumFractionDigits:1})+" км над Гребнем";
-const orbitDistance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+const orbitCoord=(n: number)=>Math.floor((n+ORBIT_CELL/2)/ORBIT_CELL);
+let orbitTarget: OrbitSite | null=null,orbitTrafficParts: TrafficPart[]=[];
+const aboveRidge=(y: number)=>Math.max(0,y-RIDGE_Y);
+const orbitalHeight=(y: number)=>(aboveRidge(y)/1000).toLocaleString("ru-RU",{maximumFractionDigits:1})+" км над Гребнем";
+const orbitDistance=(a: Position,b: Position)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 const SHUTTLE_HEIGHT=4.7;
 
 function orbitSites(seed: string,cx: number,cz: number){
@@ -79,8 +88,8 @@ function orbitSites(seed: string,cx: number,cz: number){
       pad:{x:x+8,y:y+.08,z:z+379,w:87,d:108},shuttlePier:shuttlePier(id+":shuttle",x+109,y+.08,z+416,Math.PI,64,94)};
   });
 }
-function nearbyOrbit(p,radius=1){
-  const cx=orbitCoord(p.x),cz=orbitCoord(p.z),sites=[];
+function nearbyOrbit(p: Pick<Position, "x" | "z">,radius=1){
+  const cx=orbitCoord(p.x),cz=orbitCoord(p.z),sites: OrbitSite[]=[];
   for(let dz=-radius;dz<=radius;dz++) for(let dx=-radius;dx<=radius;dx++){
     sites.push(...(orbitSectors.get(chunkKey(cx+dx,cz+dz))?.stations??orbitSites(state.seed,cx+dx,cz+dz)));
   }
@@ -90,12 +99,12 @@ function nearbyOrbit(p,radius=1){
 function migrateOrbit(){
   if(state.orbitLayout===2) return;
   const oldPlaces=[...found.values()].filter(place=>place.orbit && place.id.startsWith("orbit:"));
-  const moveTo=place=>{
+  const moveTo=(place: Position & { type?: number })=>{
     const candidates=nearbyOrbit(place,1);
-    const sameType=candidates.filter(station=>station.type===place.type-22);
+    const sameType=candidates.filter(station=>place.type!==undefined && station.type===place.type-22);
     return (sameType.length?sameType:candidates).reduce((a,b)=>orbitDistance(place,a)<orbitDistance(place,b)?a:b);
   };
-  const oldStation=p=>oldPlaces.find(place=>Math.abs(p.y-place.y)<57 &&
+  const oldStation=(p: Position)=>oldPlaces.find(place=>Math.abs(p.y-place.y)<57 &&
     Math.abs(p.x-place.x)<85 && p.z-place.z>175 && p.z-place.z<520);
   const oldPlayer=oldStation(state.player);
   const inside=state.inside?.orbit?state.inside:null;
@@ -123,31 +132,32 @@ function migrateOrbit(){
   state.orbitLayout=2;
 }
 function buildOrbitSector(seed: string,cx: number,cz: number){
-  const stations: OrbitStation[]=orbitSites(seed,cx,cz);
+  const stations=orbitSites(seed,cx,cz).map<OrbitStation>(site=>({...site,solids:[],floors:[],entries:[],pressure:[]}));
   const ox=cx*ORBIT_CELL,oz=cz*ORBIT_CELL,boxes: WorldBox[]=[];
   for(const s of stations){
     const accent=ORBIT_COLORS[s.type],paint=[0x476878,0x646276,0x765957][s.type];
     const armor=0x354858,edge=0x8199a4;
-    s.solids=[];s.floors=[];s.entries=[];
-    const areas=s.pressure=[];
+    const areas=s.pressure;
     let owner=0;
-    const add=(x,h,z,w,height,d,color,material=MAT.steel,shape="",angle=0,solid=false,walk=false)=>{
+    const add=(x: number,h: number,z: number,w: number,height: number,d: number,color: number,
+      material=MAT.steel,shape="",angle=0,solid=false,walk=false)=>{
       const box={x:s.x+x-ox,y:s.y+h,z:s.z+z-oz,w,h:height,d,color,material,shape,angle,roll:0,owner};
       boxes.push(box);
       if(solid) s.solids.push(box);
       if(walk) s.floors.push(box);
     };
-    const beam=(ax,az,bx,bz,y,w,h,tint,material=MAT.steel,solid=false)=>{
+    const beam=(ax: number,az: number,bx: number,bz: number,y: number,w: number,h: number,tint: number,
+      material=MAT.steel,solid=false)=>{
       const dx=bx-ax,dz=bz-az;
       add((ax+bx)/2,y,(az+bz)/2,w,h,Math.hypot(dx,dz)+.35,tint,material,"",Math.atan2(dx,dz),solid);
     };
-    const deck=(x,z,w,d,roof)=>{
+    const deck=(x: number,z: number,w: number,d: number,roof: number)=>{
       areas.push({x,z,w,d});
       add(x,-2.14,z,w,4.44,d,armor,MAT.deck,"",0,true,true);
       add(x,roof+1.25,z,w+.4,2.5,d,paint,MAT.panel,"",0,true);
     };
-    const sideWall=(x,start,end,roof,thick,doors=[])=>{
-      const panel=(a,b,bottom)=>add(x,(bottom+roof)/2,(a+b)/2,thick,roof-bottom,b-a,paint,MAT.panel,"",0,true);
+    const sideWall=(x: number,start: number,end: number,roof: number,thick: number,doors: [number, number, number][] = [])=>{
+      const panel=(a: number,b: number,bottom: number)=>add(x,(bottom+roof)/2,(a+b)/2,thick,roof-bottom,b-a,paint,MAT.panel,"",0,true);
       let cursor=start;
       for(const [a,b,height] of doors){
         panel(cursor,a,0);
@@ -344,7 +354,7 @@ function buildOrbitSector(seed: string,cx: number,cz: number){
   return {cx,cz,ox,oz,renderBaseY:stations[0].y,stations,bands:LEVELS.map((_,i)=>i===TOP?boxes:[])};
 }
 
-function streamOrbit(x,y,z){
+function streamOrbit(x: number,y: number,z: number){
   const cx=orbitCoord(x),cz=orbitCoord(z);
   const radius=1;
   for(const [key,sector] of orbitSectors){
@@ -356,7 +366,7 @@ function streamOrbit(x,y,z){
     for(let dz=-radius;dz<=radius;dz++) for(let dx=-radius;dx<=radius;dx++){
       const key=chunkKey(cx+dx,cz+dz);
       if(orbitSectors.has(key)) continue;
-      const sector={...buildOrbitSector(state.seed,cx+dx,cz+dz),seed:state.seed};
+      const sector={...buildOrbitSector(state.seed,cx+dx,cz+dz),seed:state.seed,mesh:null};
       orbitSectors.set(key,sector);
     }
   }
@@ -373,16 +383,17 @@ function streamOrbit(x,y,z){
   }
 }
 
-function nearbyStationDeck(p){
+function nearbyStationDeck(p: Position){
   const sector=orbitSectors.get(chunkKey(orbitCoord(p.x),orbitCoord(p.z)));
   return sector?.stations.find(s=>Math.abs(p.y-s.y)<55 &&
     s.pressure.some(a=>Math.abs(p.x-s.x-a.x)<a.w/2 && Math.abs(p.z-s.z-a.z)<a.d/2))??null;
 }
-function orbitPressurized(p){
+function orbitPressurized(p: Position){
   const s=nearbyStationDeck(p);
   return Boolean(s && Math.abs(p.y-s.y)<6);
 }
-function orbitSpans(x,z,minY,maxY,r,list,visit){
+function orbitSpans(x: number,z: number,minY: number,maxY: number,r: number,list: "solids" | "floors",
+  visit: (top: number,bottom: number) => boolean){
   const cx=orbitCoord(x),cz=orbitCoord(z);
   for(let dx=-1;dx<=1;dx++) for(let dz=-1;dz<=1;dz++){
     const sector=orbitSectors.get(chunkKey(cx+dx,cz+dz));
@@ -400,10 +411,10 @@ function orbitSpans(x,z,minY,maxY,r,list,visit){
   }
   return false;
 }
-function orbitCollision(x,z,bottom,top,r){
+function orbitCollision(x: number,z: number,bottom: number,top: number,r: number){
   return orbitSpans(x,z,bottom,top,r,"solids",(roof,base)=>bottom<roof-.012 && top>base+.012);
 }
-function orbitSurface(x,z,maxY){
+function orbitSurface(x: number,z: number,maxY: number){
   let y=-Infinity;
   orbitSpans(x,z,maxY-380,maxY,0,"floors",top=>{if(top<=maxY && top>y) y=top;return false;});
   return y;
@@ -425,9 +436,9 @@ function vacuumRespawn(){
   save();
 }
 
-let orbitalMeshes=null;
-const shuttleSchedules=new Map();
-function scheduledShuttles(p,now){
+let orbitalMeshes: Map<string, THREE.InstancedMesh> | null=null;
+const shuttleSchedules=new Map<string, ShuttleSchedule>();
+function scheduledShuttles(p: Position,now: number){
   if(p.y<RIDGE_Y-180) return [];
   const cx=orbitCoord(p.x),cz=orbitCoord(p.z);
   const ships=[];
@@ -457,12 +468,12 @@ function scheduledShuttles(p,now){
   }
   return ships.sort((a,b)=>orbitDistance(p,a)-orbitDistance(p,b)).slice(0,2);
 }
-function drawOrbitTraffic(p,now,ride){
+function drawOrbitTraffic(p: Position,now: number,ride: Ride | null){
   orbitTrafficParts=[];
   const room=aboveRidge(p.y);
-  const addShip=({x,y,z,heading,pitch},w,h,d,tint,variant)=>{
+  const addShip=({x,y,z,heading,pitch}: ShipPose,w: number,h: number,d: number,tint: number,variant: number)=>{
     const c=Math.cos(heading),s=Math.sin(heading),cp=Math.cos(pitch),sp=Math.sin(pitch);
-    const part=(ox,oy,oz,a,b,e,color,shape="",glow=false)=>{
+    const part=(ox: number,oy: number,oz: number,a: number,b: number,e: number,color: number,shape="",glow=false)=>{
       const up=oy*cp-oz*sp,forward=oy*sp+oz*cp;
       orbitTrafficParts.push({
         x:x+ox*c+forward*s,y:y+up,z:z+forward*c-ox*s,w:a,h:b,d:e,color,shape,heading,pitch,glow
@@ -476,8 +487,8 @@ function drawOrbitTraffic(p,now,ride){
       part(dir*w*.32,h*.16,d*.20,w*.046,h*.085,d*.26,0xffb08e,"",true);
     }
   };
-  const parked=pier=>{
-    if(ride?.shuttle && (journey.depart.id===pier.id || journey.arrive.id===pier.id)) return;
+  const parked=(pier: ShuttlePier)=>{
+    if(ride?.shuttle && journey?.kind==="shuttle" && (journey.depart.id===pier.id || journey.arrive.id===pier.id)) return;
     addShip({...pier,y:pier.y+SHUTTLE_HEIGHT,heading:pier.yaw,pitch:0},12,7,34,0xaab8c5,0);
     for(const side of [-1,1]) for(const z of [-8,8]){
       orbitTrafficParts.push({x:pier.x+side*3.6,y:pier.y+.84,z:pier.z+z,w:.84,h:1.68,d:2.4,
@@ -532,6 +543,7 @@ function drawOrbitTraffic(p,now,ride){
   for(const m of orbitalMeshes.values()) m.count=0;
   for(const b of orbitTrafficParts){
     const m=orbitalMeshes.get(b.glow?(b.shape==="oct"?"emissive-oct":"emissive"):b.shape);
+    if(!m) continue;
     dummy.position.set(b.x-origin.x,b.y-origin.y,b.z-origin.z);
     dummy.rotation.set(b.pitch,b.heading,0,"YXZ");
     dummy.scale.set(b.w,b.h,b.d);
@@ -541,12 +553,12 @@ function drawOrbitTraffic(p,now,ride){
   }
   for(const m of orbitalMeshes.values()) if(m.count){
     m.instanceMatrix.needsUpdate=true;
-    m.instanceColor.needsUpdate=true;
+    if(m.instanceColor) m.instanceColor.needsUpdate=true;
   }
 }
 
-function surveyOrbit(p){
-  let guide=null,best=Infinity;
+function surveyOrbit(p: Position){
+  let guide: OrbitSite | null=null,best=Infinity;
   for(const s of nearbyOrbit(p)){
     const gap=orbitDistance(p,s.pad);
     if(gap<best){guide=s;best=gap;}
@@ -568,7 +580,7 @@ function surveyOrbit(p){
       x<54 && z<393?{x:station.x+49,z:station.z+406}:board;
     label.textContent=toPier<10?(touch?"Посадка на шаттл":"Посадка на шаттл · E"):
       guideArrow(p,shuttle)+" Причал шаттла · "+toPier+" м";
-    let target: Pick<OrbitEntry, "x" | "z" | "title">=station.entries.slice().sort((a,b)=>distances(p,a)-distances(p,b))[0];
+    let target: Pick<Building, "x" | "z" | "title">=station.entries.slice().sort((a,b)=>distances(p,a)-distances(p,b))[0];
     if(yard && z>111){
       const local=x>55 && z>390?{x:49,z:406}:z>260?{x:0,z:249}:{x:0,z:94};
       target={x:station.x+local.x,z:station.z+local.z,title:"Проход на верфь"};
@@ -591,7 +603,7 @@ function surveyOrbit(p){
   }else label.hidden=true;
 }
 
-function orbitMapPanel(body){
+function orbitMapPanel(body: HTMLElement){
   const p=activePosition(), note=document.createElement("p"),list=document.createElement("div");
   note.textContent="Выбери станцию, чтобы поставить указатель на её посадочный ангар.";
   list.className="transport-list";
@@ -613,36 +625,42 @@ function orbitMapPanel(body){
   body.append(note,list);
 }
 
-function portNear(p){
+function portNear(p: Pick<Position, "x" | "z">){
   const last=state.orbitPort;
   const port=orbitalPort(p,last);
   const {cx,cz,dock}=port;
   return surfaceShuttlePier(cx,cz,dock);
 }
 
-function orbitalPort(p,last=null){
-  const gate=last??nearestShaft(state.seed,p);
-  const cx=last?.cx??chunkCoord(gate.x),cz=last?.cz??chunkCoord(gate.z);
+function orbitalPort(p: Pick<Position, "x" | "z">,last?: { cx: number; cz: number }){
+  let cx: number,cz: number;
+  if(last){
+    ({cx,cz}=last);
+  }else{
+    const gate=nearestShaft(state.seed,p);
+    cx=chunkCoord(gate.x);
+    cz=chunkCoord(gate.z);
+  }
   const shaft=shaftIn(state.seed,cx,cz);
   const {dock}=concoursePlan(state.seed,cx,cz,TOP,shaft,null,[]);
   return {x:cx*SIZE+dock.x,y:RIDGE_Y+.14,z:cz*SIZE+dock.z,cx,cz,yaw:0,dock};
 }
 
-function startShuttle(port,station,returning=false){
+function startShuttle(port: ReturnType<typeof surfaceShuttlePier>,station: OrbitSite,returning=false){
   const depart=returning?station.shuttlePier:port,arrive=returning?port:station.shuttlePier;
   if(!returning) state.orbitPort={cx:port.cx,cz:port.cz};
   shuttleJourney(depart,arrive,shuttlePath(port,station,true),returning,returning?14:15,
     returning?"Космопорт Гребня":station.title,returning?"Возвращение на Гребень":"Выход на орбиту");
 }
 
-function startStationShuttle(from,to){
+function startStationShuttle(from: OrbitSite,to: OrbitSite){
   const depart=from.shuttlePier,arrive=to.shuttlePier;
   const start={x:depart.x,y:depart.y+SHUTTLE_HEIGHT,z:depart.z};
   const exit={x:depart.x,y:depart.y+145,z:depart.z+538};
   const end={x:arrive.x,y:arrive.y+SHUTTLE_HEIGHT,z:arrive.z};
   const approach={...end,y:end.y+114,z:end.z+1130};
   const cruise=Math.max(start.y,end.y)+1685;
-  const path=[
+  const path: ShuttlePath=[
     [start,{...start,z:start.z+90},{...exit,y:start.y+32,z:exit.z-155},exit],
     [exit,{...exit,y:cruise,z:exit.z+782},{...approach,y:cruise,z:approach.z+860},approach],
     [approach,{...approach,z:end.z+817,y:end.y+70},{...end,z:end.z+163},end]
@@ -650,7 +668,8 @@ function startStationShuttle(from,to){
   shuttleJourney(depart,arrive,path,false,12,to.title,"Перелёт между станциями");
 }
 
-function shuttleJourney(depart,arrive,path,returning,duration,title,label){
+function shuttleJourney(depart: ShuttlePier,arrive: ShuttlePier,path: ShuttlePath,returning: boolean,
+  duration: number,title: string,label: string){
   cancelRecall();
   orbitTarget=null;
   setJourney({kind:"shuttle",depart,arrive,path,returning,end:arrive.board,started:performance.now(),duration,title,label});
@@ -664,14 +683,14 @@ function resetOrbit(){
   orbitTarget=null;
 }
 
-function shuttlePath(port,station,passenger=false){
+function shuttlePath(port: Position,station: OrbitSite,passenger=false){
   const dock=passenger?station.shuttlePier:station.pad;
   const launch={x:port.x,y:RIDGE_Y+8200,z:port.z+(passenger?37:0)};
   const approach={x:dock.x,y:dock.y+96,z:dock.z+1230};
   const finish={x:dock.x,y:dock.y+(passenger?SHUTTLE_HEIGHT:5.6),z:dock.z-(passenger?0:3)};
   const start={x:port.x,y:port.y+(passenger?SHUTTLE_HEIGHT:29),z:port.z};
   const climb={...start,y:port.y+43};
-  const path=[
+  const path: ShuttlePath=[
     [passenger?climb:start,{...launch,y:passenger?RIDGE_Y+175:port.y+100},{...launch,y:RIDGE_Y+3500},launch],
     [launch,{...launch,y:RIDGE_Y+146000},{...approach,z:dock.z+14000},approach],
     [approach,{...approach,z:dock.z+960},{...finish,z:dock.z+332},finish]
@@ -680,19 +699,19 @@ function shuttlePath(port,station,passenger=false){
   return path;
 }
 
-function shuttlePose(path,t,returning){
+function shuttlePose(path: ShuttlePath,t: number,returning: boolean){
   const u=returning?1-t:t;
   const cuts=path.length===4?[0,.075,.22,.75,1]:[0,.19,.75,1];
   const index=Math.min(path.length-1,cuts.findLastIndex(time=>time<=u));
   const [a,b,c,d]=path[index];
   const v=(u-cuts[index])/(cuts[index+1]-cuts[index]);
   const q=1-v;
-  const position=k=>q*q*q*a[k]+3*q*q*v*b[k]+3*q*v*v*c[k]+v*v*v*d[k];
-  const direction=k=>(q*q*(b[k]-a[k])+2*q*v*(c[k]-b[k])+v*v*(d[k]-c[k]))*(returning?-1:1);
+  const position=(k: keyof Position)=>q*q*q*a[k]+3*q*q*v*b[k]+3*q*v*v*c[k]+v*v*v*d[k];
+  const direction=(k: keyof Position)=>(q*q*(b[k]-a[k])+2*q*v*(c[k]-b[k])+v*v*(d[k]-c[k]))*(returning?-1:1);
   const dx=direction("x"),dy=direction("y"),dz=direction("z");
   const flat=Math.hypot(dx,dz);
   // Retain a bearing in the vertical part of the flight.
-  const link=path.at(-2)[2],launch=path.at(-2)[0],sign=returning?-1:1;
+  const [launch,,link]=path[path.length-2],sign=returning?-1:1;
   const hover=path.length===4 && index===0;
   const heading=hover?(returning?Math.PI:0):flat>1e-8?Math.atan2(dx,dz):Math.atan2((link.x-launch.x)*sign,(link.z-launch.z)*sign);
   const y=position("y");
@@ -702,14 +721,15 @@ function shuttlePose(path,t,returning){
   return {x:position("x"),y,z:position("z"),heading,pitch};
 }
 
-function sampleShuttle(j,t){
+function sampleShuttle(j: { returning: boolean; label?: string } &
+  ({ path: ShuttlePath } | { path?: undefined; port: Position; station: OrbitSite }),t: number){
   const path=j.path??shuttlePath(j.port,j.station);
   const pose=shuttlePose(path,t,j.returning);
   const {x,y,z,heading,pitch}=pose;
   const fx=Math.sin(heading),fz=Math.cos(heading);
   const rise=-Math.sin(pitch),turn=smoothstep(.22,.91,Math.abs(rise));
   const tail=lerp(47,55,turn);
-  const view: { x: number; y: number; z: number; pitch?: number }={x:x-fx*tail+fz*25*turn,y:y+lerp(12,9,turn)-rise*14,z:z-fz*tail-fx*25*turn};
+  const view={x:x-fx*tail+fz*25*turn,y:y+lerp(12,9,turn)-rise*14,z:z-fz*tail-fx*25*turn,pitch:0};
   view.y=Math.max(RIDGE_Y+2.25,view.y);
   const yaw=Math.atan2(view.x-x,view.z-z);
   view.pitch=Math.atan2(y-view.y+1.6,Math.hypot(x-view.x,z-view.z));
@@ -724,3 +744,5 @@ export {
   vacuumRespawn, drawOrbitTraffic, surveyOrbit, orbitMapPanel, portNear, startShuttle,
   startStationShuttle, resetOrbit, sampleShuttle,
 };
+
+export type { OrbitSite, ShuttleJourney, ShuttlePier };

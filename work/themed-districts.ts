@@ -3,9 +3,12 @@ import { atriumCell } from "./structure.ts";
 import { LEVELS, SIZE } from "./world-constants.ts";
 import { MAT, SITES, hash, lerp, randomFor, shaftIn } from "./world.ts";
 
-import type { LandingPad } from "./world-types.ts";
+import type {
+  AddBox, AttachBuilding, DistrictProgram, HorizontalPoint, LandingPad, Place, Position, PowerTerminal,
+  ThemeDock, ThemedLevel,
+} from "./world-types.ts";
 
-function buildThemedDistrict(add,attach,seed,cx,cz,theme,core,y,detailed,docks,power,places){
+function buildThemedDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,theme: Exclude<ThemedLevel, {district: DistrictProgram}>,core: HorizontalPoint | null,y: number,detailed: boolean,docks: ThemeDock[],power: PowerTerminal[],places: Place[]){
   if(theme.id==="megablocks") return buildMegablock(add,attach,seed,cx,cz,theme,core,y,detailed,docks,places);
   const r=randomFor(seed,cx,cz,theme.id);
   const sx=core && core.z>0?-Math.sign(core.x):r()<.5?-1:1;
@@ -19,7 +22,7 @@ function buildThemedDistrict(add,attach,seed,cx,cz,theme,core,y,detailed,docks,p
   const dx=porch.x-dock.x,dz=porch.z-dock.z,length=Math.hypot(dx,dz),ux=dx/length,uz=dz/length;
   const a={x:dock.x+ux*23,z:dock.z+uz*23},b={x:porch.x-ux*5,z:porch.z-uz*5};
   const bridge={a,b,dx:ux,dz:uz,length:length-28,width:15,railStart:18,railEnd:10};
-  const raised=(x,h,z,...params)=>add(x,y+h,z,...params);
+  const raised: AddBox=(x,h,z,...params)=>add(x,y+h,z,...params);
   addTerrace(add,sx*56,65,y-8.5,y-.23,162,136,wall);
   addTerrace(add,x+sx*24,z,y-8.2,y+5.4,80,104,wall);
   buildConcourse(raised,theme.band,{dock,segments:[bridge],joints:[porch]},detailed);
@@ -48,7 +51,7 @@ function buildThemedDistrict(add,attach,seed,cx,cz,theme,core,y,detailed,docks,p
     {x:face-sx*2.7,y:y+upper+.168,z,floor:1,walkIn:true,pad:{x:walkX,y:y+upper+.168,z:118,w:7,d:10}}];
   attach({id,title,x:face-sx*2.7,y:y+.14,z,centerX:x,centerZ:z,heading:-sx*Math.PI/2,
     floors:3,floorHeight:upper,w:84,d:86,type,pad,doors,walkIn:true},build=>{
-    const put=(u,h,v,...params)=>build(x+sx*u,y+h,z+v,...params);
+    const put: AddBox=(u,h,v,...params)=>build(x+sx*u,y+h,z+v,...params);
     put(0,-5,0,92,10,89,wall,MAT.steel,true,true);
     put(0,8.35,0,92,16.3,89,wall,MAT.glasswall,true);
     put(-45,2.4,0,2.6,4.6,12,0x26343e,MAT.steel);
@@ -127,7 +130,7 @@ function buildThemedDistrict(add,attach,seed,cx,cz,theme,core,y,detailed,docks,p
   return sx;
 }
 
-function buildMegablock(add,attach,seed,cx,cz,theme,core,y,detailed,docks,places){
+function buildMegablock(add: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,theme: Extract<ThemedLevel, {id: "megablocks"}>,core: HorizontalPoint | null,y: number,detailed: boolean,docks: ThemeDock[],places: Place[]){
   const r=randomFor(seed,cx,cz,theme.id);
   const sx=core && core.z>0?-Math.sign(core.x):r()<.5?-1:1;
   const wall=theme.wall,slab=0x5d6771,accent=theme.color;
@@ -137,12 +140,12 @@ function buildMegablock(add,attach,seed,cx,cz,theme,core,y,detailed,docks,places
   const pier={x:0,z:30,w:72,d:56};
   docks.push({x:ox,y:elevation,z:oz+pier.z,w:pier.w,d:pier.d,theme:theme.id,yaw:Math.PI});
   places.push({id,x:ox+sx*24,y:elevation,z:oz+frontZ,level:theme.band,type:18,title,w:177,d:174,cx:ox+sx*116,cz:oz+frontZ});
-  const put=(u,h,z,...params)=>add(sx*u,y+h,z,...params);
+  const put: AddBox=(u,h,z,...params)=>add(sx*u,y+h,z,...params);
   buildConcourse((x,h,z,...params)=>add(x,y+h,z,...params),theme.band,{dock:pier,segments:[],joints:[]},detailed);
-  const street=(u,z,w,d,h)=>put(u,h-1.6,z,w,3.2,d,slab,MAT.deck,true,true,0,"",0,true);
+  const street=(u: number,z: number,w: number,d: number,h: number)=>put(u,h-1.6,z,w,3.2,d,slab,MAT.deck,true,true,0,"",0,true);
   street(0,77,32,49,.14);
   street(13,frontZ,29,25,.14);
-  const grade=(u,z,v,end,from,to,w)=>buildGrade((x,h,z,...params)=>add(x,y+h,z,...params),
+  const grade=(u: number,z: number,v: number,end: number,from: number,to: number,w: number)=>buildGrade((x,h,z,...params)=>add(x,y+h,z,...params),
     {x:u*sx,z,y:from},{x:v*sx,z:end,y:to},w,slab,accent,detailed);
   grade(0,103,0,195,.0,rise*2,11);
   street(-44,204,107,18,rise*2+.14);
@@ -154,10 +157,10 @@ function buildMegablock(add,attach,seed,cx,cz,theme,core,y,detailed,docks,places
   grade(-89,195,-89,107,rise*2,rise*4,11);
   street(-33.5,frontZ,131,26,rise*4+.14);
   street(-51,64,70,25,rise*4+.14);
-  const link=(x,z)=>!shaftIn(seed,x,z) && !atriumCell(seed,x,z,theme.band,theme.index)
+  const link=(x: number,z: number)=>!shaftIn(seed,x,z) && !atriumCell(seed,x,z,theme.band,theme.index)
     && hash(seed+"/megablock-street/"+x+"/"+z)%5<3;
   const bend=hash(seed+"/megablock-bend/"+cx+"/"+cz)%2===0?-1:1;
-  const join=(ax,az,bx,bz,h)=>{
+  const join=(ax: number,az: number,bx: number,bz: number,h: number)=>{
     const dx=bx-ax,dz=bz-az,length=Math.hypot(dx,dz),angle=Math.atan2(dx,dz);
     add((ax+bx)/2,y+h-.84,(az+bz)/2,11,1.96,length+1.6,slab,MAT.deck,true,true,angle,"",0,true);
     if(detailed) for(const side of [-1,1]){
@@ -197,7 +200,7 @@ function buildMegablock(add,attach,seed,cx,cz,theme,core,y,detailed,docks,places
   attach({id,title,x:doors[0].x,y:y+.14,z:frontZ,centerX:sx*116,centerZ:frontZ,heading:-sx*Math.PI/2,
     floors,floorHeight:rise,w:173,d:175,large:true,type:18,pad,doors,walkIn:true,
     section:[{until:9,w:173,d:175},{until:19,w:149,d:157},{until:26,w:127,d:135}]},build=>{
-    const mass=(u,h,z,...params)=>build(sx*u,y+h,z,...params);
+    const mass: AddBox=(u,h,z,...params)=>build(sx*u,y+h,z,...params);
     mass(116,40.5,frontZ,176,81,174,wall,MAT.tower,true,false,0,"",0,false,null,-rise);
     mass(116,126.5,frontZ,162,94,153,0x766d75,MAT.tower,true,false,0,"oct",0,false,null,-rise);
     mass(116,199.5,frontZ,140,52,132,0x665d6c,MAT.glasswall,true,false,0,"oct");
@@ -224,7 +227,7 @@ function buildMegablock(add,attach,seed,cx,cz,theme,core,y,detailed,docks,places
   return sx;
 }
 
-function activePowerBolts(p,time,sectors){
+function activePowerBolts(p: Position,time: number,sectors: ReadonlyMap<string, {powerTerminals?: PowerTerminal[]}>){
   const bolts=[],tick=Math.floor(time*15);
   for(const sector of sectors.values()) for(const source of sector.powerTerminals??[]){
     const {x,y,z,height,id}=source;

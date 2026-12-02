@@ -6,10 +6,12 @@ import {
   orbitDistance, orbitPressurized, orbitalHeight, portNear, sampleShuttle, startShuttle,
   startStationShuttle,
 } from "./orbit.ts";
+import type { OrbitSite, ShuttleJourney, ShuttlePier } from "./orbit.ts";
 import { closePanel } from "./panels.ts";
 import {
   $, collision, landAtPlayer, notify, resetInput, save, sectors, state, stream, survey, updateHUD,
 } from "./play.ts";
+import type { GameState } from "./play.ts";
 import { hullMesh, origin, scene, webgl } from "./render.ts";
 import { canyonAt } from "./structure.ts";
 import { LEVELS, RAIL_Y, RAIL_Z, SIZE, STOP_X, STOP_Z, TOP } from "./world-constants.ts";
@@ -17,10 +19,42 @@ import {
   MAT, THEMED_LEVELS, buildSector, chunkCoord, chunkKey, clamp, distances, landHeight, lerp, levelAt,
   nearestShaft, smoothstep, themedAltitude,
 } from "./world.ts";
+import type { Building, LandingPad, Position } from "./world-types.ts";
 
-let journey=null,recall=null,floorTrip=null,trainVisual=null;
+type RailStop = Position & { band: number; cx: number; cz: number };
+type RailDestination = RailStop & { dir: number };
+type Arrival = Position & { theme?: string; canyon?: number | "surface"; yaw?: number };
+type GroundPad = Arrival & {
+  kind: "pad";
+  band: number;
+  cx: number;
+  cz: number;
+  deckTower?: boolean;
+  spaceport?: boolean;
+};
+type OrbitPad = LandingPad & { kind: "orbit"; station: OrbitSite };
+type TransportLocation =
+  | { kind: "shuttle"; station: OrbitSite; pier: ShuttlePier }
+  | { kind: "shuttle"; station?: undefined; pier: ReturnType<typeof portNear> }
+  | { kind: "rail" } & RailStop
+  | GroundPad
+  | OrbitPad;
+
+type TimedTrip = { started: number; duration: number };
+type RailJourney = TimedTrip & { kind: "rail"; start: RailStop; end: RailDestination };
+type HyperJourney = TimedTrip & {
+  kind: "hyper"; start: GroundPad; end: Arrival; shaft: Pick<Position, "x" | "z">; band: number; title: string;
+};
+type Journey = RailJourney | HyperJourney | ShuttleJourney;
+type Recall = { points: Position[]; previous: GameState["ship"]; yaw: number; started: number };
+type FloorTrip = { building: Building; floor: number; ends: number };
+type TrainPose = Position & { dir: number };
+type CollisionCheck = (x: number,z: number,y: number) => boolean;
+type ThemedLevel = (typeof THEMED_LEVELS)[number];
+
+let journey: Journey | null=null,recall: Recall | null=null,floorTrip: FloorTrip | null=null,trainVisual: TrainPose | null=null;
 function resetTransit(){journey=recall=floorTrip=null;}
-function setJourney(next){journey=next;}
+function setJourney(next: Journey | null){journey=next;}
 function cancelRecall(){
   if(!recall) return;
   state.ship={...recall.previous};
@@ -47,9 +81,9 @@ if(webgl){
 }
 trainGroup.visible=false;
 
-function transportAt(p=state.player){
+function transportAt(p=state.player): TransportLocation | null{
   if(interior || state.flying || journey) return null;
-  const atShuttle=pier=>pier && Math.abs(p.y-pier.y)<1.9 && distances(p,pier.board)<10;
+  const atShuttle=(pier: ShuttlePier)=>Math.abs(p.y-pier.y)<1.9 && distances(p,pier.board)<10;
   if(p.y>=ORBIT_EDGE){
     const station=nearbyStationDeck(p);
     if(!station || !orbitPressurized(p)) return null;
@@ -60,7 +94,7 @@ function transportAt(p=state.player){
   const cx=chunkCoord(p.x),cz=chunkCoord(p.z);
   const sector=sectors.get(chunkKey(cx,cz));
   if(!sector) return null;
-  if(atShuttle(sector.shuttleDock)) return {kind:"shuttle",pier:sector.shuttleDock};
+  if(sector.shuttleDock && atShuttle(sector.shuttleDock)) return {kind:"shuttle",pier:sector.shuttleDock};
   const band=levelAt(p.y),y=LEVELS[band].y;
   const plan=sector.plans[band],dock=plan.dock;
   const pad={x:sector.ox+dock.x,y:y+.14,z:sector.oz+dock.z,dock,band,cx,cz};
@@ -73,7 +107,7 @@ function transportAt(p=state.player){
     }
   }
   for(const {pad,walkIn} of sector.deckEntrances[band]){
-    if(!walkIn && Math.abs(p.y-pad.y)<1.9 && Math.abs(p.x-pad.x)<=pad.w/2 && Math.abs(p.z-pad.z)<=pad.d/2){
+    if(pad && !walkIn && Math.abs(p.y-pad.y)<1.9 && Math.abs(p.x-pad.x)<=pad.w/2 && Math.abs(p.z-pad.z)<=pad.d/2){
       return {kind:"pad",...pad,band,cx,cz,deckTower:true};
     }
   }
@@ -84,7 +118,7 @@ function transportAt(p=state.player){
   return null;
 }
 
-function segmentClear(a,b,hit){
+function segmentClear(a: Position,b: Position,hit: CollisionCheck){
   const count=Math.ceil(Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)/2.4);
   for(let i=0;i<=count;i++){
     const t=i/Math.max(1,count),y=lerp(a.y,b.y,t);
@@ -93,7 +127,7 @@ function segmentClear(a,b,hit){
   return true;
 }
 
-function approachPlan(pad,hit){
+function approachPlan(pad: GroundPad,hit: CollisionCheck){
   const land={x:pad.x,y:pad.y+landHeight,z:pad.z};
   const heights=pad.deckTower?[38,20,9,65,112,185,300]:[63,117,185,300,388];
   for(const height of heights){
@@ -108,7 +142,7 @@ function approachPlan(pad,hit){
   return null;
 }
 
-function callShip(pad){
+function callShip(pad: GroundPad | OrbitPad){
   if(recall){
     notify("Аэрокар уже на подлёте");
     return;
@@ -117,7 +151,7 @@ function callShip(pad){
     notify("Аэрокар уже на площадке");
     return;
   }
-  const clear=(x,z,y)=>collision(x,z,y-.72,y+.72,1.2);
+  const clear: CollisionCheck=(x,z,y)=>collision(x,z,y-.72,y+.72,1.2);
   let points;
   if(pad.kind==="orbit"){
     const land={x:pad.x,y:pad.y+landHeight,z:pad.z};
@@ -136,7 +170,7 @@ function callShip(pad){
   notify("Аэрокар вызван · посадка через 8 с");
 }
 
-function updateRecall(now){
+function updateRecall(now: number){
   if(!recall) return;
   const {points,started,yaw}=recall;
   const t=(now-started)/1000;
@@ -151,9 +185,9 @@ function updateRecall(now){
   }
 }
 
-function railDestinations(stop){
+function railDestinations(stop: RailStop){
   return [-1,1].flatMap(dir=>{
-    const candidates=[];
+    const candidates: RailDestination[]=[];
     for(let i=1;i<=9 && candidates.length<2;i++){
       const cx=stop.cx+i*dir;
       if(complexAt(state.seed,cx,stop.cz,stop.band)) continue;
@@ -163,15 +197,15 @@ function railDestinations(stop){
   });
 }
 
-function startTrain(stop,destination){
+function startTrain(stop: RailStop,destination: RailDestination){
   journey={kind:"rail",start:stop,end:destination,started:performance.now(),duration:4.7+Math.min(4,Math.abs(destination.cx-stop.cx)*.92)};
   closePanel(false);
   resetInput();
 }
 
-function hyperliftDestination(shaft,band,theme){
+function hyperliftDestination(shaft: Pick<Position, "x" | "z">,band: number,theme: ThemedLevel | null){
   const cx=chunkCoord(shaft.x),cz=chunkCoord(shaft.z);
-  const sectorAt=(x,z)=>sectors.get(chunkKey(x,z))??buildSector(state.seed,x,z,false);
+  const sectorAt=(x: number,z: number)=>sectors.get(chunkKey(x,z))??buildSector(state.seed,x,z,false);
   if(!theme){
     const sector=sectorAt(cx,cz),{dock}=sector.plans[band];
     return {x:sector.ox+dock.x,y:LEVELS[band].y+.14,z:sector.oz+dock.z};
@@ -185,12 +219,12 @@ function hyperliftDestination(shaft,band,theme){
   }
   return null;
 }
-function canyonDestination(pad){
+function canyonDestination(pad: GroundPad){
   const band=pad.band;
   const cx=chunkCoord(pad.x),cz=chunkCoord(pad.z);
   const index=band===TOP?"surface":canyonAt(pad.y)?.index??0;
   for(let distance=0;distance<=2;distance++){
-    const candidates=[];
+    const candidates: ReturnType<typeof buildSector>["themeDocks"]=[];
     for(let dx=-distance;dx<=distance;dx++) for(let dz=-distance;dz<=distance;dz++){
       if(Math.max(Math.abs(dx),Math.abs(dz))!==distance) continue;
       const x=cx+dx,z=cz+dz;
@@ -202,7 +236,7 @@ function canyonDestination(pad){
   return null;
 }
 
-function startHyperlift(pad,band,theme=null,destination=null){
+function startHyperlift(pad: GroundPad,band: number,theme: ThemedLevel | null=null,destination: Arrival | null=null){
   const shaft=nearestShaft(state.seed,pad);
   const end=destination??hyperliftDestination(shaft,band,theme);
   if(!end) return;
@@ -212,11 +246,12 @@ function startHyperlift(pad,band,theme=null,destination=null){
   resetInput();
 }
 
-function startFloorTrip(floor){
-  const {building}=interior;
-  if(building.sections && !building.sections.some(section=>section.includes(interior.floor) && section.includes(floor))) return;
-  if(floor===interior.floor){closePanel(true);return;}
-  const wait=.48+Math.min(.62,Math.abs(floor-interior.floor)*.021);
+function startFloorTrip(floor: number){
+  if(!interior) return;
+  const {building,floor:currentFloor}=interior;
+  if(building.sections && !building.sections.some(section=>section.includes(currentFloor) && section.includes(floor))) return;
+  if(floor===currentFloor){closePanel(true);return;}
+  const wait=.48+Math.min(.62,Math.abs(floor-currentFloor)*.021);
   floorTrip={building,floor,ends:performance.now()+wait*1000};
   closePanel(false);
   resetInput();
@@ -227,14 +262,14 @@ function showTransit(label: string,detail: string,pct: number): void;
 function showTransit(label: string,detail?: string,pct?: number){
   const el=$("journey");
   el.hidden=!label;
-  if(!label) return;
+  if(!label || detail===undefined || pct===undefined) return;
   const title=$("journey-label"),subtitle=$("journey-detail");
   if(title.textContent!==label) title.textContent=label;
   if(subtitle.textContent!==detail) subtitle.textContent=detail;
   $<HTMLProgressElement>("journey-progress").value=pct;
 }
 
-function updateFloorTrip(now){
+function updateFloorTrip(now: number){
   if(!floorTrip) return;
   const {building,floor,ends}=floorTrip;
   if(now>=ends){
@@ -248,19 +283,21 @@ function updateFloorTrip(now){
 
 type GroundRide = {
   x: number; y: number; z: number; yaw: number; pitch: number; label: string;
-  train: { x: number; y: number; z: number; dir: number } | null;
+  train: TrainPose | null;
   shuttle?: false;
   remaining?: number;
 };
 
-function sampleJourney(j,t): GroundRide | ReturnType<typeof sampleShuttle>{
-  const {start,end}=j;
+type Ride = GroundRide | ReturnType<typeof sampleShuttle>;
+
+function sampleJourney(j: Journey,t: number): Ride{
   if(j.kind==="shuttle") return sampleShuttle(j,t);
   if(j.kind==="hyper"){
+    const {start,end}=j;
     const y=lerp(start.y+19,end.y+19,smoothstep(0,1,t));
     return {x:j.shaft.x,y,z:j.shaft.z,train:null,yaw:0,pitch:end.y>start.y?.18:-.18,label:"Межъярусный гиперлифт"};
   }
-  const dir=j.end.dir,board=.34;
+  const {start,end}=j,dir=end.dir,board=.34;
   const trainX=t<board?lerp(start.x-dir*245,start.x,smoothstep(0,board,t)):
     lerp(start.x,end.x,smoothstep(board,1,t));
   const train={x:trainX,y:start.y-.24,z:start.cz*SIZE+RAIL_Z,dir};
@@ -273,32 +310,36 @@ function sampleJourney(j,t): GroundRide | ReturnType<typeof sampleShuttle>{
   return {x:trainX-dir*25,y:train.y+8.8,z:train.z-13,train,yaw:-dir*Math.PI*.65,pitch:-.19,label:"Поезд · квартал "+end.cx};
 }
 
-function updateJourney(now){
+function updateJourney(now: number){
   if(!journey) return null;
   const t=clamp((now-journey.started)/(journey.duration*1000),0,1);
   if(t===1){
-    const {end,kind,title}=journey;
+    const {end,kind}=journey;
+    const arrival=kind==="rail"?"квартал "+end.cx+" / "+end.cz:journey.title;
     state.player={x:end.x,y:end.y,z:end.z};
-    if(end.theme || end.canyon!==undefined || kind==="shuttle"){state.yaw=end.yaw;state.pitch=.06;}
+    if(kind==="shuttle" || kind==="hyper" && (end.theme || end.canyon!==undefined)){
+      state.yaw=end.yaw??state.yaw;
+      state.pitch=.06;
+    }
     landAtPlayer();
     journey=null;
     showTransit("");
     stream(end.x,end.y,end.z);
     survey();
     updateHUD();
-    notify(kind==="hyper" || kind==="shuttle"?"Прибытие · "+title:"Прибытие · квартал "+end.cx+" / "+end.cz);
+    notify("Прибытие · "+arrival);
     save();
     return null;
   }
   const p=sampleJourney(journey,t);
   const detail=journey.kind==="shuttle"?orbitalHeight(p.y)+" · "+journey.title:journey.kind==="hyper"?
     Math.round(p.y).toLocaleString("ru-RU")+" м · "+journey.title:
-    Math.round(("remaining" in p?p.remaining:undefined)??Math.abs(journey.end.x-p.train.x)).toLocaleString("ru-RU")+" м до станции";
+    Math.round(("remaining" in p?p.remaining:undefined)??Math.abs(journey.end.x-p.train!.x)).toLocaleString("ru-RU")+" м до станции";
   showTransit(p.label,detail,t);
   return p;
 }
 
-function renderRail(train){
+function renderRail(train: TrainPose | null){
   trainVisual=train;
   trainGroup.visible=Boolean(train);
   if(!train) return;
@@ -306,7 +347,7 @@ function renderRail(train){
   trainGroup.rotation.y=train.dir>0?0:Math.PI;
 }
 
-function transportPanel(body){
+function transportPanel(body: HTMLElement){
   const location=transportAt();
   if(!location){
     body.textContent="Подойди к посадочной площадке или к платформе поезда.";
@@ -314,7 +355,7 @@ function transportPanel(body){
   }
   const list=document.createElement("div");
   list.className="transport-list";
-  const action=(title,detail,run)=>{
+  const action=(title: string,detail: string,run: () => void)=>{
     const button=document.createElement("button");
     const text=document.createElement("strong"),sub=document.createElement("small");
     text.textContent=title;
@@ -335,8 +376,8 @@ function transportPanel(body){
     }else{
       const routes=[...ORBIT_NAMES.map((_,type)=>sites.find(site=>site.type===type && aboveRidge(site.y)<540000)),
         sites.find(site=>aboveRidge(site.y)>=560000)];
-      for(const site of routes.filter(Boolean)){
-        action("Шаттл · "+site.title,orbitalHeight(site.y),()=>startShuttle(pier,site));
+      for(const site of routes.filter(site=>site!==undefined)){
+        action("Шаттл · "+site.title,orbitalHeight(site.y),()=>startShuttle(location.pier,site));
       }
     }
   }else if(location.kind==="orbit"){
@@ -355,7 +396,7 @@ function transportPanel(body){
     if(!location.deckTower){
       action("Гиперлифт · Причал над каньоном","Мост над воздушными трассами",()=>{
         const dock=canyonDestination(location);
-        if(dock) startHyperlift(location,dock.band,null,dock);
+        if(dock) startHyperlift(location,location.band,null,dock);
         else notify("На этом участке ближайшие причалы закрыты");
       });
     }
@@ -383,3 +424,5 @@ export {
   transportAt, callShip, updateRecall, startFloorTrip, showTransit, updateFloorTrip, updateJourney,
   renderRail, transportPanel,
 };
+
+export type { Ride };

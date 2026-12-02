@@ -1,4 +1,5 @@
 import { cityPrograms } from "./city-districts.ts";
+import { requiredElement } from "./dom.ts";
 import { atriumHalfWidth } from "./geometry.ts";
 import { interior } from "./interiors.ts";
 import { ORBIT_EDGE, orbitCoord, orbitMapPanel, orbitalHeight } from "./orbit.ts";
@@ -7,7 +8,7 @@ import {
   resetInput, save, sectors, seen, soundOn, started, state, toggleCameraMotion, toggleSound,
   toggleTouch, touch, updateHUD,
 } from "./play.ts";
-import { graphics, qualityPresets, saveGraphics } from "./preferences.ts";
+import { graphics, isQualityPreset, qualityPresets, saveGraphics } from "./preferences.ts";
 import { fogStrength, resize, webgl } from "./render.ts";
 import { galleryOffsets } from "./shafts.ts";
 import { intermediateDecks } from "./structure.ts";
@@ -19,10 +20,14 @@ import {
 } from "./world.ts";
 
 let mapMode="plan", mapLevel=0, mapZoom=1;
-let mapX=0,mapZ=0,lastFocus=null,panelName="";
-const panel=document.getElementById("panel"), panelBody=document.getElementById("panel-body");
+let mapX=0,mapZ=0;
+let lastFocus: HTMLElement | SVGElement | null=null;
+let panelName: PanelName | ""="";
+const panel=requiredElement("panel"),panelBody=requiredElement("panel-body");
 const headings={map:"Карта города",log:"Журнал находок",pause:"Пауза",credits:"Материалы",graphics:"Графика и звук",lift:"Гиперлифт здания",transit:"Городской транспорт"};
-function closePanel(recenter){
+type PanelName=keyof typeof headings;
+
+function closePanel(recenter: boolean){
   if(!panelName) return;
   panelName="";
   panel.hidden=true;
@@ -31,9 +36,14 @@ function closePanel(recenter){
   if(target?.isConnected && !target.closest("[hidden]")) target.focus({preventScroll:true});
   if(recenter && started) pointerLock();
 }
-function togglePanel(name){ if(panelName===name)closePanel(true);else openPanel(name); }
-function openPanel(name){
-  if(!panelName) lastFocus=document.activeElement;
+function togglePanel(name: PanelName){ if(panelName===name)closePanel(true);else openPanel(name); }
+function openPanel(name: PanelName){
+  const room=interior;
+  if(name==="lift" && !room) return;
+  if(!panelName){
+    const active=document.activeElement;
+    lastFocus=active instanceof HTMLElement || active instanceof SVGElement?active:null;
+  }
   panelName=name;
   resetInput();
   if(document.pointerLockElement) document.exitPointerLock();
@@ -43,19 +53,20 @@ function openPanel(name){
   panelBody.replaceChildren();
   if(name==="transit"){
     const stop=transportAt();
-    if(stop?.spaceport || stop?.kind==="orbit") $("panel-title").textContent=stop.spaceport?"Космопорт Гребня":"Ангар станции";
+    const spaceport=stop && "spaceport" in stop && stop.spaceport;
+    if(spaceport || stop?.kind==="orbit") $("panel-title").textContent=spaceport?"Космопорт Гребня":"Ангар станции";
     if(stop?.kind==="shuttle") $("panel-title").textContent="Посадка на шаттл";
     transportPanel(panelBody);
-  }else if(name==="lift"){
-    const {building,floor:currentFloor}=interior;
+  }else if(name==="lift" && room){
+    const {building,floor:currentFloor}=room;
     const entries=building.doors?.map(door=>door.floor)??[building.entryFloor??0];
     const available=building.sections?.filter(section=>section.includes(currentFloor)).flat();
     const floors=document.createElement("div");
     floors.className="floor-buttons";
-    const addFloor=floor=>{
+    const addFloor=(floor: number)=>{
       const button=document.createElement("button");
       button.type="button";
-      const name=cityPrograms[building.program]?.[floor];
+      const name=building.program?cityPrograms[building.program]?.[floor]:undefined;
       button.textContent=(floor+1)+(name?" · "+name:entries.includes(floor)?" · Вход":"");
       if(available && !available.includes(floor)) button.disabled=true;
       button.setAttribute("aria-label","Этаж "+(floor+1)+(entries.includes(floor)?", вход":""));
@@ -212,7 +223,8 @@ function graphicsPanel(){
   }
   quality.addEventListener("change",()=>{
     const preset=quality.value;
-    if(qualityPresets[preset]) Object.assign(graphics,qualityPresets[preset]);
+    if(isQualityPreset(preset)) Object.assign(graphics,qualityPresets[preset]);
+    else if(preset!=="custom") return;
     graphics.preset=preset;
     apply();
   });
@@ -251,7 +263,7 @@ function mapPanel(){
     list.append(button);
   });
   const canvas=$<HTMLCanvasElement>("map-canvas");
-  let drag=null;
+  let drag: { x: number; y: number } | null=null;
   canvas.addEventListener("pointerdown",e=>{
     drag={x:e.clientX,y:e.clientY};
     canvas.setPointerCapture(e.pointerId);
@@ -279,10 +291,10 @@ function mapPanel(){
   };
   drawMap();
 }
-function zoomMap(factor){mapZoom=clamp(mapZoom*factor,.24,4.7);drawMap();}
-function mapScale(canvas){return Math.min(canvas.clientWidth,canvas.clientHeight)*mapZoom/1060;}
+function zoomMap(factor: number){mapZoom=clamp(mapZoom*factor,.24,4.7);drawMap();}
+function mapScale(canvas: HTMLCanvasElement){return Math.min(canvas.clientWidth,canvas.clientHeight)*mapZoom/1060;}
 function drawMap(){
-  const canvas=$<HTMLCanvasElement>("map-canvas");
+  const canvas=document.querySelector<HTMLCanvasElement>("#map-canvas");
   if(!canvas) return;
   const list=$("map-levels");
   list.hidden=mapMode==="cut";
@@ -294,12 +306,13 @@ function drawMap(){
   canvas.width=Math.round(w*density);
   canvas.height=Math.round(h*density);
   const c=canvas.getContext("2d");
+  if(!c) return;
   c.scale(density,density);
   const ppm=mapScale(canvas);
-  const fx=x=>w/2+(x-mapX)*ppm;
+  const fx=(x: number)=>w/2+(x-mapX)*ppm;
   const p=activePosition();
   const top=Math.max(LEVELS[TOP].y+2600,p.y+120);
-  const fz=z=>mapMode==="plan"?h/2+(z-mapZ)*ppm:h-29-z*(h-62)/top;
+  const fz=(z: number)=>mapMode==="plan"?h/2+(z-mapZ)*ppm:h-29-z*(h-62)/top;
   c.fillStyle="#101b23";
   c.fillRect(0,0,w,h);
   c.lineWidth=1;
@@ -326,8 +339,9 @@ function drawMap(){
   }
   c.stroke();
   const size=CELL*ppm;
-  const projected=new Set(), projectedDecks=new Set(), footprintCache=new Map();
-  function drawFootprints(x,z,px,py,layer){
+  const projected=new Set<string>(), projectedDecks=new Set<string>();
+  const footprintCache=new Map<string,ReturnType<typeof buildSector>>();
+  const drawFootprints=(x: number,z: number,px: number,py: number,layer: number)=>{
     const y=LEVELS[layer].y;
     const minX=x*CELL,minZ=z*CELL;
     c.save();
@@ -335,8 +349,11 @@ function drawMap(){
     for(let i=chunkCoord(minX);i<=chunkCoord(minX+CELL);i++){
       for(let j=chunkCoord(minZ);j<=chunkCoord(minZ+CELL);j++){
         const key=chunkKey(i,j);
-        if(!footprintCache.has(key)) footprintCache.set(key,sectors.get(key)??buildSector(state.seed,i,j,false));
-        const sector=footprintCache.get(key);
+        let sector=footprintCache.get(key);
+        if(!sector){
+          sector=sectors.get(key)??buildSector(state.seed,i,j,false);
+          footprintCache.set(key,sector);
+        }
         const {segments,dock,joints,complex}=sector.plans[layer];
         c.globalAlpha=.84;
         c.strokeStyle="#8faeb5";
@@ -414,7 +431,7 @@ function drawMap(){
       }
     }
     c.restore();
-  }
+  };
   for(const key of seen){
     const [layer,x,z]=key.split(":").map(Number);
     const px=fx(x*CELL);
@@ -482,6 +499,7 @@ function drawMap(){
     for(let gx=g0-sectorsWide;gx<=g0+sectorsWide;gx++) for(let dz=-1;dz<=1;dz++){
       const {cx,cz}=shaftSector(state.seed,gx,gz+dz);
       const gate=shaftIn(state.seed,cx,cz);
+      if(!gate) continue;
       const x=cx*SIZE+gate.x,z=cz*SIZE+gate.z;
       if(!known.some(([,gx,gz])=>Math.abs(gx*CELL+CELL/2-x)<CELL+gate.r && Math.abs(gz*CELL+CELL/2-z)<CELL+gate.r)) continue;
       c.strokeStyle="#68ded2";
@@ -508,7 +526,7 @@ function drawMap(){
   for(const entry of found.values()){
     if(mapMode==="plan" && entry.level!==mapLevel) continue;
     const x=fx(entry.x),y=fz(mapMode==="plan"?entry.z:entry.y);
-    if(mapMode==="plan"&&entry.w){
+    if(mapMode==="plan" && entry.w && entry.d!==undefined && entry.cx!==undefined && entry.cz!==undefined){
       c.fillStyle="#ffbd7840";
       c.fillRect(fx(entry.cx-entry.w/2),fz(entry.cz-entry.d/2),entry.w*ppm,entry.d*ppm);
     }

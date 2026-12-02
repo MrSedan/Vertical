@@ -1,7 +1,12 @@
 import { buildConcourse, buildGrade } from "./concourses.ts";
 import { OCT_DIAGONAL, OCT_EDGE } from "./geometry.ts";
+import type { ConcoursePlan } from "./layout.ts";
 import { LEVELS, SIZE } from "./world-constants.ts";
 import { MAT, SITES, SURFACE_DECK, randomFor } from "./world.ts";
+import type {
+  AddBox, AttachBuilding, BuildingProgram, DistrictProgram, DistrictStreet, HorizontalPoint,
+  LandingPad, Place, Position, Shaft, ThemeDock, ThemedLevel,
+} from "./world-types.ts";
 
 const cityPrograms={
   buried:["Старая мастерская","Жилые ниши","Служебное укрытие"],
@@ -16,7 +21,7 @@ const cityPrograms={
   factory:["Главный цех","Галерея управления","Раздевалки"]
 };
 
-function districtSpan(add,a,b,w,floor,rail,light,detailed,guard=true){
+function districtSpan(add: AddBox,a: Position,b: Position,w: number,floor: number,rail: number,light: number,detailed: boolean,guard=true){
   const dx=b.x-a.x,dz=b.z-a.z,length=Math.hypot(dx,dz);
   if(length<.1) return;
   if(a.y!==b.y){
@@ -35,13 +40,13 @@ function districtSpan(add,a,b,w,floor,rail,light,detailed,guard=true){
 }
 
 const publicSquare={z:93,w:106,d:82};
-function publicSquareRamp(plan){
+function publicSquareRamp(plan: Pick<ConcoursePlan, "dock">){
   const {z,w,d}=publicSquare;
   const x=Math.min(-29,plan.dock.x-29),center=plan.dock.x+5;
   const edge=z+d*Math.min(OCT_EDGE,OCT_DIAGONAL-Math.abs(x-center)/w);
   return {a:{x,y:SURFACE_DECK,z:edge+37},b:{x,y:-.04,z:edge-.6}};
 }
-function buildPublicSquare(add,plan,detailed){
+function buildPublicSquare(add: AddBox,plan: Pick<ConcoursePlan, "dock">,detailed: boolean){
   const x=plan.dock.x+5,{z,w,d}=publicSquare;
   const stone=0xbbad97,edge=0x9b9586,light=0xffdb9c;
   add(x,-3.93,z,w,8.06,d,edge,MAT.concrete,true,true,0,"oct",0,true,{kind:"oct"});
@@ -66,31 +71,33 @@ function buildPublicSquare(add,plan,detailed){
 }
 
 type DistrictPoint = [number, number, number?];
+type CityTheme = Extract<ThemedLevel, { district: DistrictProgram }>;
+type BlockEntry = { floor?: number; offset?: number; pad?: LandingPad; walkIn?: boolean };
 type BlockOptions = {
-  floorHeight?: number; base?: number; title?: string; program?: string; floors?: number;
-  sections?: number[][]; blank?: boolean; shape?: string; roof?: string;
+  floorHeight?: number; base?: number; title?: string; program?: BuildingProgram; floors?: number;
+  sections?: number[][] | null; blank?: boolean; shape?: string; roof?: string;
 };
 
-function buildCityDistrict(add,attach,seed,cx,cz,theme,shaft,core,y,gap,detailed,docks,places,streets){
+function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,theme: CityTheme,shaft: Shaft | null,core: HorizontalPoint | null,y: number,gap: number,detailed: boolean,docks: ThemeDock[],places: Place[],streets: Omit<DistrictStreet, "band">[]){
   const r=randomFor(seed,cx,cz,theme.id+"/plan");
   const side=core && core.z>0?-Math.sign(core.x):r()<.5?-1:1;
   const level=LEVELS[theme.band],accent=theme.color,wall=theme.wall, metal=level.metal;
   const program=theme.district;
   const ox=cx*SIZE,oz=cz*SIZE,elevation=level.y+y;
   const dock={x:0,z:30,w:72,d:56};
-  const shifted=(x,h,z,...params)=>add(x,y+h,z,...params);
-  const put=(u,h,z,...params)=>shifted(u*side,h,z,...params);
-  const point=(u,z,h=.14)=>({x:u*side,z,y:h});
+  const shifted: AddBox=(x,h,z,...params)=>add(x,y+h,z,...params);
+  const put: AddBox=(u,h,z,...params)=>shifted(u*side,h,z,...params);
+  const point=(u: number,z: number,h=.14)=>({x:u*side,z,y:h});
   const path=(a: DistrictPoint,b: DistrictPoint,w: number,guard=true)=>{
     const start=point(...a),end=point(...b);
     districtSpan(shifted,start,end,w,metal,wall,accent,detailed,guard);
     if(Math.abs(start.y-end.y)<.05) streets.push({a:{...start,y:y+start.y},b:{...end,y:y+end.y},program});
   };
-  const slab=(u,z,w,d,h=.14,thickness=3,color=metal)=>{
+  const slab=(u: number,z: number,w: number,d: number,h=.14,thickness=3,color=metal)=>{
     put(u,h-thickness/2,z,w,thickness,d,color,MAT.deck,true,true,0,"",0,true);
   };
-  const mark=(u,z,w,d,h=.17,kind=MAT.grating,color=wall)=>put(u,h,z,w,.049,d,color,kind);
-  const aidPad=(u,z,h,w=32,d=28)=>{
+  const mark=(u: number,z: number,w: number,d: number,h=.17,kind=MAT.grating,color=wall)=>put(u,h,z,w,.049,d,color,kind);
+  const aidPad=(u: number,z: number,h: number,w=32,d=28)=>{
     slab(u,z,w,d,h,4.5);
     for(const s of [-1,1]){
       mark(u+s*(w/2-2),z,.46,d-4,h+.024,MAT.light,accent);
@@ -110,9 +117,9 @@ function buildCityDistrict(add,attach,seed,cx,cz,theme,shaft,core,y,gap,detailed
 
   // Keep the landing lane open. The inhabited frontage begins beyond the pier.
   slab(0,66,47,20,.158,4);
-  const aisle=(z,end,width=14)=>path([0,z,.174],[0,end,.174],width,false);
+  const aisle=(z: number,end: number,width=14)=>path([0,z,.174],[0,end,.174],width,false);
   const heightBump=Math.min(77,gap*.12);
-  const block=(name,u,z,w,d,h,styles,entries,options: BlockOptions={})=>{
+  const block=(name: string,u: number,z: number,w: number,d: number,h: number,styles: number[],entries: BlockEntry[],options: BlockOptions={})=>{
     const v=Math.sign(u)||1,face=u-v*w/2;
     const floorHeight=options.floorHeight??8.4;
     const base=options.base??.14;
@@ -125,7 +132,7 @@ function buildCityDistrict(add,attach,seed,cx,cz,theme,shaft,core,y,gap,detailed
       floors:options.floors??3,entryFloor:first.floor,floorHeight,x:first.x,y:first.y,z:first.z,
       centerX:side*u,centerZ:z,heading:-side*v*Math.PI/2,w:d-6,d:w-6,large:true,
       pad:centralPad,walkIn:true,doors,sections:options.sections},build=>{
-      const volume=(a,b,c,...params)=>build(side*a,y+b,c,...params);
+      const volume: AddBox=(a,b,c,...params)=>build(side*a,y+b,c,...params);
       volume(u,base-2.9,z,w,5.8,d,metal,MAT.concrete,true,true);
       volume(u,base+h*.28,z,w,h*.56,d,colors[0],options.blank?MAT.panel:MAT.tower,true,false,
         0,"",0,false,null,options.blank?0:6.7);
@@ -146,7 +153,7 @@ function buildCityDistrict(add,attach,seed,cx,cz,theme,shaft,core,y,gap,detailed
       }
     });
   };
-  const palette=(a,b=wall,c=metal)=>[a,b,c];
+  const palette=(a: number,b=wall,c=metal)=>[a,b,c];
   if(program==="buried"){
     const skew=.18+r()*.24;
     slab(0,104,47,57,.182,4.4,0x776b5e);
@@ -176,7 +183,7 @@ function buildCityDistrict(add,attach,seed,cx,cz,theme,shaft,core,y,gap,detailed
     slab(0,193,35,22,8.58,4.2);
     path([0,193,8.595],[42,193,8.595],10);
     block("controls",94,184,100,58,98,palette(0x5b746f,0x4e676c),[{floor:1,offset:9}],{base:.14,blank:true});
-    const pipe=(u,h,z,d,width,color)=>put(u,h,z,width,d,width,color,MAT.steel,true,false,Math.PI/2,"oct",Math.PI/2);
+    const pipe=(u: number,h: number,z: number,d: number,width: number,color: number)=>put(u,h,z,width,d,width,color,MAT.steel,true,false,Math.PI/2,"oct",Math.PI/2);
     pipe(-48,31,104,182,32,0x577578);
     pipe(-80,55,92,194,41,0x576a75);
     for(const z of [32,79,125,170]){
@@ -274,7 +281,7 @@ function buildCityDistrict(add,attach,seed,cx,cz,theme,shaft,core,y,gap,detailed
   const depth=privateCourt?113:140;
   const w=privateCourt?93:108;
   const main=border+w/2;
-  const near=nearby=>palette(nearby,privateCourt?0x9293ae:closed?0x625e61:0x7a776e);
+  const near=(nearby: number)=>palette(nearby,privateCourt?0x9293ae:closed?0x625e61:0x7a776e);
   block("east",main,z,w,depth,(privateCourt?104:137)+heightBump,near(privateCourt?0x777e9a:0x6b7573),
     [{},{floor:1,offset:26}],{floorHeight:upper-.14,title:closed?"Пропускной зал":privateCourt?"Дипломатический корпус":"Жилой вестибюль",
       sections:closed?[[0,1],[1,2]]:null,roof:privateCourt?"observatory":"vault"});
@@ -318,15 +325,15 @@ function buildCityDistrict(add,attach,seed,cx,cz,theme,shaft,core,y,gap,detailed
   }
 }
 
-function buildLeisurePromenade(add,y,side,band,detailed,streets){
+function buildLeisurePromenade(add: AddBox,y: number,side: number,band: number,detailed: boolean,streets: Omit<DistrictStreet, "band">[]){
   const level=LEVELS[band],accent=0xf898ce;
-  const point=(u,z,h=.14)=>({x:side*u,y:y+h,z});
+  const point=(u: number,z: number,h=.14)=>({x:side*u,y:y+h,z});
   const link=(a: DistrictPoint,b: DistrictPoint,w: number,guard=true)=>{
     const u=point(...a),v=point(...b);
     districtSpan(add,u,v,w,0x685568,level.metal,accent,detailed,guard);
     if(u.y===v.y) streets.push({a:u,b:v,program:"leisure"});
   };
-  const platform=(u,z,w,d,h=0)=>add(side*u,y+h-2.85,z,w,6,d,0x615567,MAT.deck,true,true,0,"",0,true);
+  const platform=(u: number,z: number,w: number,d: number,h=0)=>add(side*u,y+h-2.85,z,w,6,d,0x615567,MAT.deck,true,true,0,"",0,true);
   platform(36,39,24,17);
   link([38,39],[61,82],13);
   platform(67,117,43,91);

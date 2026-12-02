@@ -1,17 +1,18 @@
 import { districtSpan } from "./city-districts.ts";
 import { RIDGE_Y, SIZE } from "./world-constants.ts";
 import { MAT } from "./world.ts";
+import type { AddBox, HorizontalPoint } from "./world-types.ts";
 
-function shuttlePier(id,x,y,z,yaw,w,d){
+function shuttlePier(id: string,x: number,y: number,z: number,yaw: number,w: number,d: number){
   return {id,x,y,z,yaw,w,d,board:{x:x-14,y,z:z+3,yaw:-Math.PI/2}};
 }
 
-function surfaceShuttlePier(cx,cz,dock){
+function surfaceShuttlePier(cx: number,cz: number,dock: HorizontalPoint){
   const pier=shuttlePier("port:"+cx+":"+cz,cx*SIZE+dock.x+18,RIDGE_Y+.14,cz*SIZE+dock.z+106,0,41,54);
   return {...pier,cx,cz,board:{...pier.board,x:pier.x+14,yaw:Math.PI/2}};
 }
 
-function buildSpaceport(add,dock,detailed){
+function buildSpaceport(add: AddBox,dock: HorizontalPoint,detailed: boolean){
   const {x,z}=dock;
   add(x-18,2.1,z-18,4,4.2,3.25,0x405a70,MAT.steel,false,false,0,"propPanel");
   add(x-18,3.40,z-16.22,2.5,1.05,.14,0x91e5ff,MAT.light);

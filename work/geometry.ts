@@ -9,8 +9,9 @@ import { clamp } from "./world.ts";
 
 const BOX_POINTS=[[-.5,-.5,-.5],[.5,-.5,-.5],[.5,.5,-.5],[-.5,.5,-.5],[-.5,-.5,.5],[.5,-.5,.5],[.5,.5,.5],[-.5,.5,.5]];
 const BOX_FACES=[[0,3,7,4],[1,5,6,2],[0,4,5,1],[3,2,6,7],[0,1,2,3],[4,7,6,5]];
-const shapes={};
-function defineShape(name,points,faces,paint=null,preserveWinding=false){
+type Shape = { points: number[][]; faces: number[][]; normals: number[][]; paint: number[][] | null; preserveWinding: boolean };
+const shapes: Record<string, Shape>={};
+function defineShape(name: string,points: number[][],faces: number[][],paint: number[][] | null=null,preserveWinding=false){
   const normals=faces.map(face=>{
     const a=points[face[0]],b=points[face[1]],c=points[face[2]];
     const u=b.map((value,i)=>value-a[i]),v=c.map((value,i)=>value-a[i]);
@@ -21,7 +22,7 @@ function defineShape(name,points,faces,paint=null,preserveWinding=false){
   });
   shapes[name]={points,faces,normals,paint,preserveWinding};
 }
-function defineRing(name,rings,angles){
+function defineRing(name: string,rings: [number, number][],angles: number[]){
   const count=angles.length;
   const points=rings.flatMap(([y,s])=>angles.map(a=>[Math.cos(a)*s,y,Math.sin(a)*s]));
   const faces=[Array.from({length:count},(_,i)=>i),Array.from({length:count},(_,i)=>points.length-1-i)];
@@ -96,7 +97,7 @@ const reliefProfile=[
   }
   defineShape("deckRelief",points,faces,null,true);
 }
-function reliefHeight(x,z){
+function reliefHeight(x: number,z: number){
   const u=clamp((x+.5)*4,0,4),v=clamp((z+.5)*4,0,4);
   const i=Math.min(3,Math.floor(u)),j=Math.min(3,Math.floor(v));
   const a=u-i,b=v-j;
@@ -113,14 +114,14 @@ const ATRIUM_RADIUS=218;
 const ATRIUM_CORNER=ATRIUM_HALF-ATRIUM_RADIUS;
 const ATRIUM_STEP=Math.PI/48;
 
-function atriumWallDistance(x,z){
+function atriumWallDistance(x: number,z: number){
   const u=Math.abs(x)-ATRIUM_CORNER,v=Math.abs(z)-ATRIUM_CORNER;
   if(u<=0 || v<=0) return Math.max(u,v)-ATRIUM_RADIUS;
   const mid=(Math.floor(Math.atan2(v,u)/ATRIUM_STEP)+.5)*ATRIUM_STEP;
   return u*Math.cos(mid)+v*Math.sin(mid)-ATRIUM_RADIUS*Math.cos(ATRIUM_STEP/2);
 }
 
-function atriumHalfWidth(z){
+function atriumHalfWidth(z: number){
   const v=Math.abs(z);
   if(v>=ATRIUM_HALF) return 0;
   if(v<=ATRIUM_CORNER) return ATRIUM_HALF;
@@ -154,7 +155,7 @@ function defineAtriumPanel(){
 }
 defineAtriumPanel();
 
-function roundAngles(steps,extras){
+function roundAngles(steps: number,extras: number[]){
   const circle=2*Math.PI;
   const angles=Array.from({length:steps},(_,i)=>circle*i/steps);
   for(const a of extras){
@@ -169,7 +170,7 @@ const shaftAngles=roundAngles(48,[
   ...[-.5,.5].flatMap(x=>[-.5,.5].map(z=>Math.atan2(z-shaftCenterZ,x)))
 ]);
 
-function defineShaftShape(name,inner,doors=false,square=false){
+function defineShaftShape(name: string,inner: number,doors=false,square=false){
   const zCenter=square?shaftCenterZ:0;
   // Share the shaft profile so adjacent segments meet along the same edge.
   const angles=shaftAngles;
@@ -202,7 +203,7 @@ defineShaftShape("shaftWall",SHAFT_RADIUS/(2*SHAFT_WALL_RADIUS));
 defineShaftShape("shaftGate",SHAFT_RADIUS/(2*SHAFT_WALL_RADIUS),true);
 defineShaftShape("shaftRail",SHAFT_RADIUS/(2*SHAFT_RAIL_RADIUS),true);
 
-function defineTrafficHull(name,sections,windowFaces){
+function defineTrafficHull(name: string,sections: [number, number, number, number, number][],windowFaces: number[]){
   const points=sections.flatMap(([z,w,bottom,shoulder,roof])=>[
     [-w*.72,bottom,z],[w*.72,bottom,z],[w,shoulder,z],[w*.73,roof,z],[-w*.73,roof,z],[-w,shoulder,z]
   ]);

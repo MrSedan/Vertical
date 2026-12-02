@@ -17,17 +17,29 @@ import { orbitViewActive, sectors } from "./play.ts";
 import { graphics } from "./preferences.ts";
 import {
   activeBands, camera, cityEdge, cityMist, enclosedCity, fogTone, grade, hiddenOwner, hull, layerAir,
-  lightLevel, mistTime, neighboringTier, nightSky, origin, skyAltitude, spaceMix, vehicle,
+  lightLevel, mistTime, neighboringTier, nightSky, origin, skyAltitude, spaceMix, vehicle, type Renderer,
 } from "./render.ts";
 import { residentParts, residentProfiles } from "./residents.ts";
 import { trainParts, trainVisual } from "./transit.ts";
 import { SIZE, TOP } from "./world-constants.ts";
 import { MAT, clamp, hash, lerp, levelAt, smoothstep } from "./world.ts";
 
-function canvasRenderer() {
+type CanvasPolygon = {
+  points: number[]; depth: number; fill: string; kind: number; distance: number;
+  minX: number; maxX: number; minY: number; maxY: number; side: number; fog: number;
+  width: number; height: number; warm: boolean; closeSeam: boolean;
+};
+type CanvasFace = CanvasPolygon | {
+  depth: number;
+  sprite: { index: number; phase: number; sx: number; sy: number; w: number; h: number };
+};
+
+function canvasRenderer(): Renderer {
   const canvas=document.createElement("canvas");
-  const ctx=canvas.getContext("2d",{alpha:false});
-  const assetImage=src=>{const image=new Image();image.src=src;return image;};
+  const context=canvas.getContext("2d",{alpha:false});
+  if(!context) throw new Error("Missing Canvas 2D context");
+  const ctx=context;
+  const assetImage=(src: string)=>{const image=new Image();image.src=src;return image;};
   const concrete=assetImage(concreteTexture);
   const metal=assetImage(metalTexture);
   const panel=assetImage(panelTexture);
@@ -36,7 +48,8 @@ function canvasRenderer() {
   const signsImage=assetImage(signTexture);
   const skylineShapes=new Set(["spire","observatory","crownArch","blade","grade","terrace","deckRelief","rotundaRim","octRim"]);
   const atlasWalk=assetImage(walkSheet);
-  let concretePattern, metalPattern, panelPattern, asphaltPattern, facadePattern;
+  let concretePattern: CanvasPattern | null, metalPattern: CanvasPattern | null, panelPattern: CanvasPattern | null;
+  let asphaltPattern: CanvasPattern | null, facadePattern: CanvasPattern | null;
   const faces=[
     [0,3,7,4,-1,0,0,.65],[1,5,6,2,1,0,0,.82],
     [0,4,5,1,0,-1,0,.53],[3,2,6,7,0,1,0,1.08],
@@ -45,12 +58,12 @@ function canvasRenderer() {
   const signs=BOX_POINTS;
   const corners=Array.from({length:16},()=>[0,0,0]);
   const billboard=[[1,2,0],[2,3,1],null,null,[2,3,1],[1,2,0]];
-  const allFaces=[];
+  const allFaces: CanvasFace[]=[];
   const skyDirection=new THREE.Vector3();
-  let focal=0, centerX=0, centerY=0, matrix, last=-1000, exteriorRendered=false;
+  let focal=0, centerX=0, centerY=0, matrix=camera.matrixWorldInverse.elements, last=-1000, exteriorRendered=false;
   let fogRed=0,fogGreen=0,fogBlue=0;
   const NEAR=.22;
-  const rgb=(r,g,b)=>"rgb("+Math.round(r)+","+Math.round(g)+","+Math.round(b)+")";
+  const rgb=(r: number,g: number,b: number)=>"rgb("+Math.round(r)+","+Math.round(g)+","+Math.round(b)+")";
   function background(){
     if(enclosedCity.value){
       ctx.fillStyle=rgb(fogRed*.68,fogGreen*.68,fogBlue*.68);
@@ -106,14 +119,14 @@ function canvasRenderer() {
     const limb=Math.sqrt(1-1/(distance*distance));
     const world=camera.matrixWorld.elements;
     const edge=centerY/focal;
-    const disc=(limit,paint)=>{
+    const disc=(limit: number,paint: string | CanvasGradient)=>{
       const upper: [number, number][]=[],lower: [number, number][]=[];
       const a=-world[5],qa=a*a-limit*limit;
       for(let x=0;x<=canvas.width+4;x+=4){
         const u=(x-centerX)/focal,b=world[9]-u*world[1];
         const qb=2*a*b,qc=b*b-limit*limit*(1+u*u);
         const roots=[-edge,edge];
-        const cut=v=>{if(Math.abs(v)<edge) roots.push(v);};
+        const cut=(v: number)=>{if(Math.abs(v)<edge) roots.push(v);};
         if(Math.abs(qa)<1e-7){
           if(Math.abs(qb)>1e-7) cut(-qc/qb);
         }else{
@@ -149,7 +162,7 @@ function canvasRenderer() {
     disc(limb,earth);
     ctx.globalAlpha=1;
   }
-  function box(x,y,z,w,h,d,paint,kind,angle=0,shape="",roll=0,storey=0,pitch=0){
+  function box(x: number,y: number,z: number,w: number,h: number,d: number,paint: number,kind: number,angle=0,shape="",roll=0,storey=0,pitch=0){
     const dx=x-camera.position.x,dy=y-camera.position.y,dz=z-camera.position.z;
     const distance=Math.hypot(dx,dy,dz);
     const radius=.5*Math.hypot(w,h,d);
@@ -194,9 +207,9 @@ function canvasRenderer() {
       const normal=objects?objects.normals[side]:[f[4],f[5],f[6]];
       const o=source[f[0]];
       if((eyeX-o[0])*normal[0]+(eyeY-o[1])*normal[1]+(eyeZ-o[2])*normal[2]<=0) continue;
-      const points=[];
+      const points: number[]=[];
       let depth=0, minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
-      const push=(x,y,z)=>{
+      const push=(x: number,y: number,z: number)=>{
         const px=centerX+x*focal/z,py=centerY-y*focal/z;
         points.push(px,py);
         depth+=z;
@@ -223,7 +236,7 @@ function canvasRenderer() {
         warm:storey<0,closeSeam:roof && Math.abs(normal[1])>.8});
     }
   }
-  function pedestrian(p){
+  function pedestrian(p: (typeof pedestrians)[number]){
     if(!atlasWalk.complete || !atlasWalk.naturalWidth) return;
     const px=p.x-origin.x,py=p.y-origin.y,pz=p.z-origin.z;
     const x=matrix[0]*px+matrix[4]*py+matrix[8]*pz+matrix[12];
@@ -237,8 +250,8 @@ function canvasRenderer() {
     const frame=walkerSprite(p,camera.position.x+origin.x,camera.position.z+origin.z);
     allFaces.push({sprite:{index:frame,phase:p.dist>48?p.phase-(p.phase%2):p.phase,sx,sy,w,h},depth});
   }
-  function face(p){
-    if(p.sprite){
+  function face(p: CanvasFace){
+    if("sprite" in p){
       const o=p.sprite;
       ctx.drawImage(atlasWalk,o.index*68,o.phase*96,68,96,o.sx,o.sy,o.w,o.h);
       return;
@@ -309,6 +322,7 @@ function canvasRenderer() {
   }
   return {
     domElement:canvas,
+    outputColorSpace:THREE.SRGBColorSpace,
     setPixelRatio(){},
     setSize(w,h){const resolution=Math.min(1,880*graphics.scale/Math.max(w,h));canvas.width=Math.round(w*resolution);canvas.height=Math.round(h*resolution);},
     render(renderScene){
@@ -326,7 +340,7 @@ function canvasRenderer() {
       focal=centerY/Math.tan(camera.fov*Math.PI/360);
       const fog=fogTone.getHex();
       fogRed=(fog>>16)&255;fogGreen=(fog>>8)&255;fogBlue=fog&255;
-      const pattern=(image,scale)=>{
+      const pattern=(image: HTMLImageElement,scale: number)=>{
         if(!image.complete || !image.naturalWidth) return null;
         const result=ctx.createPattern(image,"repeat");
         result?.setTransform(new DOMMatrix().scale(scale));
@@ -410,10 +424,11 @@ function canvasRenderer() {
         box(fire.x-origin.x,.91+fire.pulse*.52-origin.y,fire.z-origin.z,1.4,fire.pulse*1.12,1.38,0xf38752,MAT.light,.45,"steeple");
       }
       if(vehicle.visible) for(const part of vehicle.children){
+        if(!(part instanceof THREE.Mesh) || !(part.material instanceof THREE.MeshBasicMaterial)) continue;
         const a=vehicle.rotation.y;
         const x=vehicle.position.x+part.position.x*Math.cos(a)+part.position.z*Math.sin(a);
         const z=vehicle.position.z+part.position.z*Math.cos(a)-part.position.x*Math.sin(a);
-        box(x,vehicle.position.y+part.position.y,z,part.scale.x,part.scale.y,part.scale.z,(part as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.color.getHex(),part.userData.emissive?MAT.light:MAT.steel,a+part.rotation.y,part===hull?"pilot":part.userData.shape||"");
+        box(x,vehicle.position.y+part.position.y,z,part.scale.x,part.scale.y,part.scale.z,part.material.color.getHex(),part.userData.emissive?MAT.light:MAT.steel,a+part.rotation.y,part===hull?"pilot":part.userData.shape||"");
       }
       allFaces.sort((a,b)=>b.depth-a.depth);
       for(const p of allFaces) face(p);

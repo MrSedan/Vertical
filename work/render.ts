@@ -5,6 +5,7 @@ import facadeTexture from "./FACADE.webp" with { type: "file" };
 import asphaltTexture from "./ASPHALT.webp" with { type: "file" };
 import signTexture from "./SIGN.webp" with { type: "file" };
 import * as THREE from "three";
+import { requiredElement } from "./dom.ts";
 import { loadMatrixComposer, type MatrixComposer } from "./instance-matrices.ts";
 import type { WorldBox } from "./world-types.ts";
 import { shapes } from "./geometry.ts";
@@ -12,11 +13,14 @@ import { graphics } from "./preferences.ts";
 import { LEVELS, TOP } from "./world-constants.ts";
 import { CITY_FLOOR, SURFACE_DECK, hash, lerp, smoothstep } from "./world.ts";
 
-const view = document.querySelector("#view");
+type Renderer = Pick<THREE.WebGLRenderer, "domElement" | "setPixelRatio" | "setSize" | "render" | "outputColorSpace">;
+
+const view = requiredElement("view");
 const display = document.createElement("canvas");
 const context=display.getContext("webgl2",{antialias:devicePixelRatio<=1.5,powerPreference:"high-performance"});
 const webgl=Boolean(context);
-let engine=webgl ? new THREE.WebGLRenderer({canvas:display,context}) : null;
+const webglEngine=context ? new THREE.WebGLRenderer({canvas:display,context}) : null;
+let engine: Renderer | null=webglEngine;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(73,1,.46,6800);
 camera.rotation.order = "YXZ";
@@ -37,7 +41,7 @@ const fogStrength={value:graphics.fog};
 const enclosedCity={value:0},cityEdge={value:new THREE.Vector2()};
 const layerAir={value:new THREE.Vector2()};
 let airFloor=CITY_FLOOR,airCeiling=LEVELS[1].y;
-function updateLayerAir(y,band,dt){
+function updateLayerAir(y: number,band: number,dt: number){
   const nextFloor=band===0?CITY_FLOOR:LEVELS[band].y+SURFACE_DECK;
   const nextCeiling=band===TOP?Infinity:LEVELS[band+1].y;
   const blend=1-Math.exp(-7*dt);
@@ -46,30 +50,31 @@ function updateLayerAir(y,band,dt){
   layerAir.value.set(Math.min(y-4,airFloor)-origin.y,
     Number.isFinite(airCeiling)?Math.max(y+8,airCeiling)-origin.y:1e6);
 }
-function neighboringTier(y,distance){
+function neighboringTier(y: number,distance: number){
   const outside=Math.max(layerAir.value.x-y,y-layerAir.value.y);
   return smoothstep(12,165,outside)*smoothstep(26,185,distance);
 }
 const reflectionMask={value:0};
 const shadowStrength={value:0};
-const shadowDepth={value:null};
+const shadowDepth: THREE.IUniform<THREE.DepthTexture | null>={value:null};
 const shadowMatrix={value:new THREE.Matrix4()};
 
 const loader = new THREE.TextureLoader();
-function texture(data) {
+function texture(data: string) {
+  if(!webglEngine) return null;
   const tex=loader.load(data,undefined,undefined,()=>console.warn("Текстура недоступна"));
   tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
-  tex.anisotropy=Math.min(4,engine.capabilities.getMaxAnisotropy());
+  tex.anisotropy=Math.min(4,webglEngine.capabilities.getMaxAnisotropy());
   return tex;
 }
 const material = new THREE.ShaderMaterial({
   uniforms:{
-    uConcrete:{value:webgl?texture(concreteTexture):null},
-    uMetal:{value:webgl?texture(metalTexture):null},
-    uPanel:{value:webgl?texture(panelTexture):null},
-    uAsphalt:{value:webgl?texture(asphaltTexture):null},
-    uFacade:{value:webgl?texture(facadeTexture):null},
-    uSign:{value:webgl?texture(signTexture):null},
+    uConcrete:{value:texture(concreteTexture)},
+    uMetal:{value:texture(metalTexture)},
+    uPanel:{value:texture(panelTexture)},
+    uAsphalt:{value:texture(asphaltTexture)},
+    uFacade:{value:texture(facadeTexture)},
+    uSign:{value:texture(signTexture)},
     uFog:{value:fogTone}, uGrade:grade, uWealth:lightLevel,uFogStrength:fogStrength,uCityMist:cityMist,uMistTime:mistTime,uReflect:reflectionMask,uLayerAir:layerAir,uNight:nightSky,uSpace:spaceMix,uHiddenOwner:hiddenOwner,uEnclosed:enclosedCity,uCityEdge:cityEdge,
     uShadowStrength:shadowStrength,uShadowDepth:shadowDepth,uShadowMatrix:shadowMatrix,
     uRoomCenter:roomClipCenter,uRoomSize:roomClipSize,uRoomHeading:roomClipHeading
@@ -325,11 +330,12 @@ sky.frustumCulled=false;
 sky.renderOrder=-10;
 scene.add(sky);
 
-const shapeCache=new Map();
-function makeGeometry(name){
+const shapeCache=new Map<string, THREE.BufferGeometry>();
+function makeGeometry(name: string){
   if(!name) return hullMesh;
-  if(shapeCache.has(name)) return shapeCache.get(name);
-  const model=shapes[name], points=[],normals=[],tints=[];
+  const cached=shapeCache.get(name);
+  if(cached) return cached;
+  const model=shapes[name], points: number[]=[],normals: number[]=[],tints: number[]=[];
   model.faces.forEach((face,i)=>{
     const normal=model.normals[i];
     const paint=model.paint?.[i]??[1,1,1];
@@ -381,7 +387,7 @@ function renderSector(sector: RenderSector & { ox: number; oz: number }) {
   scene.add(group);
   return group;
 }
-function activeBands(band){
+function activeBands(band: number){
   return [Math.max(0,band-1),Math.min(TOP,band+1)];
 }
 function drawBands(sector: RenderSector & { mesh: THREE.Group },band: number){
@@ -396,8 +402,9 @@ function drawBands(sector: RenderSector & { mesh: THREE.Group },band: number){
     node.userData.band=i;
     const batches=new Map<string, WorldBox[]>();
     for(const box of sector.bands[i]){
-      if(!batches.has(box.shape)) batches.set(box.shape,[]);
-      batches.get(box.shape).push(box);
+      let batch=batches.get(box.shape);
+      if(!batch) batches.set(box.shape,batch=[]);
+      batch.push(box);
     }
     for(const [shape,boxes] of batches){
       const geometry=makeGeometry(shape).clone();
@@ -408,9 +415,12 @@ function drawBands(sector: RenderSector & { mesh: THREE.Group },band: number){
         (hash([sector.cx,sector.cz,Math.round(b.x/5),Math.round(b.y/12),Math.round(b.z/5),b.material].join("/"))%251)/250),1));
       const mesh=new THREE.InstancedMesh(geometry,material,boxes.length);
       const baseY=sector.renderBaseY??0;
-      if(composeMatrices) composeMatrices(boxes,baseY,mesh.instanceMatrix.array as Float32Array);
+      const matrices=mesh.instanceMatrix.array;
+      const compose=composeMatrices;
+      const composed=compose && matrices instanceof Float32Array;
+      if(composed) compose(boxes,baseY,matrices);
       boxes.forEach((b,index)=>{
-        if(!composeMatrices){
+        if(!composed){
           dummy.position.set(b.x,b.y-baseY,b.z);
           dummy.rotation.set(0,b.angle,b.roll,"YXZ");
           dummy.scale.set(b.w,b.h,b.d);
@@ -425,28 +435,29 @@ function drawBands(sector: RenderSector & { mesh: THREE.Group },band: number){
     sector.mesh.add(node);
   }
 }
-function removeBand(group,node){
+function removeBand(group: THREE.Group,node: THREE.Object3D){
   group.remove(node);
   for(const mesh of node.children){
+    if(!(mesh instanceof THREE.InstancedMesh)) continue;
     mesh.geometry.dispose();
     mesh.dispose();
   }
 }
-function discardSector(sector) {
-  if(!webgl) return;
+function discardSector(sector: { mesh: THREE.Group | null }) {
+  if(!webgl || !sector.mesh) return;
   scene.remove(sector.mesh);
   for(const node of [...sector.mesh.children]) removeBand(sector.mesh,node);
 }
 function resize() {
   const {clientWidth:w,clientHeight:h}=view;
-  if (!w || !h) return;
+  if (!w || !h || !engine) return;
   camera.aspect=w/h;
   camera.fov=w<h ? 81:73;
   camera.updateProjectionMatrix();
   if(webgl) engine.setPixelRatio(Math.min(devicePixelRatio,1.35)*graphics.scale);
   engine.setSize(w,h,false);
 }
-function initializeRenderer(canvasRenderer){
+function initializeRenderer(canvasRenderer: () => Renderer){
   engine??=canvasRenderer();
   if(webgl) void loadMatrixComposer().then(compose=>{composeMatrices=compose;});
   engine.setPixelRatio(Math.min(devicePixelRatio,webgl?1.35:1));
@@ -457,10 +468,11 @@ function initializeRenderer(canvasRenderer){
 }
 
 export {
-  view, webgl, engine, scene, camera, origin, color, hullMesh, dummy, fogTone, grade, hiddenOwner,
+  view, webgl, webglEngine, engine, scene, camera, origin, color, hullMesh, dummy, fogTone, grade, hiddenOwner,
   roomClipCenter, roomClipSize, roomClipHeading, nightSky, spaceMix, skyAltitude, lightLevel,
   cityMist, mistTime, fogStrength, enclosedCity, cityEdge, layerAir, updateLayerAir, neighboringTier,
   reflectionMask, shadowStrength, shadowDepth, shadowMatrix, loader, material, sky, makeGeometry,
   vehicle, hull, renderSector, activeBands, drawBands, removeBand, discardSector, resize,
   initializeRenderer,
 };
+export type { Renderer };

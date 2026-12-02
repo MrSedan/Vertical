@@ -1,6 +1,8 @@
+import type { AddRoomBox } from "./interiors.ts";
 import { MAT } from "./world.ts";
+import type { Building } from "./world-types.ts";
 
-function districtRoomHeight(program,floor){
+function districtRoomHeight(program: NonNullable<Building["program"]>,floor: number){
   const heights={
     buried:[4.5,4.2,3.8],service:[16.4,8.05,4.2],repair:[15.6,8.1,4.8],
     closed:[6.5,4.8,4.1],market:[13.4,6.6,5.1],canyon:[11.0,7.3,5.4],
@@ -10,16 +12,17 @@ function districtRoomHeight(program,floor){
   return heights[program]?.[floor<3?floor:2];
 }
 
-function furnishCityRoom(add,w,d,h,building,floor,wall,metal,light,rng){
+function furnishCityRoom(add: AddRoomBox,w: number,d: number,h: number,building: Building,floor: number,
+  wall: number,metal: number,light: number,rng: () => number){
   const X=w/2,Z=d/2;
   const program=building.program;
   const use=floor<3?floor:2;
-  const deck=(x,z,w,d,color,height=.023)=>add(x,height,z,w,.040,d,color,MAT.deck);
-  const bench=(x,z,w=4.8,d=1.86)=>add(x,.48,z,w,.96,d,0x6d7268,MAT.steel,true,"propBench");
-  const box=(x,z,w,d,high,c)=>add(x,high/2,z,w,high,d,c,MAT.steel,true);
-  const glow=(x,y,z,w,d,color=light)=>add(x,y,z,w,.16,d,color,MAT.light);
-  const beam=(x,y,z,w,d)=>add(x,y,z,w,.62,d,metal,MAT.steel);
-  const ribs=(y,step=12)=>{
+  const deck=(x: number,z: number,w: number,d: number,color: number,height=.023)=>add(x,height,z,w,.040,d,color,MAT.deck);
+  const bench=(x: number,z: number,w=4.8,d=1.86)=>add(x,.48,z,w,.96,d,0x6d7268,MAT.steel,true,"propBench");
+  const box=(x: number,z: number,w: number,d: number,high: number,c: number)=>add(x,high/2,z,w,high,d,c,MAT.steel,true);
+  const glow=(x: number,y: number,z: number,w: number,d: number,color=light)=>add(x,y,z,w,.16,d,color,MAT.light);
+  const beam=(x: number,y: number,z: number,w: number,d: number)=>add(x,y,z,w,.62,d,metal,MAT.steel);
+  const ribs=(y: number,step=12)=>{
     for(let z=-Z+7;z<Z-3;z+=step){
       beam(0,y,z,w-.3,1.35);
       glow(0,y-.40,z,Math.min(w-8,20),.31);
