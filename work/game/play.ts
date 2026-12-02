@@ -878,13 +878,13 @@ document.addEventListener("mousemove",event=>{
 });
 view.addEventListener("pointerdown",event=>{
   if(!canMove() || lookPointer!==null) return;
-  if(event.pointerType==="mouse" && document.pointerLockElement) return;
-  if(event.pointerType==="mouse") pointerLock();
+  if(document.pointerLockElement) return;
   lookPointer=event.pointerId;
   lookX=event.clientX;
   lookY=event.clientY;
   dragLook=true;
   view.setPointerCapture(event.pointerId);
+  if(event.pointerType==="mouse") pointerLock();
 });
 view.addEventListener("pointermove",event=>{
   if(!dragLook || lookPointer!==event.pointerId || document.pointerLockElement) return;
