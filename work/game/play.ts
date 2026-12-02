@@ -112,7 +112,7 @@ function readSave(): GameState | null {
 }
 function freshState(seed=crypto.getRandomValues(new Uint32Array(2)).join("-")): GameState {
   return {
-    seed, layout:17, orbitLayout:2, cityLayout:4, reliefLayout:2, player:{x:0,y:.14,z:64}, ship:{x:8,y:landHeight+.14,z:55,yaw:0},
+    seed, layout:17, orbitLayout:3, cityLayout:4, reliefLayout:2, player:{x:0,y:.14,z:64}, ship:{x:8,y:landHeight+.14,z:55,yaw:0},
     yaw:0,pitch:.03,flying:false,cells:[],log:[]
   };
 }

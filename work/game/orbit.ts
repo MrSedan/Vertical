@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { deckProfileContains } from "../world/geometry.ts";
 import { concoursePlan } from "../world/layout.ts";
 import { closePanel } from "../ui/panels.ts";
 import {
@@ -54,6 +55,7 @@ type TrafficPart = ShipPose & Pick<WorldBox, "w" | "h" | "d" | "color" | "shape"
 
 const ORBIT_CELL=17800;
 const STATION_VIEW_RANGE=6650;
+const HANGAR_LIP=464;
 const ORBIT_EDGE=RIDGE_Y+6450;
 const VACUUM_Y=RIDGE_Y+74000;
 const ORBIT_LIMIT=RIDGE_Y+614000;
@@ -97,7 +99,24 @@ function nearbyOrbit(p: Pick<Position, "x" | "z">,radius=1){
 }
 
 function migrateOrbit(){
-  if(state.orbitLayout===2) return;
+  if(state.orbitLayout===3) return;
+  if(state.orbitLayout===2){
+    const active=activePosition();
+    if(active.y>=VACUUM_Y && !state.inside){
+      const nearby=nearbyOrbit(active);
+      const site=nearby.reduce((a,b)=>orbitDistance(active,a)<orbitDistance(active,b)?a:b);
+      if(orbitDistance(active,site)<940){
+        streamOrbit(active.x,active.y,active.z);
+        const bottom=state.flying?-.65:.22,top=state.flying?.65:1.69;
+        if(orbitCollision(active.x,active.z,active.y+bottom,active.y+top,state.flying?1.05:.34)){
+          if(state.flying) Object.assign(state.ship,{x:site.pad.x,y:site.pad.y+12,z:site.z+HANGAR_LIP+56});
+          else state.player={x:site.x-20,y:site.pad.y,z:site.z+392};
+        }
+      }
+    }
+    state.orbitLayout=3;
+    return;
+  }
   const oldPlaces=[...found.values()].filter(place=>place.orbit && place.id.startsWith("orbit:"));
   const moveTo=(place: Position & { type?: number })=>{
     const candidates=nearbyOrbit(place,1);
@@ -129,7 +148,7 @@ function migrateOrbit(){
     found.delete(place.id);
     found.set(id,{...place,id,x,y,z,title,type:22+type});
   }
-  state.orbitLayout=2;
+  state.orbitLayout=3;
 }
 function buildOrbitSector(seed: string,cx: number,cz: number){
   const stations=orbitSites(seed,cx,cz).map<OrbitStation>(site=>({...site,solids:[],floors:[],entries:[],pressure:[]}));
@@ -167,117 +186,187 @@ function buildOrbitSector(seed: string,cx: number,cz: number){
       panel(cursor,end,0);
     };
     if(s.type===0){
-      const radius=473,center=-134;
-      for(let i=0;i<12;i++){
-        const a=i*Math.PI/6,b=a+Math.PI/6;
+      const radius=439,center=-130,segments=16;
+      for(let i=0;i<segments;i++){
+        const a=i*Math.PI*2/segments,b=(i+1)*Math.PI*2/segments;
         const x=Math.sin(a)*radius,z=center+Math.cos(a)*radius;
         const u=Math.sin(b)*radius,v=center+Math.cos(b)*radius;
-        beam(x,z,u,v,97,88,58,paint,MAT.panel,true);
-        beam(x,z,u,v,119,91,2.1,accent,MAT.light);
-        beam(x,z,u,v,68.3,87,1.8,accent,MAT.light);
-        if(i%3===0){
-          beam(x,z,0,center,96,44,27,armor,MAT.steel,true);
-          add(x,94,z,107,81,109,edge,MAT.steel,"oct",0,true);
-          add(x,136,z,82,5,85,accent,MAT.light,"oct");
+        const prow=(z+v)/2>192;
+        const low=prow?63:-71,high=139;
+        const dx=u-x,dz=v-z,length=Math.hypot(dx,dz),angle=Math.atan2(dx,dz);
+        add((x+u)/2,(low+high)/2,(z+v)/2,119,high-low,length+5,paint,MAT.panel,"stationArmor",angle,true);
+        beam(x,z,u,v,123,128,9,0x8c514e,MAT.steel);
+        beam(x,z,u,v,111,126,1.15,accent,MAT.light);
+        if(!prow){
+          beam(x*.87,center+(z-center)*.87,u*.87,center+(v-center)*.87,-53,73,28,armor,MAT.steel,true);
+          beam(x*.87,center+(z-center)*.87,u*.87,center+(v-center)*.87,-62,73,1.9,accent,MAT.light);
+          const mx=(x+u)*.5,mz=(z+v)*.5;
+          add(mx*1.10,34,center+(mz-center)*1.10,33,124,39,edge,MAT.steel,"facadePier",angle,true);
+          add(mx*1.115,39,center+(mz-center)*1.115,18,3.8,31,accent,MAT.light,"oct");
+        }
+        if(i%4===0){
+          beam(x,z,0,center,112,57,38,armor,MAT.steel,true);
+          add(x,151,z,110,34,115,edge,MAT.steel,"stationCarapace");
+          add(x,148,z,115,2.1,116,accent,MAT.light,"octRim");
         }
       }
-      add(0,89,center,228,173,228,paint,MAT.panel,"rotunda",0,true);
-      add(0,183,center,164,45,165,edge,MAT.steel,"observatory");
-      add(0,186,center,168,4,169,accent,MAT.light,"rotunda");
-      add(0,96,132,51,43,261,armor,MAT.steel,"oct",0,true);
+      add(0,69,center,242,178,242,armor,MAT.panel,"industrialShell",0,true);
+      add(0,170,center,243,79,245,paint,MAT.panel,"stationCarapace",0,true);
+      add(0,205,center,109,48,109,edge,MAT.steel,"civicShell",0,true);
+      add(0,222,center,112,2.5,112,accent,MAT.light,"rotundaRim");
+      add(-23,250,center,27,42,27,edge,MAT.steel,"spireCrown",0,true);
+      add(26,242,center,12,22,12,edge,MAT.steel,"spire");
+      add(0,78,138,150,51,290,paint,MAT.panel,"stationArmor",0,true);
     }else if(s.type===1){
-      add(0,16,-181,193,118,650,paint,MAT.panel,"oct",0,true);
-      add(0,78,-191,164,15,537,accent,MAT.light,"oct");
-      add(0,103,-205,88,45,488,edge,MAT.panel,"blade",0,true);
-      for(const row of [-298,-51,88]) for(const dir of [-1,1]){
-        const w=row===-51?452:353;
-        add(dir*253,66,row,w,52,84,armor,MAT.steel,"oct",0,true);
-        add(dir*(w*.44+153),78,row,w*.55,59,103,paint,MAT.glasswall,"observatory",0,true);
-        add(dir*(w*.44+153),82,row,w*.57,3.8,105,accent,MAT.light,"octRim");
-        add(dir*103,38,row,31,96,34,edge,MAT.panel,"oct");
-      }
-    }else{
-      for(const dir of [-1,1]){
-        add(dir*286,54,-185,88,111,817,paint,MAT.panel,"oct",0,true);
-        add(dir*285,111,-194,62,18,790,edge,MAT.steel,"oct");
-        add(dir*241,69,-180,2.8,4.2,788,accent,MAT.light);
-        for(const z of [-531,-365,-180,36]){
-          add(dir*212,46,z,139,28,38,armor,MAT.steel,"oct",0,true);
-          add(dir*337,92,z,60,78,59,edge,MAT.steel,"blade",0,true);
-          add(dir*215,60,z,125,2.2,34,accent,MAT.light);
+      add(0,76,-90,503,119,702,paint,MAT.glasswall,"stationCarapace",0,true);
+      add(0,125,-122,436,86,607,0x8c949e,MAT.panel,"stationCarapace",0,true);
+      add(0,-62,-120,301,112,539,armor,MAT.steel,"stationCarapace",0,true);
+      add(0,-105,-110,104,121,133,paint,MAT.panel,"facadePier");
+      add(0,-166,-110,84,5.5,116,accent,MAT.light,"octRim");
+      add(-27,169,-141,133,50,153,edge,MAT.steel,"civicShell",0,true);
+      add(-27,171,-141,139,3.6,155,accent,MAT.light,"octRim");
+      for(const side of [-1,1]){
+        const x=side*244;
+        add(x,47,-50,176,68,479,armor,MAT.glasswall,"stationArmor",0,true);
+        add(x,-16,-51,116,65,420,paint,MAT.panel,"bridgeKeel",0,true);
+        add(x,89,-48,164,29,306,edge,MAT.steel,"towerShoulder",0,true);
+        add(x,162,-107,78,157,120,side<0?0x879baa:0x667c91,MAT.panel,"spireCrown",0,true);
+        add(x+side*22,120,-78,2.6,48,33,accent,MAT.light);
+        add(x,40,89,109,4,126,accent,MAT.light,"octRim");
+        for(const z of [-240,-54,116]){
+          add(x+side*47,22,z,22,41,62,edge,MAT.steel,"facadePier");
+          add(x+side*58,33,z,4,1.8,35,accent,MAT.light);
         }
       }
-      for(const z of [-545,218]){
-        add(0,104,z,608,32,55,armor,MAT.panel,"oct",0,true);
-        add(0,123,z,571,4.1,48,accent,MAT.light,"oct");
+      add(0,72,194,228,38,247,paint,MAT.panel,"stationArmor",0,true);
+    }else{
+      for(const side of [-1,1]){
+        add(side*268,11,-192,203,75,813,armor,MAT.panel,"stationArmor",0,true);
+        add(side*291,57,-199,152,45,767,edge,MAT.steel,"towerShoulder",0,true);
+        add(side*218,46,-194,62,33,719,paint,MAT.steel,"stationArmor",0,true);
+        add(side*267,84,-193,21,12,736,0x9e665c,MAT.steel,"bridgeKeel",0,true);
+        add(side*283,91,-192,11,2,732,accent,MAT.light);
+        for(const z of [-509,-347,-153,39]){
+          const x=side*320;
+          add(x,94,z,87,116,123,paint,MAT.panel,"industrialShell",0,true);
+          add(x,141,z,87,8,105,edge,MAT.steel,"stationArmor");
+          add(x-side*42,106,z,154,26,48,0x98695d,MAT.steel,"stationArmor",0,true);
+          add(x-side*107,86,z,37,42,35,armor,MAT.steel,"facadePier",0,true);
+          add(x-side*107,67,z,25,2.8,23,accent,MAT.light,"octRim");
+          add(side*343,-31,z,48,41,89,armor,MAT.steel,"industrialShell",0,true);
+        }
       }
-      add(0,24,-194,126,69,481,0x879399,MAT.steel,"shuttle",0,true);
-      add(0,-18,-377,82,22,44,0x71d9ff,MAT.light,"oct");
-      for(const x of [-105,105]) add(x,48,-195,65,21,379,edge,MAT.panel,"oct");
+      for(const [z,y] of [[-542,60],[209,73]]){
+        add(0,y,z,651,67,92,armor,MAT.panel,"stationArmor",0,true);
+        add(0,y+35,z,588,9,79,edge,MAT.steel,"bridgeKeel");
+        add(0,y+21,z+46,483,3,3,accent,MAT.light);
+      }
+      add(0,36,-189,125,70,481,0xaab5bb,MAT.steel,"orbitalFreighter",0,true);
+      for(const x of [-35,35]){
+        add(x,26,-405,39,33,75,armor,MAT.steel,"oct",0,true);
+        add(x,26,-443,28,21,4,0x71d9ff,MAT.light,"oct");
+      }
+      for(const x of [-106,106]) add(x,49,-186,68,17,374,edge,MAT.panel,"stationArmor",0,true);
     }
 
-    // The projected field at the end of the pressurised bay admits ships.
-    add(0,-5,351,113,10.16,196,armor,MAT.deck,"",0,true,true);
-    areas.push({x:0,z:348.85,w:110,d:189.7});
-    add(0,-15,343,137,19,197,paint,MAT.steel,"flare",0,true);
-    add(0,49,350,119,8,195,paint,MAT.panel,"",0,true);
-    for(const dir of [-1,1]) add(dir*35.5,23,253,40,46,2.4,paint,MAT.panel,"",0,true);
-    add(0,27.8,253,32,36.4,2.4,paint,MAT.panel,"",0,true);
-    sideWall(-55,253,447,46,4.2,[[361.8,372.2,6.6]]);
-    sideWall(55,253,447,46,4.2,s.type===2?[[391,422,16]]:[[322.8,333.2,6.6],[391,422,16]]);
-    for(const dir of [-1,1]){
-      add(dir*54.3,24,443,5.9,48,7.8,edge,MAT.steel,"oct",0,true);
-      add(dir*51,22,443,.72,43,4,0x90ebff,MAT.light);
-      add(dir*23,.119,391,.46,.076,91,accent,MAT.light);
-      for(let z=273;z<431;z+=23){
-        add(dir*53,43,z,.58,.34,12,accent,MAT.light);
-        add(dir*40,.11,z,6.1,.08,.54,0xffb276,MAT.deck);
+    // One hull contains both flight bays and their side corridors.
+    const pier=s.shuttlePier,dockX=pier.x-s.x,dockZ=pier.z-s.z;
+    const lip=HANGAR_LIP,back=252,mainRoof=48,sideRoof=38;
+    add(12,-5,(lip+back)/2,308,10.16,lip-back,armor,MAT.deck,"",0,true,true);
+    areas.push({x:0,z:(back+lip)/2,w:110,d:lip-back-1});
+    areas.push({x:67,z:406.5,w:32,d:30.5});
+    areas.push({x:dockX,z:(369+lip)/2,w:64,d:lip-369-1});
+    add(12,-39,346,322,62,229,paint,MAT.panel,"stationArmor",0,true);
+    add(12,-68,337,196,16,167,armor,MAT.steel,"bridgeKeel",0,true);
+    add(12,65,345,322,32,240,paint,MAT.panel,"stationArmor",0,true);
+    add(12,86,334,217,22,214,edge,MAT.steel,"towerShoulder",0,true);
+    add(12,94,332,135,13,181,armor,MAT.glasswall,"civicShell",0,true);
+    for(const side of [-1,1]){
+      const width=s.type===0?140:s.type===1?116:99;
+      const shoulder=side*(width/2+(side<0?114:143));
+      const length=s.type===2?244:348;
+      const z=HANGAR_LIP+12-length/2;
+      add(shoulder,21,z,width,119,length,paint,MAT.panel,"stationArmor",0,true);
+      add(shoulder,63,z-16,width*1.03,29,length-6,edge,MAT.steel,"stationArmor",0,true);
+      add(shoulder+side*width*.47,12,z-21,8.5,50,length*.69,armor,MAT.glasswall,"stationArmor",0,true);
+      add(shoulder+side*width*.49,27,z-21,2.1,1.8,length*.62,accent,MAT.light);
+      add(shoulder,29,HANGAR_LIP+9,width*.56,31,9,armor,MAT.steel,"bulkhead");
+      for(const row of [-1,1]){
+        add(shoulder+row*width*.16,27,HANGAR_LIP+13,3,13,2.6,edge,MAT.steel,"facadePier");
+        add(shoulder+row*width*.16,35,HANGAR_LIP+14,3.8,1.1,1.3,accent,MAT.light);
       }
     }
-    add(0,48.2,444,113,5.6,8.2,edge,MAT.steel,"",0,true);
-    add(0,45.21,443,105,.31,3,0x90ebff,MAT.light);
-    add(0,.15,443,100,.10,1.18,0x90ebff,MAT.light);
-    for(const x of [-8,24]) for(const z of [357,402]){
-      add(x,.14,z,9,.09,.43,accent,MAT.light);
-      add(x+Math.sign(x)*4.2,.14,z, .43,.09,7,accent,MAT.light);
-    }
-    add(-28,1.37,402,4.6,2.52,2.4,edge,MAT.steel,"propPanel",0,true);
-    add(-28,2.2,403.06,2.2,.65,.16,accent,MAT.light);
-    for(const dir of [-1,1]){
-      const x=dir*41;
-      add(x,.45,292,11.8,.78,27.5,edge,MAT.deck,"",0,true);
-      add(x,3.8,295,8.6,6.8,13.2,paint,MAT.steel,s.type===2?"propCargo":"propRibs",0,true);
-      add(x,2.55,283,8.25,4.2,6.1,armor,MAT.steel,"propCargo",0,true);
-      add(x,6.91,301.94,7.3,.27,.25,accent,MAT.light);
-    }
 
-    const pier=s.shuttlePier;
-    const dockX=pier.x-s.x,dockZ=pier.z-s.z;
-    deck(67,406.5,31,30.5,16);
+    add(0,mainRoof+1.5,(lip+back)/2,118,3,lip-back,armor,MAT.steel,"",0,true);
+    add(dockX,sideRoof+1.5,416.5,65,3,95,armor,MAT.steel,"",0,true);
+    for(const dir of [-1,1]) add(dir*35.5,24,back,40,48,2.4,paint,MAT.panel,"",0,true);
+    add(0,29,back,32,38,2.4,paint,MAT.panel,"",0,true);
+    sideWall(-55,back,lip,mainRoof,4.2,[[361.8,372.2,6.6]]);
+    sideWall(55,back,lip,mainRoof,4.2,s.type===2?[[391,422,16]]:[[322.8,333.2,6.6],[391,422,16]]);
+    sideWall(141.3,369,lip,sideRoof,2.5);
+    sideWall(77.1,369,lip,sideRoof,2.2,[[391,422,16]]);
+    add(dockX,sideRoof/2,369.3,64,sideRoof,1.5,armor,MAT.panel,"",0,true);
+    add(67,17.4,406.5,31,2.6,30.5,armor,MAT.panel,"",0,true);
     for(const z of [391.1,421.9]){
       add(67,7.99,z,31,15.95,1.3,armor,MAT.steel,"",0,true);
       add(67,14.9,z+(z<406.5?.71:-.71),27,.45,.2,accent,MAT.light);
     }
-    deck(dockX,dockZ,64,94,34);
-    add(dockX,-9,dockZ,67,13,97,paint,MAT.steel,"flare",0,true);
-    add(dockX,17.1,369.3,64,34.2,1.5,armor,MAT.panel,"",0,true);
-    sideWall(141.3,369,463,34.2,2.5);
-    sideWall(77.1,369,463,34.2,2.2,[[391,422,16]]);
-    for(const x of [78.4,139.5]){
-      add(x,16.9,462.5,1.4,34,4,0x83a0af,MAT.steel,"",0,true);
-      add(x+(x<dockX?.81:-.81),17,462.9,.26,32,2.7,0xa0efff,MAT.light);
+
+    for(const [x,w] of [[-100,90],[64,27],[156,29]]){
+      add(x,20,454,w,60,34,edge,MAT.panel,"stationArmor",0,true);
+      add(x,22,470,w*.71,39,3,armor,MAT.steel,"bulkhead",0);
+      add(x,19,472,w*.51,1.1,1.3,accent,MAT.light);
     }
-    add(dockX,32.8,462,61,2.4,4.1,edge,MAT.steel,"",0,true);
-    add(dockX,31.54,462.2,60,.32,2.8,0xa0efff,MAT.light);
-    add(dockX,.16,461,61,.12,1.1,0xa0efff,MAT.light);
+    for(const [x,w,h] of [[0,107,45],[dockX,61,36]]){
+      add(x,h+2.6,462,w+2,5.2,9,edge,MAT.steel,"",0,true);
+      add(x,h-.16,462,w-1,.31,3,0x91e8ff,MAT.light);
+      add(x,.14,461,w-2,.10,.9,0x91e8ff,MAT.light);
+    }
+    for(const dir of [-1,1]){
+      add(dir*23,.119,392,.46,.076,104,accent,MAT.light);
+      add(dockX+dir*9.5,.15,dockZ,.46,.12,43,accent,MAT.light);
+      add(dockX,.15,dockZ+dir*21.5,19,.12,.43,accent,MAT.light);
+      for(const z of [271,303,337,377,430]){
+        add(dir*51,25,z,4.7,47,5.7,armor,MAT.steel,"facadePier",0,true);
+        add(dir*48.4,22,z,.42,26,1.35,accent,MAT.light);
+        add(dir*23,44,z,16,1.5,4,edge,MAT.panel,"bridgeKeel");
+        add(dir*23,43.15,z,12,.19,.82,0xc0eaff,MAT.light);
+        add(dir*40,.11,z,6.1,.08,.54,0xffb276,MAT.deck);
+      }
+      add(dir*43,15,320,11,2.0,137,paint,MAT.steel,"bridgeKeel",0,true);
+      add(dir*37.6,16.9,320,.47,1.8,133,edge,MAT.steel,"",0,true);
+      add(dir*37.4,17.83,320,.45,.13,130,accent,MAT.light);
+    }
+    for(const x of [-8,24]) for(const z of [357,402]){
+      add(x,.14,z,9,.09,.43,accent,MAT.light);
+      add(x+Math.sign(x)*4.2,.14,z,.43,.09,7,accent,MAT.light);
+    }
+    add(-28,1.37,402,4.6,2.52,2.4,edge,MAT.steel,"propPanel",0,true);
+    add(-28,2.2,403.06,2.2,.65,.16,accent,MAT.light);
     add(dockX,7.35,370.3,28,5,.3,0xffffff,MAT.sign+15);
-    for(const side of [-1,1]){
-      add(dockX+side*9.5,.15,dockZ,.46,.12,43,accent,MAT.light);
-      add(dockX,.15,dockZ+side*21.5,19,.12,.43,accent,MAT.light);
-    }
     add(dockX-16,.139,dockZ+2,13,.1,17,0xa5a2a4,MAT.grating);
     add(dockX-15,1.42,dockZ+15,1.5,2.65,1.47,edge,MAT.steel,"propPanel",0,true);
     add(dockX-15,2.69,dockZ+15.85,1.25,.25,.18,0xa0efff,MAT.light);
+    for(const side of [-1,1]){
+      if(s.type===0){
+        add(side*43,22,302,9.1,43,9.5,armor,MAT.steel,"oct",0,true);
+        add(side*43,16.3,302,11,2.5,11,0x865365,MAT.steel,"rotunda");
+        add(side*43,18.1,302,11.3,.28,11.3,0xff8c79,MAT.light,"rotundaRim");
+        add(side*38.5,23,302,.2,18.5,2.2,accent,MAT.light);
+      }else if(s.type===1){
+        for(const z of [271,282,315]){
+          add(side*43,2.8,z,8.4,5.4,7.1,paint,MAT.steel,"propCargo",0,true);
+          add(side*39,3.8,z,.41,1.65,3.3,accent,MAT.light);
+        }
+      }else{
+        for(const z of [283,322]){
+          add(side*39,24,z,7.8,25,6,armor,MAT.steel,"facadePier",0,true);
+          add(side*35,27,z,15.2,4.7,7,0xa16a58,MAT.steel,"bridgeKeel",0,true);
+          add(side*29,23.2,z,3.1,3.5,4.2,edge,MAT.steel,"oct",0,true);
+          add(side*29,21.32,z,2.7,.34,3.8,0x9fe5ff,MAT.light);
+        }
+      }
+    }
 
     deck(0,229,32,60,9.6);
     for(const x of [-15.5,15.5]){
@@ -342,7 +431,11 @@ function buildOrbitSector(seed: string,cx: number,cz: number){
         add(x+axisZ*4.74,2.58,z-axisX*4.74,.34,4.9,.55,accent,MAT.light,"",heading);
       }
       const hatchX=x-axisX*(length-.25),hatchZ=z-axisZ*(length-.25);
-      add(hatchX,2.4,hatchZ,8.9,4.8,.32,0x31444c,MAT.steel,"",heading);
+      add(hatchX,2.4,hatchZ,8.9,4.8,.53,0x526a75,MAT.steel,"bulkhead",heading);
+      for(const side of [-1,1]){
+        add(hatchX+axisZ*side*1.72+axisX*.27,2.18,hatchZ-axisX*side*1.72+axisZ*.27,
+          3.25,4.05,.26,0x344953,MAT.panel,"bulkhead",heading);
+      }
       add(x,5.03,z,9.55,.44,.49,accent,MAT.light,"",heading);
       add(x+axisX*1.03,7.3,z+axisZ*1.03,13.4,3.35,.49,0xffffff,MAT.sign+sign,"",heading);
       const door={x:s.x+x,y:s.y+.08,z:s.z+z,floor:0};
@@ -399,13 +492,15 @@ function orbitSpans(x: number,z: number,minY: number,maxY: number,r: number,list
     const sector=orbitSectors.get(chunkKey(cx+dx,cz+dz));
     if(!sector) continue;
     for(const s of sector.stations){
-      if(Math.abs(x-s.x)>620+r || Math.abs(z-s.z)>685+r || maxY<s.y-115 || minY>s.y+240) continue;
+      if(Math.abs(x-s.x)>620+r || Math.abs(z-s.z)>685+r || maxY<s.y-172 || minY>s.y+280) continue;
       for(const b of s[list]){
         const top=b.y+b.h/2,bottom=b.y-b.h/2;
         if(top<minY || bottom>maxY) continue;
         const u=x-sector.ox-b.x,v=z-sector.oz-b.z;
         const c=b.angle?Math.cos(b.angle):1,j=b.angle?Math.sin(b.angle):0;
-        if(Math.abs(u*c-v*j)<b.w/2+r && Math.abs(u*j+v*c)<b.d/2+r && visit(top,bottom)) return true;
+        const across=u*c-v*j,forward=u*j+v*c;
+        if(Math.abs(across)<b.w/2+r && Math.abs(forward)<b.d/2+r &&
+          deckProfileContains(b.shape,across,forward,b.w,b.d,(maxY-b.y)/b.h,r) && visit(top,bottom)) return true;
       }
     }
   }
@@ -479,12 +574,18 @@ function drawOrbitTraffic(p: Position,now: number,ride: Ride | null){
         x:x+ox*c+forward*s,y:y+up,z:z+forward*c-ox*s,w:a,h:b,d:e,color,shape,heading,pitch,glow
       });
     };
-    part(0,0,0,w,h,d,tint,variant===2?"oct":"shuttle");
-    part(0,h*.36,-d*.13,w*.53,h*.49,d*.28,0x627f94,"blade");
+    const shape=variant===1?"orbitalCourier":variant===2?"orbitalFreighter":"shuttle";
+    part(0,0,0,w,h,d,tint,shape);
+    if(variant===2){
+      for(const z of [-.30,-.10,.10]) part(0,h*.41,d*z,w*.59,h*.19,d*.14,0x778893,"bulkhead");
+    }else{
+      part(0,h*.36,-d*.22,w*.56,h*.31,d*.25,0x627f94,"towerShoulder");
+    }
     for(const dir of [-1,1]){
-      part(dir*w*.40,-h*.19,-d*.20,w*.23,h*.66,d*.56,0x435769,"oct");
-      part(dir*w*.40,-h*.18,-d*.49,w*.18,h*.42,d*.047,0x8be4ff,"oct",true);
-      part(dir*w*.32,h*.16,d*.20,w*.046,h*.085,d*.26,0xffb08e,"",true);
+      part(dir*w*.34,-h*.13,-d*.13,w*.36,h*.33,d*.55,tint,"bridgeKeel");
+      part(dir*w*.43,-h*.15,-d*.23,w*.24,h*.56,d*.54,0x435769,"oct");
+      part(dir*w*.43,-h*.15,-d*.505,w*.17,h*.39,d*.032,0x8be4ff,"oct",true);
+      part(dir*w*.23,h*.04,d*.39,w*.052,h*.071,d*.10,0xffb08e,"",true);
     }
   };
   const parked=(pier: ShuttlePier)=>{
@@ -530,10 +631,11 @@ function drawOrbitTraffic(p: Position,now: number,ride: Ride | null){
   }
   if(!webgl) return;
   if(!orbitalMeshes && orbitTrafficParts.length){
-    orbitalMeshes=new Map(["","oct","blade","shuttle","emissive","emissive-oct"].map(key=>{
+    orbitalMeshes=new Map(["","oct","shuttle","orbitalCourier","orbitalFreighter","bridgeKeel","bulkhead","towerShoulder",
+      "emissive","emissive-oct"].map(key=>{
       const glow=key.startsWith("emissive");
       const mesh=new THREE.InstancedMesh(makeGeometry(glow?(key.endsWith("oct")?"oct":""):key),
-        new THREE.MeshBasicMaterial({color:0xffffff}),224);
+        new THREE.MeshBasicMaterial({vertexColors:!glow}),224);
       mesh.frustumCulled=false;
       scene.add(mesh);
       return [key,mesh];
@@ -595,11 +697,12 @@ function surveyOrbit(p: Position){
     return;
   }
   if(guide){
-    const target=guide.pad;
+    const inside=station?.id===guide.id && p.y<guide.y+40 && p.y>guide.y-.25;
+    const target=inside?guide.pad:{x:guide.pad.x,y:guide.pad.y+9,z:guide.z+HANGAR_LIP+28};
     const distance=orbitDistance(p,target),vertical=target.y-p.y;
     const direction=Math.abs(vertical)>Math.max(28,distances(p,target)*.5)?vertical>0?"↑":"↓":guideArrow(p,target);
     const unit=distance>999?(distance/1000).toLocaleString("ru-RU",{maximumFractionDigits:1})+" км":Math.round(distance)+" м";
-    label.textContent=direction+" Ангар · "+guide.title+" · "+unit;
+    label.textContent=direction+(inside?" Ангар · ":" Вход в ангар · ")+guide.title+" · "+unit;
   }else label.hidden=true;
 }
 
