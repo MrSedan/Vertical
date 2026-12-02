@@ -1,3 +1,4 @@
+node_modules/
 work/check.mjs
 work/metal.jpg
 __pycache__/
@@ -5,3 +6,5 @@ work/*.zip
 work/*.jpg
 work/*.mp3
 work/character_raw.json
+.DS_Store
+dist
