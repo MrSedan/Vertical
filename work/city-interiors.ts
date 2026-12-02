@@ -1,3 +1,5 @@
+import { MAT } from "./world.ts";
+
 function districtRoomHeight(program,floor){
   const heights={
     buried:[4.5,4.2,3.8],service:[16.4,8.05,4.2],repair:[15.6,8.1,4.8],
@@ -149,3 +151,5 @@ function furnishCityRoom(add,w,d,h,building,floor,wall,metal,light,rng){
     ribs(h-.86,9.7);
   }
 }
+
+export { districtRoomHeight, furnishCityRoom };

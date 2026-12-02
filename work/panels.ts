@@ -1,6 +1,26 @@
+import { cityPrograms } from "./city-districts.ts";
+import { atriumHalfWidth } from "./geometry.ts";
+import { interior } from "./interiors.ts";
+import { ORBIT_EDGE, orbitCoord, orbitMapPanel, orbitalHeight } from "./orbit.ts";
+import {
+  $, CELL, activePosition, ambience, cameraMotion, dirty, found, pointerLock, recoverAtShip,
+  resetInput, save, sectors, seen, soundOn, started, state, toggleCameraMotion, toggleSound,
+  toggleTouch, touch, updateHUD,
+} from "./play.ts";
+import { graphics, qualityPresets, saveGraphics } from "./preferences.ts";
+import { fogStrength, resize, webgl } from "./render.ts";
+import { galleryOffsets } from "./shafts.ts";
+import { intermediateDecks } from "./structure.ts";
+import { startFloorTrip, transportAt, transportPanel } from "./transit.ts";
+import { LEVELS, RAIL_Z, SIZE, STOP_X, STOP_Z, TOP } from "./world-constants.ts";
+import {
+  SITES, THEMED_LEVELS, buildSector, chunkCoord, chunkKey, clamp, levelAt, shaftIn, shaftSector,
+  themedAltitude,
+} from "./world.ts";
+
 let mapMode="plan", mapLevel=0, mapZoom=1;
-let mapX=0,mapZ=0,lastFocus=null;
-const panel=$("panel"), panelBody=$("panel-body");
+let mapX=0,mapZ=0,lastFocus=null,panelName="";
+const panel=document.getElementById("panel"), panelBody=document.getElementById("panel-body");
 const headings={map:"Карта города",log:"Журнал находок",pause:"Пауза",credits:"Материалы",graphics:"Графика и звук",lift:"Гиперлифт здания",transit:"Городской транспорт"};
 function closePanel(recenter){
   if(!panelName) return;
@@ -110,8 +130,7 @@ function openPanel(name){
     const controls=document.createElement("button");
     controls.textContent=touch?"Клавиатура и мышь":"Сенсорное управление";
     controls.addEventListener("click",()=>{
-      touch=!touch;
-      document.documentElement.classList.toggle("touch",touch);
+      toggleTouch();
       updateHUD();
       openPanel("pause");
     });
@@ -123,7 +142,7 @@ function openPanel(name){
     const motion=document.createElement("button");
     motion.textContent=cameraMotion?"Покачивание камеры · вкл.":"Покачивание камеры · выкл.";
     motion.addEventListener("click",()=>{
-      cameraMotion=!cameraMotion;
+      toggleCameraMotion();
       motion.textContent=cameraMotion?"Покачивание камеры · вкл.":"Покачивание камеры · выкл.";
       save();
     });
@@ -165,18 +184,22 @@ function graphicsPanel(){
     <p id="effects-require-webgl">Отражения, световые лучи и тени требуют WebGL 2.</p>
     <div class="settings-buttons"><button id="graphics-audio" type="button"></button><button id="graphics-back" type="button">Назад</button></div>
   `;
-  const effects=["ssr","rays","shadows"];
+  const effects=["ssr","rays","shadows"] as const;
+  const quality=$<HTMLSelectElement>("quality");
+  const resolution=$<HTMLInputElement>("resolution");
+  const fogDensity=$<HTMLSelectElement>("fog-density");
+  const volume=$<HTMLInputElement>("volume");
   function refresh(){
-    $("quality").value=graphics.preset;
-    $("resolution").value=Math.round(graphics.scale*100);
-    $("resolution-value").value=Math.round(graphics.scale*100)+"%";
-    $("fog-density").value=graphics.fog;
-    $("volume").value=Math.round(graphics.volume*100);
-    $("volume-value").value=Math.round(graphics.volume*100)+"%";
+    quality.value=graphics.preset;
+    resolution.value=String(Math.round(graphics.scale*100));
+    $<HTMLOutputElement>("resolution-value").value=Math.round(graphics.scale*100)+"%";
+    fogDensity.value=String(graphics.fog);
+    volume.value=String(Math.round(graphics.volume*100));
+    $<HTMLOutputElement>("volume-value").value=Math.round(graphics.volume*100)+"%";
     $("graphics-audio").textContent=soundOn?"Выключить звук":"Включить звук";
     for(const key of effects){
-      $(key).checked=graphics[key];
-      $(key).disabled=!webgl;
+      $<HTMLInputElement>(key).checked=graphics[key];
+      $<HTMLInputElement>(key).disabled=!webgl;
     }
     $("effects-require-webgl").hidden=webgl;
   }
@@ -187,31 +210,31 @@ function graphicsPanel(){
     resize();
     saveGraphics();
   }
-  $("quality").addEventListener("change",event=>{
-    const preset=event.target.value;
+  quality.addEventListener("change",()=>{
+    const preset=quality.value;
     if(qualityPresets[preset]) Object.assign(graphics,qualityPresets[preset]);
     graphics.preset=preset;
     apply();
   });
-  $("resolution").addEventListener("input",event=>{
-    graphics.scale=Number(event.target.value)/100;
+  resolution.addEventListener("input",()=>{
+    graphics.scale=Number(resolution.value)/100;
     graphics.preset="custom";
     apply();
   });
-  $("fog-density").addEventListener("change",event=>{
-    graphics.fog=Number(event.target.value);
+  fogDensity.addEventListener("change",()=>{
+    graphics.fog=Number(fogDensity.value);
     graphics.preset="custom";
     apply();
   });
-  for(const key of effects) $(key).addEventListener("change",event=>{
-    graphics[key]=event.target.checked;
+  for(const key of effects) $<HTMLInputElement>(key).addEventListener("change",()=>{
+    graphics[key]=$<HTMLInputElement>(key).checked;
     graphics.preset="custom";
     apply();
   });
-  $("volume").addEventListener("input",event=>{
-    graphics.volume=Number(event.target.value)/100;
+  volume.addEventListener("input",()=>{
+    graphics.volume=Number(volume.value)/100;
     ambience.volume=graphics.volume*.45;
-    $("volume-value").value=Math.round(graphics.volume*100)+"%";
+    $<HTMLOutputElement>("volume-value").value=Math.round(graphics.volume*100)+"%";
     saveGraphics();
   });
   $("graphics-audio").addEventListener("click",()=>toggleSound($("graphics-audio")));
@@ -227,7 +250,7 @@ function mapPanel(){
     button.addEventListener("click",()=>{mapLevel=i;mapMode="plan";drawMap();});
     list.append(button);
   });
-  const canvas=$("map-canvas");
+  const canvas=$<HTMLCanvasElement>("map-canvas");
   let drag=null;
   canvas.addEventListener("pointerdown",e=>{
     drag={x:e.clientX,y:e.clientY};
@@ -259,13 +282,13 @@ function mapPanel(){
 function zoomMap(factor){mapZoom=clamp(mapZoom*factor,.24,4.7);drawMap();}
 function mapScale(canvas){return Math.min(canvas.clientWidth,canvas.clientHeight)*mapZoom/1060;}
 function drawMap(){
-  const canvas=$("map-canvas");
+  const canvas=$<HTMLCanvasElement>("map-canvas");
   if(!canvas) return;
   const list=$("map-levels");
   list.hidden=mapMode==="cut";
-  Array.from(list.children).forEach((button,i)=>button.setAttribute("aria-pressed",i===mapLevel));
-  $("map-plan").setAttribute("aria-pressed",mapMode==="plan");
-  $("map-cut").setAttribute("aria-pressed",mapMode==="cut");
+  Array.from(list.children).forEach((button,i)=>button.setAttribute("aria-pressed",String(i===mapLevel)));
+  $("map-plan").setAttribute("aria-pressed",String(mapMode==="plan"));
+  $("map-cut").setAttribute("aria-pressed",String(mapMode==="cut"));
   const w=canvas.clientWidth,h=canvas.clientHeight;
   const density=Math.min(window.devicePixelRatio || 1,2);
   canvas.width=Math.round(w*density);
@@ -506,4 +529,5 @@ window.addEventListener("resize",()=>{if(panelName==="map") drawMap();});
 document.addEventListener("keydown",event=>{
   if(!started&&event.code==="Escape"&&panelName) closePanel(false);
 });
-requestAnimationFrame(frame);
+
+export { panelName, closePanel, togglePanel, openPanel };

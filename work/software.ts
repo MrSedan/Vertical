@@ -1,15 +1,41 @@
+import concreteTexture from "./CONCRETE.webp" with { type: "file" };
+import metalTexture from "./METAL.webp" with { type: "file" };
+import panelTexture from "./PANEL.webp" with { type: "file" };
+import facadeTexture from "./FACADE.webp" with { type: "file" };
+import asphaltTexture from "./ASPHALT.webp" with { type: "file" };
+import signTexture from "./SIGN.webp" with { type: "file" };
+import walkSheet from "./WALK.webp" with { type: "file" };
+import * as THREE from "three";
+import { BOX_POINTS, shapes } from "./geometry.ts";
+import { horizon } from "./horizon.ts";
+import {
+  flowingTraffic, nearbyFires, pedestrians, powerBolts, trafficClasses, walkerSprite,
+} from "./inhabitants.ts";
+import { floorAltitude, interior, interiorScene } from "./interiors.ts";
+import { orbitSectors, orbitTrafficParts } from "./orbit.ts";
+import { orbitViewActive, sectors } from "./play.ts";
+import { graphics } from "./preferences.ts";
+import {
+  activeBands, camera, cityEdge, cityMist, enclosedCity, fogTone, grade, hiddenOwner, hull, layerAir,
+  lightLevel, mistTime, neighboringTier, nightSky, origin, skyAltitude, spaceMix, vehicle,
+} from "./render.ts";
+import { residentParts, residentProfiles } from "./residents.ts";
+import { trainParts, trainVisual } from "./transit.ts";
+import { SIZE, TOP } from "./world-constants.ts";
+import { MAT, clamp, hash, lerp, levelAt, smoothstep } from "./world.ts";
+
 function canvasRenderer() {
   const canvas=document.createElement("canvas");
   const ctx=canvas.getContext("2d",{alpha:false});
   const assetImage=src=>{const image=new Image();image.src=src;return image;};
-  const concrete=assetImage("data:image/webp;base64,@CONCRETE@");
-  const metal=assetImage("data:image/webp;base64,@METAL@");
-  const panel=assetImage("data:image/webp;base64,@PANEL@");
-  const facade=assetImage("data:image/webp;base64,@FACADE@");
-  const asphalt=assetImage("data:image/webp;base64,@ASPHALT@");
-  const signsImage=assetImage("data:image/webp;base64,@SIGN@");
+  const concrete=assetImage(concreteTexture);
+  const metal=assetImage(metalTexture);
+  const panel=assetImage(panelTexture);
+  const facade=assetImage(facadeTexture);
+  const asphalt=assetImage(asphaltTexture);
+  const signsImage=assetImage(signTexture);
   const skylineShapes=new Set(["spire","observatory","crownArch","blade","grade","terrace","deckRelief","rotundaRim","octRim"]);
-  const atlasWalk=assetImage("data:image/webp;base64,@WALK@");
+  const atlasWalk=assetImage(walkSheet);
   let concretePattern, metalPattern, panelPattern, asphaltPattern, facadePattern;
   const faces=[
     [0,3,7,4,-1,0,0,.65],[1,5,6,2,1,0,0,.82],
@@ -81,7 +107,7 @@ function canvasRenderer() {
     const world=camera.matrixWorld.elements;
     const edge=centerY/focal;
     const disc=(limit,paint)=>{
-      const upper=[],lower=[];
+      const upper: [number, number][]=[],lower: [number, number][]=[];
       const a=-world[5],qa=a*a-limit*limit;
       for(let x=0;x<=canvas.width+4;x+=4){
         const u=(x-centerX)/focal,b=world[9]-u*world[1];
@@ -335,7 +361,7 @@ function canvasRenderer() {
       }
       const [firstBand,lastBand]=activeBands(levelAt(camera.position.y+origin.y));
       for(const sector of orbitViewActive?orbitSectors.values():sectors.values()){
-        if(orbitViewActive && !sector.visible) continue;
+        if("stations" in sector && !sector.visible) continue;
         const offX=sector.ox-origin.x,offZ=sector.oz-origin.z;
         if(!orbitViewActive && horizon.kind!=="surface" && Math.hypot(offX-camera.position.x,offZ-camera.position.z)>1810) continue;
         for(let band=firstBand;band<=lastBand;band++) for(const b of sector.bands[band]){
@@ -387,10 +413,12 @@ function canvasRenderer() {
         const a=vehicle.rotation.y;
         const x=vehicle.position.x+part.position.x*Math.cos(a)+part.position.z*Math.sin(a);
         const z=vehicle.position.z+part.position.z*Math.cos(a)-part.position.x*Math.sin(a);
-        box(x,vehicle.position.y+part.position.y,z,part.scale.x,part.scale.y,part.scale.z,part.material.color.getHex(),part.userData.emissive?MAT.light:MAT.steel,a+part.rotation.y,part===hull?"pilot":part.userData.shape||"");
+        box(x,vehicle.position.y+part.position.y,z,part.scale.x,part.scale.y,part.scale.z,(part as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.color.getHex(),part.userData.emissive?MAT.light:MAT.steel,a+part.rotation.y,part===hull?"pilot":part.userData.shape||"");
       }
       allFaces.sort((a,b)=>b.depth-a.depth);
       for(const p of allFaces) face(p);
     }
   };
 }
+
+export { canvasRenderer };

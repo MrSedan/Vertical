@@ -1,3 +1,14 @@
+import * as THREE from "three";
+import { state } from "./play.ts";
+import { graphics } from "./preferences.ts";
+import {
+  camera, engine, origin, reflectionMask, scene, shadowDepth, shadowMatrix, shadowStrength, sky,
+  webgl,
+} from "./render.ts";
+import { galleryAt } from "./shafts.ts";
+import { LEVELS, TOP } from "./world-constants.ts";
+import { levelAt, nearestShaft } from "./world.ts";
+
 const postUniforms={
   uColor:{value:null},uDepth:{value:null},uProjection:{value:camera.projectionMatrix},
   uInverseProjection:{value:camera.projectionMatrixInverse},uUp:{value:new THREE.Vector3()},
@@ -170,3 +181,5 @@ function renderFrame(now,p){
   engine.setRenderTarget(null);
   engine.render(postScene,postCamera);
 }
+
+export { renderFrame };

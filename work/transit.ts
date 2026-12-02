@@ -1,4 +1,31 @@
+import * as THREE from "three";
+import { interior, openBuilding } from "./interiors.ts";
+import { complexAt } from "./layout.ts";
+import {
+  ORBIT_EDGE, ORBIT_NAMES, STATION_VIEW_RANGE, aboveRidge, nearbyOrbit, nearbyStationDeck,
+  orbitDistance, orbitPressurized, orbitalHeight, portNear, sampleShuttle, startShuttle,
+  startStationShuttle,
+} from "./orbit.ts";
+import { closePanel } from "./panels.ts";
+import {
+  $, collision, landAtPlayer, notify, resetInput, save, sectors, state, stream, survey, updateHUD,
+} from "./play.ts";
+import { hullMesh, origin, scene, webgl } from "./render.ts";
+import { canyonAt } from "./structure.ts";
+import { LEVELS, RAIL_Y, RAIL_Z, SIZE, STOP_X, STOP_Z, TOP } from "./world-constants.ts";
+import {
+  MAT, THEMED_LEVELS, buildSector, chunkCoord, chunkKey, clamp, distances, landHeight, lerp, levelAt,
+  nearestShaft, smoothstep, themedAltitude,
+} from "./world.ts";
+
 let journey=null,recall=null,floorTrip=null,trainVisual=null;
+function resetTransit(){journey=recall=floorTrip=null;}
+function setJourney(next){journey=next;}
+function cancelRecall(){
+  if(!recall) return;
+  state.ship={...recall.previous};
+  recall=null;
+}
 const trainParts=[
   [0,1.10,0,17.4,2.1,5.25,0x596a76,MAT.steel],
   [0,2.55,0,15.9,1.13,5.3,0x80a7ae,MAT.glass],
@@ -195,14 +222,16 @@ function startFloorTrip(floor){
   resetInput();
 }
 
-function showTransit(label,detail,pct){
+function showTransit(label: ""): void;
+function showTransit(label: string,detail: string,pct: number): void;
+function showTransit(label: string,detail?: string,pct?: number){
   const el=$("journey");
   el.hidden=!label;
   if(!label) return;
   const title=$("journey-label"),subtitle=$("journey-detail");
   if(title.textContent!==label) title.textContent=label;
   if(subtitle.textContent!==detail) subtitle.textContent=detail;
-  $("journey-progress").value=pct;
+  $<HTMLProgressElement>("journey-progress").value=pct;
 }
 
 function updateFloorTrip(now){
@@ -217,7 +246,14 @@ function updateFloorTrip(now){
   showTransit("Гиперлифт здания","Этаж "+(floor+1),clamp(1-(ends-now)/1100,0,1));
 }
 
-function sampleJourney(j,t){
+type GroundRide = {
+  x: number; y: number; z: number; yaw: number; pitch: number; label: string;
+  train: { x: number; y: number; z: number; dir: number } | null;
+  shuttle?: false;
+  remaining?: number;
+};
+
+function sampleJourney(j,t): GroundRide | ReturnType<typeof sampleShuttle>{
   const {start,end}=j;
   if(j.kind==="shuttle") return sampleShuttle(j,t);
   if(j.kind==="hyper"){
@@ -244,9 +280,7 @@ function updateJourney(now){
     const {end,kind,title}=journey;
     state.player={x:end.x,y:end.y,z:end.z};
     if(end.theme || end.canyon!==undefined || kind==="shuttle"){state.yaw=end.yaw;state.pitch=.06;}
-    safeWalk={...state.player};
-    onGround=true;
-    fall=0;
+    landAtPlayer();
     journey=null;
     showTransit("");
     stream(end.x,end.y,end.z);
@@ -259,7 +293,7 @@ function updateJourney(now){
   const p=sampleJourney(journey,t);
   const detail=journey.kind==="shuttle"?orbitalHeight(p.y)+" · "+journey.title:journey.kind==="hyper"?
     Math.round(p.y).toLocaleString("ru-RU")+" м · "+journey.title:
-    Math.round(p.remaining??Math.abs(journey.end.x-p.train.x)).toLocaleString("ru-RU")+" м до станции";
+    Math.round(("remaining" in p?p.remaining:undefined)??Math.abs(journey.end.x-p.train.x)).toLocaleString("ru-RU")+" м до станции";
   showTransit(p.label,detail,t);
   return p;
 }
@@ -326,7 +360,9 @@ function transportPanel(body){
       });
     }
     if(!location.deckTower || location.canyon!==undefined){
-      const destinations=[...LEVELS.map((level,band)=>({...level,band})),...THEMED_LEVELS.map(theme=>({...theme,y:themedAltitude(theme),theme}))];
+      const destinations: { band: number; y: number; title: string; theme?: (typeof THEMED_LEVELS)[number] }[]=[
+        ...LEVELS.map((level,band)=>({...level,band})),...THEMED_LEVELS.map(theme=>({...theme,y:themedAltitude(theme),theme})),
+      ];
       for(const {band,y,title,theme} of destinations.sort((a,b)=>a.y-b.y)){
         if(theme?location.theme===theme.id:!location.theme && location.canyon===undefined && band===location.band) continue;
         action("Гиперлифт · "+title,Math.round(y).toLocaleString("ru-RU")+" м над основанием",()=>startHyperlift(location,band,theme));
@@ -341,3 +377,9 @@ function transportPanel(body){
   }
   body.append(list);
 }
+
+export {
+  journey, recall, floorTrip, trainVisual, resetTransit, setJourney, cancelRecall, trainParts,
+  transportAt, callShip, updateRecall, startFloorTrip, showTransit, updateFloorTrip, updateJourney,
+  renderRail, transportPanel,
+};

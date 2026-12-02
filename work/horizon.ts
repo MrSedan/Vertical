@@ -1,3 +1,16 @@
+import * as THREE from "three";
+import { lightDevice, worldRadius } from "./inhabitants.ts";
+import { ORBIT_EDGE } from "./orbit.ts";
+import { queue, sectors, state, streamX, streamZ } from "./play.ts";
+import {
+  color, discardSector, drawBands, dummy, makeGeometry, material, origin, renderSector, scene, webgl,
+} from "./render.ts";
+import { canyonAt, deckAltitude } from "./structure.ts";
+import { LEVELS, SIZE, TOP } from "./world-constants.ts";
+import {
+  CITY_FLOOR, MAT, SURFACE_DECK, SURFACE_DEPTH, chunkKey, lerp, levelAt, randomFor,
+} from "./world.ts";
+
 const horizon={x:Infinity,z:Infinity,seed:null,kind:"",boxes:[],visible:false,sector:null,pending:[],tiles:null,plates:[]};
 
 function updateHorizon(p){
@@ -36,8 +49,8 @@ function updateHorizon(p){
     horizon.boxes=boxes;
     horizon.plates=plates;
     if(webgl){
-      const sector={cx,cz,ox:cx*SIZE,oz:cz*SIZE,bands:LEVELS.map((_,i)=>i===band?boxes:[])};
-      sector.mesh=renderSector(sector);
+      const data={cx,cz,ox:cx*SIZE,oz:cz*SIZE,bands:LEVELS.map((_,i)=>i===band?boxes:[])};
+      const sector={...data,mesh:renderSector(data)};
       drawBands(sector,band);
       horizon.sector=sector;
     }
@@ -113,3 +126,5 @@ function drawPendingDecks(){
     tiles.instanceColor.needsUpdate=true;
   }
 }
+
+export { horizon, updateHorizon };

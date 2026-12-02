@@ -1,3 +1,13 @@
+import { buildGrade } from "./concourses.ts";
+import { OCT_DIAGONAL, OCT_EDGE, atriumWallDistance } from "./geometry.ts";
+import {
+  LEVELS, SHAFT_FLOOR_RADIUS, SHAFT_GATE, SHAFT_RADIUS, SHAFT_RAIL_RADIUS, SHAFT_WALL_RADIUS, SIZE,
+  TOP,
+} from "./world-constants.ts";
+import {
+  CITY_FLOOR, DISTRICT_DEPTH, MAT, SURFACE_DECK, SURFACE_DEPTH, chunkCoord, levelAt, shaftIn,
+} from "./world.ts";
+
 function galleryOffsets(band){
   const depth=LEVELS[band].depth;
   return [-depth+12,-Math.round(depth*.58),-Math.round(depth*.24),0];
@@ -181,3 +191,5 @@ function footprintHit(box,x,z,padding){
   }
   return true;
 }
+
+export { galleryOffsets, galleryAt, buildDeck, buildShaftTerminal, footprintHit };

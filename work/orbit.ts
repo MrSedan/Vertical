@@ -1,13 +1,57 @@
+import * as THREE from "three";
+import { concoursePlan } from "./layout.ts";
+import { closePanel } from "./panels.ts";
+import {
+  $, activePosition, cameraMotion, found, guideArrow, markDirty, notify, resetFlight, resetInput,
+  save, sectors, state, touch,
+} from "./play.ts";
+import {
+  color, discardSector, drawBands, dummy, makeGeometry, origin, renderSector, scene, webgl,
+} from "./render.ts";
+import { shuttlePier, surfaceShuttlePier } from "./spaceport.ts";
+import { cancelRecall, journey, setJourney } from "./transit.ts";
+import { LEVELS, RIDGE_Y, SIZE, TOP } from "./world-constants.ts";
+import {
+  MAT, buildingKey, chunkCoord, chunkKey, distances, hash, landHeight, lerp, nearestShaft, randomFor,
+  shaftIn, smoothstep,
+} from "./world.ts";
+import type { Door, LandingPad, WorldBox } from "./world-types.ts";
+
+type OrbitEntry = Door & LandingPad & {
+  id: string;
+  title: string;
+  use: string;
+  orbit: boolean;
+  owner: number;
+  cx: number;
+  cz: number;
+  band: number;
+  centerX: number;
+  centerZ: number;
+  heading: number;
+  entryFloor: number;
+  floors: number;
+  doors: Door[];
+  type: number;
+  galleryExit: boolean;
+};
+type OrbitStation = ReturnType<typeof orbitSites>[number] & {
+  solids?: WorldBox[];
+  floors?: WorldBox[];
+  entries?: OrbitEntry[];
+  pressure?: { x: number; z: number; w: number; d: number }[];
+};
+type OrbitSector = ReturnType<typeof buildOrbitSector> & { seed: string; visible?: boolean; mesh?: THREE.Group };
+
 const ORBIT_CELL=17800;
 const STATION_VIEW_RANGE=6650;
-const RIDGE_Y=LEVELS[TOP].y;
 const ORBIT_EDGE=RIDGE_Y+6450;
 const VACUUM_Y=RIDGE_Y+74000;
 const ORBIT_LIMIT=RIDGE_Y+614000;
 const ORBIT_NAMES=["Кольцевая станция","Торговый узел","Орбитальная верфь"];
 const orbitalFog=new THREE.Color(0x101d30);
 const ORBIT_COLORS=[0x8feaff,0xffcb8b,0xff9273];
-const orbitSectors=new Map();
+const orbitSectors=new Map<string, OrbitSector>();
 const orbitCoord=n=>Math.floor((n+ORBIT_CELL/2)/ORBIT_CELL);
 let orbitTarget=null,orbitTrafficParts=[];
 const aboveRidge=y=>Math.max(0,y-RIDGE_Y);
@@ -15,11 +59,7 @@ const orbitalHeight=y=>(aboveRidge(y)/1000).toLocaleString("ru-RU",{maximumFract
 const orbitDistance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 const SHUTTLE_HEIGHT=4.7;
 
-function shuttlePier(id,x,y,z,yaw,w,d){
-  return {id,x,y,z,yaw,w,d,board:{x:x-14,y,z:z+3,yaw:-Math.PI/2}};
-}
-
-function orbitSites(seed,cx,cz){
+function orbitSites(seed: string,cx: number,cz: number){
   const r=randomFor(seed,cx,cz,"orbital-groups");
   const count=r()<.45?2:3;
   const phase=r()*Math.PI*2;
@@ -82,9 +122,9 @@ function migrateOrbit(){
   }
   state.orbitLayout=2;
 }
-function buildOrbitSector(seed,cx,cz){
-  const stations=orbitSites(seed,cx,cz);
-  const ox=cx*ORBIT_CELL,oz=cz*ORBIT_CELL,boxes=[];
+function buildOrbitSector(seed: string,cx: number,cz: number){
+  const stations: OrbitStation[]=orbitSites(seed,cx,cz);
+  const ox=cx*ORBIT_CELL,oz=cz*ORBIT_CELL,boxes: WorldBox[]=[];
   for(const s of stations){
     const accent=ORBIT_COLORS[s.type],paint=[0x476878,0x646276,0x765957][s.type];
     const armor=0x354858,edge=0x8199a4;
@@ -316,8 +356,7 @@ function streamOrbit(x,y,z){
     for(let dz=-radius;dz<=radius;dz++) for(let dx=-radius;dx<=radius;dx++){
       const key=chunkKey(cx+dx,cz+dz);
       if(orbitSectors.has(key)) continue;
-      const sector=buildOrbitSector(state.seed,cx+dx,cz+dz);
-      sector.seed=state.seed;
+      const sector={...buildOrbitSector(state.seed,cx+dx,cz+dz),seed:state.seed};
       orbitSectors.set(key,sector);
     }
   }
@@ -326,7 +365,7 @@ function streamOrbit(x,y,z){
     sector.visible=visible;
     if(visible && !sector.mesh){
       sector.mesh=renderSector(sector);
-      if(webgl) drawBands(sector,TOP);
+      if(webgl) drawBands({...sector,mesh:sector.mesh},TOP);
     }
     if(!sector.mesh) continue;
     sector.mesh.visible=visible;
@@ -372,59 +411,18 @@ function orbitSurface(x,z,maxY){
 
 function vacuumRespawn(){
   const p=activePosition();
-  if(recall){
-    state.ship={...recall.previous};
-    recall=null;
-  }
+  cancelRecall();
   if(state.ship.y<VACUUM_Y){
     const s=nearbyOrbit(p).sort((a,b)=>orbitDistance(p,a)-orbitDistance(p,b))[0];
     state.ship={x:s.pad.x,y:s.pad.y+landHeight,z:s.pad.z,yaw:0};
   }
   state.flying=true;
   state.player={x:state.ship.x,y:state.ship.y-landHeight,z:state.ship.z};
-  safeWalk=null;
-  fall=flySpeed=0;
-  onGround=false;
+  resetFlight();
   resetInput();
   if(cameraMotion) $("view").animate?.([{opacity:.32},{opacity:1}],{duration:480});
   notify("Гибель · Разгерметизация. Ты снова в аэрокаре");
   save();
-}
-
-function surfaceShuttlePier(cx,cz,dock){
-  const pier=shuttlePier("port:"+cx+":"+cz,cx*SIZE+dock.x+18,RIDGE_Y+.14,cz*SIZE+dock.z+106,0,41,54);
-  return {...pier,cx,cz,board:{...pier.board,x:pier.x+14,yaw:Math.PI/2}};
-}
-
-function buildSpaceport(add,dock,detailed){
-  const {x,z}=dock;
-  add(x-18,2.1,z-18,4,4.2,3.25,0x405a70,MAT.steel,false,false,0,"propPanel");
-  add(x-18,3.40,z-16.22,2.5,1.05,.14,0x91e5ff,MAT.light);
-  add(x-18,5.7,z-17.5,14.7,3.2,.48,0xffffff,MAT.sign+15);
-  for(const sx of [-1,1]) add(x-18+sx*7.4,3.2,z-17.5,.51,6.1,.50,0x586e81,MAT.steel);
-  add(x-18,.183,z-16,16,.077,12,0x476b80,MAT.grating);
-  const pier=surfaceShuttlePier(0,0,dock),px=pier.x,pz=pier.z;
-  const floor=0x5e7481,mark=0x94def4;
-  add(px,-2.36,pz,pier.w,5,pier.d,floor,MAT.deck,true,true,0,"",0,true);
-  add(px,-5.52,pz,38,2.98,44,0x546777,MAT.steel,true,false,0,"flare");
-  const start={x:x+3,y:.14,z:z+24},bend={x:x+3,y:.14,z:z+73},end={x:px,y:.14,z:z+94};
-  districtSpan(add,start,bend,10.2,floor,0x718690,mark,detailed,false);
-  districtSpan(add,bend,end,10.2,floor,0x718690,mark,detailed,false);
-  add(px+14,.199,pz+3,12.4,.09,18.3,0xa4a4a0,MAT.grating);
-  add(px+16,1.34,pz+15,1.5,2.4,1.6,0x526372,MAT.steel,true,false,0,"propPanel");
-  add(px+16,2.55,pz+15.54,1.18,.27,.15,mark,MAT.light);
-  for(const s of [-1,1]){
-    add(px+s*9.5,.191,pz,.42,.09,43,mark,MAT.light);
-    add(px,.191,pz+s*21.5,19,.09,.43,mark,MAT.light);
-    for(const k of [-1,1]){
-      add(px+s*18.8,.74,pz+k*24,.52,1.2,.52,floor,MAT.steel,true);
-      add(px+s*18.8,1.4,pz+k*24,.56,.22,.56,mark,MAT.light);
-    }
-  }
-  if(detailed){
-    add(px+17,5.7,pz-21,.53,3.45,17.4,0xffffff,MAT.sign+15,false,false,Math.PI/2);
-    add(px+17,2.38,pz-21,.47,4.7,1.02,floor,MAT.steel);
-  }
 }
 
 let orbitalMeshes=null;
@@ -555,7 +553,7 @@ function surveyOrbit(p){
     if(gap<370 && !found.has(s.id)){
       found.set(s.id,{id:s.id,x:s.x,y:s.y,z:s.z,title:s.title,type:22+s.type,level:TOP,orbit:true});
       notify("Открыто · "+s.title);
-      dirty=true;
+      markDirty();
     }
   }
   guide=orbitTarget??guide;
@@ -570,7 +568,7 @@ function surveyOrbit(p){
       x<54 && z<393?{x:station.x+49,z:station.z+406}:board;
     label.textContent=toPier<10?(touch?"Посадка на шаттл":"Посадка на шаттл · E"):
       guideArrow(p,shuttle)+" Причал шаттла · "+toPier+" м";
-    let target=station.entries.slice().sort((a,b)=>distances(p,a)-distances(p,b))[0];
+    let target: Pick<OrbitEntry, "x" | "z" | "title">=station.entries.slice().sort((a,b)=>distances(p,a)-distances(p,b))[0];
     if(yard && z>111){
       const local=x>55 && z>390?{x:49,z:406}:z>260?{x:0,z:249}:{x:0,z:94};
       target={x:station.x+local.x,z:station.z+local.z,title:"Проход на верфь"};
@@ -653,14 +651,17 @@ function startStationShuttle(from,to){
 }
 
 function shuttleJourney(depart,arrive,path,returning,duration,title,label){
-  if(recall){
-    state.ship={...recall.previous};
-    recall=null;
-  }
+  cancelRecall();
   orbitTarget=null;
-  journey={kind:"shuttle",depart,arrive,path,returning,end:arrive.board,started:performance.now(),duration,title,label};
+  setJourney({kind:"shuttle",depart,arrive,path,returning,end:arrive.board,started:performance.now(),duration,title,label});
   closePanel(false);
   resetInput();
+}
+
+function resetOrbit(){
+  for(const sector of orbitSectors.values()) if(sector.mesh) discardSector(sector);
+  orbitSectors.clear();
+  orbitTarget=null;
 }
 
 function shuttlePath(port,station,passenger=false){
@@ -708,10 +709,18 @@ function sampleShuttle(j,t){
   const fx=Math.sin(heading),fz=Math.cos(heading);
   const rise=-Math.sin(pitch),turn=smoothstep(.22,.91,Math.abs(rise));
   const tail=lerp(47,55,turn);
-  const view={x:x-fx*tail+fz*25*turn,y:y+lerp(12,9,turn)-rise*14,z:z-fz*tail-fx*25*turn};
+  const view: { x: number; y: number; z: number; pitch?: number }={x:x-fx*tail+fz*25*turn,y:y+lerp(12,9,turn)-rise*14,z:z-fz*tail-fx*25*turn};
   view.y=Math.max(RIDGE_Y+2.25,view.y);
   const yaw=Math.atan2(view.x-x,view.z-z);
   view.pitch=Math.atan2(y-view.y+1.6,Math.hypot(x-view.x,z-view.z));
-  return {...pose,view,viewYaw:yaw,train:null,shuttle:true,
+  return {...pose,view,viewYaw:yaw,train:null,shuttle:true as const,
     label:"Шаттл · "+(j.label??(j.returning?"Возвращение на Гребень":"Выход на орбиту"))};
 }
+
+export {
+  ORBIT_CELL, STATION_VIEW_RANGE, ORBIT_EDGE, VACUUM_Y, ORBIT_LIMIT, ORBIT_NAMES, orbitalFog,
+  orbitSectors, orbitCoord, orbitTrafficParts, aboveRidge, orbitalHeight, orbitDistance, nearbyOrbit,
+  migrateOrbit, streamOrbit, nearbyStationDeck, orbitPressurized, orbitCollision, orbitSurface,
+  vacuumRespawn, drawOrbitTraffic, surveyOrbit, orbitMapPanel, portNear, startShuttle,
+  startStationShuttle, resetOrbit, sampleShuttle,
+};

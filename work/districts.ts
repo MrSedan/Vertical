@@ -1,3 +1,6 @@
+import { LEVELS, TOP } from "./world-constants.ts";
+import { MAT, hash, lerp, randomFor } from "./world.ts";
+
 const towerNames=["Башня с террасами","Круглая башня","Башня с двумя крыльями","Башня с аркадой","Ступенчатая башня","Башня с куполом"];
 const storeyHeight=5.8;
 
@@ -318,3 +321,8 @@ function buildCamp(add,plan,home,detailed){
   // Fire and resting residents are animated independently of the district geometry.
   return [{x:x-11,z,y:0},{x:x+12,z,y:0}];
 }
+
+export {
+  storeyHeight, towerStyles, dressTower, districtBuilding, buildIndustrialBlock,
+  buildIndustrialLinks, buildJoinedPodiums, buildTower, buildShack, buildCamp,
+};

@@ -1,3 +1,7 @@
+import { TERRACE_CROWN } from "./geometry.ts";
+import { LEVELS, SIZE, TOP } from "./world-constants.ts";
+import { MAT, lerp, randomFor } from "./world.ts";
+
 function addTerrace(add,x,z,base,top,w,d,tint){
   const height=top-base;
   add(x,base+height/2,z,w/TERRACE_CROWN,height,d/TERRACE_CROWN,tint,MAT.concrete,true,true,0,
@@ -277,3 +281,8 @@ function buildDeckServices(add,attach,seed,cx,cz,band,index,y,detailed){
     }
   });
 }
+
+export {
+  addTerrace, buildGrade, buildConcourse, buildComplex, buildComplexRoof, buildRaisedStreet,
+  buildDeckServices,
+};

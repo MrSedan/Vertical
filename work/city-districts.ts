@@ -1,3 +1,8 @@
+import { buildConcourse, buildGrade } from "./concourses.ts";
+import { OCT_DIAGONAL, OCT_EDGE } from "./geometry.ts";
+import { LEVELS, SIZE } from "./world-constants.ts";
+import { MAT, SITES, SURFACE_DECK, randomFor } from "./world.ts";
+
 const cityPrograms={
   buried:["Старая мастерская","Жилые ниши","Служебное укрытие"],
   service:["Насосный зал","Кабельная галерея","Дежурная"],
@@ -60,6 +65,12 @@ function buildPublicSquare(add,plan,detailed){
   }
 }
 
+type DistrictPoint = [number, number, number?];
+type BlockOptions = {
+  floorHeight?: number; base?: number; title?: string; program?: string; floors?: number;
+  sections?: number[][]; blank?: boolean; shape?: string; roof?: string;
+};
+
 function buildCityDistrict(add,attach,seed,cx,cz,theme,shaft,core,y,gap,detailed,docks,places,streets){
   const r=randomFor(seed,cx,cz,theme.id+"/plan");
   const side=core && core.z>0?-Math.sign(core.x):r()<.5?-1:1;
@@ -70,7 +81,7 @@ function buildCityDistrict(add,attach,seed,cx,cz,theme,shaft,core,y,gap,detailed
   const shifted=(x,h,z,...params)=>add(x,y+h,z,...params);
   const put=(u,h,z,...params)=>shifted(u*side,h,z,...params);
   const point=(u,z,h=.14)=>({x:u*side,z,y:h});
-  const path=(a,b,w,guard=true)=>{
+  const path=(a: DistrictPoint,b: DistrictPoint,w: number,guard=true)=>{
     const start=point(...a),end=point(...b);
     districtSpan(shifted,start,end,w,metal,wall,accent,detailed,guard);
     if(Math.abs(start.y-end.y)<.05) streets.push({a:{...start,y:y+start.y},b:{...end,y:y+end.y},program});
@@ -101,7 +112,7 @@ function buildCityDistrict(add,attach,seed,cx,cz,theme,shaft,core,y,gap,detailed
   slab(0,66,47,20,.158,4);
   const aisle=(z,end,width=14)=>path([0,z,.174],[0,end,.174],width,false);
   const heightBump=Math.min(77,gap*.12);
-  const block=(name,u,z,w,d,h,styles,entries,options={})=>{
+  const block=(name,u,z,w,d,h,styles,entries,options: BlockOptions={})=>{
     const v=Math.sign(u)||1,face=u-v*w/2;
     const floorHeight=options.floorHeight??8.4;
     const base=options.base??.14;
@@ -310,7 +321,7 @@ function buildCityDistrict(add,attach,seed,cx,cz,theme,shaft,core,y,gap,detailed
 function buildLeisurePromenade(add,y,side,band,detailed,streets){
   const level=LEVELS[band],accent=0xf898ce;
   const point=(u,z,h=.14)=>({x:side*u,y:y+h,z});
-  const link=(a,b,w,guard=true)=>{
+  const link=(a: DistrictPoint,b: DistrictPoint,w: number,guard=true)=>{
     const u=point(...a),v=point(...b);
     districtSpan(add,u,v,w,0x685568,level.metal,accent,detailed,guard);
     if(u.y===v.y) streets.push({a:u,b:v,program:"leisure"});
@@ -336,3 +347,8 @@ function buildLeisurePromenade(add,y,side,band,detailed,streets){
     for(const z of [82,105,131,154]) add(side*56,y+2.1,z,.44,4.2,.55,accent,MAT.light);
   }
 }
+
+export {
+  cityPrograms, districtSpan, publicSquareRamp, buildPublicSquare, buildCityDistrict,
+  buildLeisurePromenade,
+};

@@ -1,0 +1,24 @@
+function showStartupError(error: unknown) {
+  console.error(error);
+  const button = document.querySelector<HTMLButtonElement>("#start");
+  button.textContent = "Для запуска нужен WebGL 2";
+  button.disabled = true;
+}
+
+function showModuleError(event: ErrorEvent) {
+  event.preventDefault();
+  showStartupError(event.error);
+}
+
+window.addEventListener("error", showModuleError, { once: true });
+
+function runStartup(initializeGame: () => void) {
+  window.removeEventListener("error", showModuleError);
+  try {
+    initializeGame();
+  } catch (error) {
+    showStartupError(error);
+  }
+}
+
+export { runStartup };

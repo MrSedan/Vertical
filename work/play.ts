@@ -1,9 +1,66 @@
-const $ = id => document.getElementById(id);
+import ambienceUrl from "./ambience.ogg" with { type: "file" };
+import * as THREE from "three";
+import { renderFrame } from "./effects.ts";
+import { TERRACE_CROWN, reliefHeight } from "./geometry.ts";
+import { updateHorizon } from "./horizon.ts";
+import { inhabit, worldRadius } from "./inhabitants.ts";
+import {
+  discardRoom, entranceNear, floorAltitude, interior, leaveBuilding, moveInterior, openBuilding,
+  renderExteriorFromRoom, renderInterior, roomAction,
+} from "./interiors.ts";
+import { concoursePlan } from "./layout.ts";
+import {
+  ORBIT_CELL, ORBIT_EDGE, ORBIT_LIMIT, VACUUM_Y, aboveRidge, drawOrbitTraffic, migrateOrbit,
+  nearbyOrbit, nearbyStationDeck, orbitCollision, orbitCoord, orbitDistance, orbitPressurized,
+  orbitSectors, orbitSurface, orbitalFog, resetOrbit, streamOrbit, surveyOrbit, vacuumRespawn,
+} from "./orbit.ts";
+import { closePanel, openPanel, panelName, togglePanel } from "./panels.ts";
+import { graphics, saveGraphics } from "./preferences.ts";
+import {
+  camera, cityEdge, cityMist, color, discardSector, drawBands, enclosedCity, engine, fogTone, grade,
+  initializeRenderer, lightLevel, mistTime, nightSky, origin, reflectionMask, renderSector, scene,
+  shadowStrength, sky, skyAltitude, spaceMix, updateLayerAir, vehicle, view, webgl,
+} from "./render.ts";
+import { footprintHit, galleryAt } from "./shafts.ts";
+import { canvasRenderer } from "./software.ts";
+import { surfaceShuttlePier } from "./spaceport.ts";
+import { canyonAt } from "./structure.ts";
+import {
+  callShip, floorTrip, journey, recall, renderRail, resetTransit, showTransit, transportAt,
+  updateFloorTrip, updateJourney, updateRecall,
+} from "./transit.ts";
+import { LEVELS, RIDGE_Y, SHAFT_FLOOR_RADIUS, SIZE, TOP } from "./world-constants.ts";
+import {
+  CITY_FLOOR, SURFACE_DECK, WASTE_LIMIT, buildSector, chunkCoord, chunkKey, clamp, distances,
+  landHeight, lerp, levelAt, nearestShaft, newAltitude, smoothstep, themedAltitude, themedAt,
+} from "./world.ts";
+import type { Place, Position, WalkerPath, WorldBox } from "./world-types.ts";
+
+type GameState = {
+  seed: string;
+  layout?: number;
+  orbitLayout?: number;
+  cityLayout?: number;
+  reliefLayout?: number;
+  player: Position;
+  ship: Position & { yaw?: number };
+  yaw: number;
+  pitch: number;
+  flying: boolean;
+  cells: string[];
+  log: Place[];
+  cameraMotion?: boolean;
+  orbitPort?: { cx: number; cz: number };
+  inside?: { id: string; cx: number; cz: number; band: number; floor: number; orbit?: boolean; outsideYaw?: number } | null;
+};
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const stickHandle=$("stick").querySelector("i");
 const ambience=new Audio();
 ambience.preload="none";
 ambience.loop=true;
 ambience.volume=graphics.volume*.45;
-ambience.src="data:audio/ogg;base64,@AMBIENCE@";
+ambience.src=ambienceUrl;
 let soundOn=false;
 async function toggleSound(button){
   if(soundOn){
@@ -20,12 +77,12 @@ async function toggleSound(button){
 const storageKey = "vertical-survey-v2";
 let cameraMotion=!matchMedia("(prefers-reduced-motion: reduce)").matches;
 const CELL = 55;
-const sectors = new Map();
-const keys = new Set();
+const sectors = new Map<string, ReturnType<typeof buildSector> & { mesh: THREE.Group; walkers?: Record<string | number, WalkerPath[]> }>();
+const keys = new Set<string>();
 let touch = matchMedia("(pointer:coarse)").matches || navigator.maxTouchPoints>0;
 document.documentElement.classList.toggle("touch",touch);
 let saveError=false;
-function readSave() {
+function readSave(): GameState | null {
   try {
     const text=localStorage.getItem(storageKey);
     const saved=text?JSON.parse(text):null;
@@ -36,7 +93,7 @@ function readSave() {
     return null;
   }
 }
-function freshState(seed=crypto.getRandomValues(new Uint32Array(2)).join("-")) {
+function freshState(seed=crypto.getRandomValues(new Uint32Array(2)).join("-")): GameState {
   return {
     seed, layout:17, orbitLayout:2, cityLayout:4, reliefLayout:1, player:{x:0,y:.14,z:64}, ship:{x:8,y:landHeight+.14,z:55,yaw:0},
     yaw:0,pitch:.03,flying:false,cells:[],log:[]
@@ -54,7 +111,7 @@ let previous=readSave();
 let state=previous ?? freshState(previousSeed());
 if(typeof state.cameraMotion==="boolean") cameraMotion=state.cameraMotion;
 let seen=new Set(state.cells), found=new Map(state.log.map(item=>[item.id,item]));
-let started=false, panelName="", flySpeed=0, fall=0, onGround=true, safeWalk=null;
+let started=false, flySpeed=0, fall=0, onGround=true, safeWalk=null;
 let stickX=0, stickY=0, stickPointer=null, lookPointer=null;
 let lookX=0,lookY=0,dragLook=false,toastUntil=0,simTick=0,saveTick=0,dirty=false;
 let queue=[], streamX=Infinity, streamZ=Infinity, streamBand=-1, orbitViewActive=false;
@@ -62,13 +119,30 @@ const bandFog=LEVELS.map(level=>new THREE.Color(level.fog));
 const surfaceNightFog=new THREE.Color(0x314453);
 let stridePhase=0,stepWeight=0,airWeight=0;
 
+function landAtPlayer(){
+  safeWalk={...state.player};
+  fall=0;
+  onGround=true;
+}
+function resetFlight(){
+  safeWalk=null;
+  fall=flySpeed=0;
+  onGround=false;
+}
+function markDirty(){dirty=true;}
+function toggleTouch(){
+  touch=!touch;
+  document.documentElement.classList.toggle("touch",touch);
+}
+function toggleCameraMotion(){cameraMotion=!cameraMotion;}
+
 function installSector(x,z,detailed) {
   const key=chunkKey(x,z);
   const old=sectors.get(key);
   if (old?.detailed===detailed) return;
   if (old) discardSector(old);
-  const sector=buildSector(state.seed,x,z,detailed);
-  sector.mesh=renderSector(sector);
+  const data=buildSector(state.seed,x,z,detailed);
+  const sector={...data,mesh:renderSector(data)};
   if(webgl) drawBands(sector,streamBand);
   sectors.set(key,sector);
 }
@@ -125,7 +199,10 @@ function stream(x,y,z) {
     budget--;
   }
 }
-function spans(x,z,r,list,band,accept,visit){
+function spans(
+  x: number,z: number,r: number,list: "solids" | "surfaces",band: number,
+  accept: (box: WorldBox) => boolean,visit: (box: WorldBox,forward: number,across: number) => boolean,
+){
   for(let cx=chunkCoord(x-r);cx<=chunkCoord(x+r);cx++) for(let cz=chunkCoord(z-r);cz<=chunkCoord(z+r);cz++){
     const sector=sectors.get(chunkKey(cx,cz));
     if(!sector?.detailed) continue;
@@ -142,7 +219,7 @@ function spans(x,z,r,list,band,accept,visit){
   }
   return false;
 }
-function floorOf(box,forward,across){
+function floorOf(box: WorldBox,forward: number,across?: number){
   const top=box.y+box.h/2, ramp=box.footprint;
   if(ramp?.kind==="relief") return top-box.h+box.h*reliefHeight(across/box.w,forward/box.d);
   if(ramp?.kind!=="ramp") return top;
@@ -153,7 +230,7 @@ function terraceContains(box,x,z,y,padding){
   const scale=lerp(1,TERRACE_CROWN,clamp((y-(box.y-box.h/2))/box.h,0,1));
   return Math.abs(x)<box.w*.5*scale+padding && Math.abs(z)<box.d*.5*scale+padding;
 }
-function collision(x,z,bottom,top,r){
+function collision(x: number,z: number,bottom: number,top: number,r: number){
   if(bottom>=ORBIT_EDGE) return orbitCollision(x,z,bottom,top,r);
   const first=levelAt(bottom),last=levelAt(top);
   for(let band=first;band<=last;band++){
@@ -169,7 +246,7 @@ function collision(x,z,bottom,top,r){
   }
   return false;
 }
-function surface(x,z,maxY){
+function surface(x: number,z: number,maxY: number){
   if(maxY>=ORBIT_EDGE) return orbitSurface(x,z,maxY);
   for(let band=levelAt(maxY);band>=0;band--){
     let best=-Infinity;
@@ -182,7 +259,7 @@ function surface(x,z,maxY){
   }
   return -Infinity;
 }
-function activePosition(){return state.flying?state.ship:state.player}
+function activePosition(): Position & { yaw?: number }{return state.flying?state.ship:state.player}
 function save(){
   if(!started || saveError) return;
   try {
@@ -218,7 +295,7 @@ function standingByShip(ship,h){
 function recoverAtShip(){
   if(!started) return;
   const ship={...(recall?.previous??state.ship)};
-  journey=recall=floorTrip=null;
+  resetTransit();
   discardRoom();
   state.inside=null;
   showTransit("");
@@ -226,9 +303,7 @@ function recoverAtShip(){
   let player=collision(ship.x,ship.z,ship.y-.65,ship.y+.65,1.05)?null:standingByShip(ship,exitHeight(ship));
   if(!player && ship.y>=ORBIT_EDGE){
     Object.assign(state,{ship,player:{x:ship.x,y:ship.y-landHeight,z:ship.z},flying:true,inside:null});
-    safeWalk=null;
-    fall=flySpeed=0;
-    onGround=false;
+    resetFlight();
     closePanel(false);
     resetInput();
     notify("Ты снова в аэрокаре");
@@ -539,7 +614,7 @@ function updateHUD(){
     ridgeCanyon?"Гребень · воздушный каньон":overCanyon?"Воздушный каньон · "+layer.title:(themedAt(p.y)?.title??layer.title);
   $("coordinates").textContent=orbital?"Сектор "+orbitCoord(p.x)+" · "+orbitCoord(p.z):"Квартал "+chunkCoord(p.x)+" · "+chunkCoord(p.z);
   $("altitude").textContent=Math.round(orbital?aboveRidge(p.y):p.y).toLocaleString("ru-RU");
-  $("count").textContent=found.size;
+  $("count").textContent=String(found.size);
   $("mode").textContent=state.flying?"АЭРОКАР · "+Math.round(flySpeed*3.6)+" км/ч":"ПЕШКОМ";
   const entry=entranceNear(p);
   const boarding=transport?.kind==="shuttle";
@@ -562,7 +637,7 @@ function resetInput(){
   stickX=stickY=0;
   stickPointer=lookPointer=null;
   dragLook=false;
-  $("stick").firstElementChild.style.transform="";
+  stickHandle.style.transform="";
 }
 function pointerLock(){
   if(touch || !engine.domElement.requestPointerLock) return;
@@ -625,7 +700,7 @@ function migrateCity(){
   const before=state.cityLayout??0;
   if(before>=4) return;
   state.cityLayout=4;
-  for(const [object,isShip] of [[state.player,false],[state.ship,true]]){
+  for(const [object,isShip] of [[state.player,false],[state.ship,true]] as const){
     if(!isShip && state.flying) continue;
     if(object.y>=RIDGE_Y+SURFACE_DECK && object.y<RIDGE_Y+640){
       stream(object.x,object.y,object.z);
@@ -677,7 +752,7 @@ function migrateCity(){
 }
 function migrateDeckRelief(){
   if(state.reliefLayout===1) return;
-  for(const [object,isShip] of [[state.player,false],[state.ship,true]]){
+  for(const [object,isShip] of [[state.player,false],[state.ship,true]] as const){
     if(object.y>=ORBIT_EDGE || !isShip && (state.flying || state.inside)) continue;
     stream(object.x,object.y,object.z);
     const {x,y,z}=object,band=levelAt(y),height=isShip?landHeight:0;
@@ -705,11 +780,9 @@ function start(reset=false){
     if(previous && !confirm("Начать новый город? Текущая карта и журнал будут заменены.")) return;
     for(const sector of sectors.values()) discardSector(sector);
     sectors.clear();
-    for(const sector of orbitSectors.values()) if(sector.mesh) discardSector(sector);
-    orbitSectors.clear();
-    orbitTarget=null;
+    resetOrbit();
     discardRoom();
-    journey=recall=floorTrip=null;
+    resetTransit();
     showTransit("");
     state=freshState();
     seen=new Set();
@@ -749,7 +822,7 @@ function start(reset=false){
 $("start").addEventListener("click",()=>start());
 $("new").addEventListener("click",()=>start(true));
 $("start").textContent=previous?"Продолжить экспедицию":"Войти в город";
-$("start").disabled=false;
+$<HTMLButtonElement>("start").disabled=false;
 $("new").hidden=!previous;
 
 document.addEventListener("keydown",event=>{
@@ -800,7 +873,7 @@ function dragStick(event){
   const scale=Math.max(34,Math.hypot(dx,dy));
   stickX=dx/scale;
   stickY=dy/scale;
-  $("stick").firstElementChild.style.transform="translate("+(stickX*34)+"px,"+(stickY*34)+"px)";
+  stickHandle.style.transform="translate("+(stickX*34)+"px,"+(stickY*34)+"px)";
 }
 $("stick").addEventListener("pointerdown",event=>{
   if(stickPointer!==null || !canMove()) return;
@@ -814,10 +887,10 @@ for(const eventName of ["pointerup","pointercancel","lostpointercapture"]){
     if(stickPointer!==event.pointerId) return;
     stickPointer=null;
     stickX=stickY=0;
-    $("stick").firstElementChild.style.transform="";
+    stickHandle.style.transform="";
   });
 }
-for(const button of document.querySelectorAll("[data-hold]")){
+for(const button of document.querySelectorAll<HTMLButtonElement>("[data-hold]")){
   button.addEventListener("pointerdown",event=>{
     if(!canMove()) return;
     event.preventDefault();
@@ -894,7 +967,14 @@ function walkingCamera(x,y,z,yaw){
   camera.rotation.set(state.pitch+step*.006*stepWeight,yaw,gait*.009*stepWeight,"YXZ");
 }
 
+let nextFrame=0;
+
 function frame(now){
+  if(webgl){
+    if(now+1<nextFrame){requestAnimationFrame(frame);return;}
+    const interval=1000/graphics.fps;
+    nextFrame=Math.max(nextFrame+interval,now+interval/2);
+  }
   const dt=Math.min(.28,Math.max(0,(now-previousFrame)/1000));
   previousFrame=now;
   elapsed+=dt;
@@ -954,7 +1034,7 @@ function frame(now){
     $("band").textContent=ride.shuttle?(p.y>=VACUUM_Y?"Орбита":"Выход из атмосферы"):LEVELS[levelAt(p.y)].title;
     $("coordinates").textContent=ride.shuttle?"Орбитальный рейс":"Квартал "+chunkCoord(p.x)+" · "+chunkCoord(p.z);
     $("altitude").textContent=Math.round(ride.shuttle?aboveRidge(p.y):p.y).toLocaleString("ru-RU");
-    if(ride.shuttle){
+    if("view" in ride){
       const view=ride.view;
       camera.position.set(view.x-origin.x,view.y-origin.y,view.z-origin.z);
       camera.rotation.set(view.pitch,ride.viewYaw,0,"YXZ");
@@ -986,3 +1066,15 @@ function frame(now){
   renderExterior(p,dt,now,ride);
   requestAnimationFrame(frame);
 }
+
+export function initializeGame(){
+  initializeRenderer(canvasRenderer);
+  requestAnimationFrame(frame);
+}
+
+export {
+  $, ambience, soundOn, toggleSound, cameraMotion, CELL, sectors, touch, state, seen, found, started,
+  dirty, queue, streamX, streamZ, orbitViewActive, landAtPlayer, resetFlight, markDirty, toggleTouch,
+  toggleCameraMotion, stream, collision, surface, activePosition, save, notify, recoverAtShip,
+  survey, guideArrow, updateHUD, resetInput, pointerLock, renderExterior, walkingCamera,
+};

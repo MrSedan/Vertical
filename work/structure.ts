@@ -1,9 +1,26 @@
+import { buildCityDistrict, buildLeisurePromenade, districtSpan } from "./city-districts.ts";
+import { buildDeckServices, buildGrade, buildRaisedStreet } from "./concourses.ts";
+import { dressTower, storeyHeight, towerStyles } from "./districts.ts";
+import { atriumWallDistance } from "./geometry.ts";
+import { complexAt } from "./layout.ts";
+import { buildThemedDistrict } from "./themed-districts.ts";
+import {
+  LEVELS, RAIL_Y, RAIL_Z, SHAFT_Z, SIZE, STAIRS_BASE, STAIRS_DEPTH, STAIRS_END, STAIRS_START, STOP_X,
+  STOP_Z, TOP,
+} from "./world-constants.ts";
+import {
+  CITY_FLOOR, DISTRICT_DEPTH, MAT, SURFACE_DECK, SURFACE_DEPTH, THEMED_LEVELS, WASTE_LIMIT, hash,
+  lerp, levelAt, randomFor,
+} from "./world.ts";
+
 function supportSite(seed,cx,cz){
   const gx=Math.floor(cx/2),gz=Math.floor(cz/2);
   const r=randomFor(seed,gx,gz,"structural-core");
   if(cx!==gx*2+Math.floor(r()*2) || cz!==gz*2+Math.floor(r()*2)) return null;
   return {x:(r()<.5?-1:1)*166,z:(r()<.5?-1:1)*159};
 }
+
+import type { AddBox, Door } from "./world-types.ts";
 
 function buildSupport(add,attach,seed,cx,cz,band,core,detailed){
   if(!core) return;
@@ -262,7 +279,7 @@ function canyonJunction(seed,edge,cz,band,index){
   return r()<.37?lerp(-17,17,r()):null;
 }
 
-function canyonVolumes(add,access,base,bottom,top){
+function canyonVolumes(add: AddBox,access: number[][],base: number,bottom: number,top: number): AddBox{
   const passages=access.filter(box=>box[2]<top && box[3]>bottom)
     .map(([l,r,b,t,n,f])=>[l,r,b-base,t-base,n,f]);
   const cutHeights=new Map();
@@ -728,7 +745,7 @@ function buildFactoryDeck(add,attach,seed,cx,cz,band,index,y,gap,shaft,core,venu
       // Only give rooms doors where the approach opens on to the main aisle.
       if(broad && Math.abs(side-inner)<2 && (!venueSide || s!==venueSide || z<5 || z>180)){
         const pad={x:center+s*3.5,y:y+.055,z,w:21,d:25};
-        const doors=[{x:entryX,y:pad.y,z,floor:0}];
+        const doors: Door[]=[{x:entryX,y:pad.y,z,floor:0}];
         if(d>176){
           const lanes=[side-s*3.3,side-s*8.6];
           const direction=row>0?1:-1;
@@ -925,3 +942,10 @@ function buildRail(add,band,stop,detailed){
     add(STOP_X,RAIL_Y+3.46,STOP_Z-10.65,13,2.65,.34,0xffffff,MAT.sign+6);
   }
 }
+
+export {
+  supportSite, buildSupport, buildScrapyard, addDeckSlab, buildDeckRelief, buildSurface,
+  buildRidgeCanyon, atriumCell, deckAltitude, intermediateDecks, deckSpacing, canyonSection,
+  canyonAt, canyonVolumes, buildCanyonCanopy, buildAirCanyon, buildTowerLanding, buildDeckTowers,
+  buildIntermediateDecks, buildRail,
+};

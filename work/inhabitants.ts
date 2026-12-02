@@ -1,9 +1,27 @@
-const lightDevice=(navigator.hardwareConcurrency||6)<=4 || (navigator.deviceMemory||8)<=4 || matchMedia("(pointer:coarse)").matches;
+import walkSheet from "./WALK.webp" with { type: "file" };
+import * as THREE from "three";
+import type { WalkerPath } from "./world-types.ts";
+import { interior, roomContainsWalker } from "./interiors.ts";
+import { collision, orbitViewActive, sectors, state, streamX, streamZ, surface } from "./play.ts";
+import { graphics } from "./preferences.ts";
+import {
+  camera, fogTone, hullMesh, loader, makeGeometry, neighboringTier, origin, scene, webgl,
+} from "./render.ts";
+import { residentGeometry, residentParts, residentProfiles } from "./residents.ts";
+import { galleryAt } from "./shafts.ts";
+import { atriumCell, canyonAt } from "./structure.ts";
+import { activePowerBolts } from "./themed-districts.ts";
+import { LEVELS, RIDGE_Y, SIZE, TOP } from "./world-constants.ts";
+import {
+  THEMED_LEVELS, chunkCoord, chunkKey, hash, levelAt, randomFor, shaftIn, themedAltitude, themedAt,
+} from "./world.ts";
+
+const deviceMemory=(navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+const lightDevice=(navigator.hardwareConcurrency||6)<=4 || (deviceMemory||8)<=4 || matchMedia("(pointer:coarse)").matches;
 const walkerLimit=lightDevice?24:42;
 const detailedWalkers=lightDevice?5:9;
 const trafficLimit=lightDevice?102:192;
 const worldRadius=lightDevice?3:4;
-const walkSheet="data:image/webp;base64,@WALK@";
 let pedestrians=[], flowingTraffic=[], nearbyFires=[];
 let powerBolts=[];
 const powerMeshes=webgl?new THREE.InstancedMesh(hullMesh,new THREE.MeshBasicMaterial({color:0xffffff}),256):null;
@@ -110,7 +128,7 @@ prepareTraffic();
 const districtPedestrians={buried:[31,[0,1]],service:[34,[1,4]],repair:[24,[1,3,4]],closed:[19,[1,2,4]],
   market:[10,[0,2,3,5]],canyon:[14,[2,3,4]],housing:[15,[0,2,3,5]],diplomatic:[26,[2,4,5]],leisure:[10,[2,3,4,5]]};
 function makeWalkers(sector,band,seed,gallery=null,theme=null){
-  const paths=[];
+  const paths: WalkerPath[]=[];
   const r=randomFor(seed,sector.cx,sector.cz,"pedestrians-"+band);
   const mark=(points,spacing,profiles=null)=>{
     let length=0;
@@ -188,7 +206,7 @@ function visibleWalkers(p,now){
     if(Math.abs(p.x-qx*SIZE)>SIZE/2+limit || Math.abs(p.z-qz*SIZE)>SIZE/2+limit) continue;
     const sector=sectors.get(chunkKey(qx,qz));
     if(!sector?.detailed || (gallery && (qx!==gallery.cx || qz!==gallery.cz))) continue;
-    sector.walkers??=[];
+    sector.walkers??={};
     const pathKey=localTheme?.id??(gallery?LEVELS.length+gallery.band*3+gallery.floor:band);
     const routes=sector.walkers[pathKey]??=makeWalkers(sector,band,state.seed,gallery,localTheme);
     for(const route of routes){
@@ -331,7 +349,7 @@ function inhabit(now,p){
     }
   }
   const powerLevel=THEMED_LEVELS.find(level=>level.id==="power");
-  powerBolts=Math.abs(themedAltitude(powerLevel)-p.y)<1100?activePowerBolts(p,now).slice(0,256):[];
+  powerBolts=Math.abs(themedAltitude(powerLevel)-p.y)<1100?activePowerBolts(p,now,sectors).slice(0,256):[];
   if(!webgl) return;
   powerMeshes.count=powerBolts.length;
   for(const [i,bolt] of powerBolts.entries()){
@@ -420,3 +438,8 @@ function inhabit(now,p){
     batch.instanceColor.needsUpdate=true;
   }
 }
+
+export {
+  lightDevice, worldRadius, pedestrians, flowingTraffic, nearbyFires, powerBolts, trafficClasses,
+  walkerSprite, inhabit,
+};

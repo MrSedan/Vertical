@@ -1,3 +1,12 @@
+import "./street-assets.js";
+import "./modular-assets.js";
+import { models } from "./asset-meshes.js";
+import {
+  RAIL_Y, SHAFT_FLOOR_RADIUS, SHAFT_GATE, SHAFT_RADIUS, SHAFT_RAIL_RADIUS, SHAFT_WALL_RADIUS,
+  SHAFT_Z, SIZE, STAIRS_BASE, STAIRS_DEPTH,
+} from "./world-constants.ts";
+import { clamp } from "./world.ts";
+
 const BOX_POINTS=[[-.5,-.5,-.5],[.5,-.5,-.5],[.5,.5,-.5],[-.5,.5,-.5],[-.5,-.5,.5],[.5,-.5,.5],[.5,.5,.5],[-.5,.5,.5]];
 const BOX_FACES=[[0,3,7,4],[1,5,6,2],[0,4,5,1],[3,2,6,7],[0,1,2,3],[4,7,6,5]];
 const shapes={};
@@ -224,3 +233,8 @@ defineTrafficHull("pilot",[
   [-.5,.41,-.37,.11,.21],[-.31,.50,-.45,.19,.38],[-.05,.44,-.41,.19,.48],
   [.21,.32,-.34,.10,.46],[.5,.11,-.18,.01,.15]
 ],[2,3]);
+
+export {
+  BOX_POINTS, shapes, OCT_EDGE, OCT_DIAGONAL, TERRACE_CROWN, reliefHeight, atriumWallDistance,
+  atriumHalfWidth,
+};

@@ -1,3 +1,10 @@
+import { addTerrace, buildConcourse, buildGrade, buildRaisedStreet } from "./concourses.ts";
+import { atriumCell } from "./structure.ts";
+import { LEVELS, SIZE } from "./world-constants.ts";
+import { MAT, SITES, hash, lerp, randomFor, shaftIn } from "./world.ts";
+
+import type { LandingPad } from "./world-types.ts";
+
 function buildThemedDistrict(add,attach,seed,cx,cz,theme,core,y,detailed,docks,power,places){
   if(theme.id==="megablocks") return buildMegablock(add,attach,seed,cx,cz,theme,core,y,detailed,docks,places);
   const r=randomFor(seed,cx,cz,theme.id);
@@ -178,7 +185,7 @@ function buildMegablock(add,attach,seed,cx,cz,theme,core,y,detailed,docks,places
     for(const u of [-63,-43,-24]) put(u,34.4,110,5,1.3,1.9,wall,MAT.steel,true);
   }
   const pad={x:0,y:y+.14,z:pier.z,w:pier.w,d:pier.d};
-  const padLevels=[[0,pad],[2,{x:-sx*44,y:y+rise*2+.14,z:204,w:40,d:24}],[4,{x:-sx*58,y:y+rise*4+.14,z:frontZ,w:42,d:32}]];
+  const padLevels: [number, LandingPad][]=[[0,pad],[2,{x:-sx*44,y:y+rise*2+.14,z:204,w:40,d:24}],[4,{x:-sx*58,y:y+rise*4+.14,z:frontZ,w:42,d:32}]];
   const doors=padLevels.map(([floor,landing])=>({x:sx*24,y:y+floor*rise+.14,z:frontZ,floor,pad:landing}));
   for(const [floor,landing] of padLevels.slice(1)){
     docks.push({...landing,x:ox+landing.x,y:elevation+floor*rise,z:oz+landing.z,deckTower:true});
@@ -217,7 +224,7 @@ function buildMegablock(add,attach,seed,cx,cz,theme,core,y,detailed,docks,places
   return sx;
 }
 
-function activePowerBolts(p,time){
+function activePowerBolts(p,time,sectors){
   const bolts=[],tick=Math.floor(time*15);
   for(const sector of sectors.values()) for(const source of sector.powerTerminals??[]){
     const {x,y,z,height,id}=source;
@@ -237,3 +244,5 @@ function activePowerBolts(p,time){
   }
   return bolts;
 }
+
+export { buildThemedDistrict, activePowerBolts };

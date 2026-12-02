@@ -1,21 +1,37 @@
-const SIZE = 440;
-const LEVELS = [
-  { title:"Низины", y:0, depth:18, color:"#c88c7a", wall:0x5e4d48, metal:0x705952, light:0xff9a64, fog:0x342b2b },
-  { title:"Складской ярус", y:3600, depth:148, color:"#d0a16c", wall:0x6a6257, metal:0x6d6960, light:0xffc475, fog:0x303c36 },
-  { title:"Заводской ярус", y:9600, depth:174, color:"#dc8785", wall:0x555e61, metal:0x607575, light:0xfa876f, fog:0x492e37 },
-  { title:"Транзитный ярус", y:17800, depth:197, color:"#88c5ef", wall:0x637b8a, metal:0x7294a5, light:0x8be4fe, fog:0x445867 },
-  { title:"Жилой ярус", y:27800, depth:208, color:"#a8cea9", wall:0x8c9283, metal:0x68877f, light:0xbce9c1, fog:0x54645d },
-  { title:"Верхние палубы", y:38900, depth:222, color:"#c2b9e8", wall:0x9b9fb6, metal:0x788eae, light:0xc2d7ff, fog:0x687889 },
-  { title:"Гребень", y:50000, depth:238, color:"#f2c99c", wall:0xd9c7aa, metal:0x8dabae, light:0xffdfa6, fog:0xa2b4bc }
-];
-const SHAFT_RADIUS=76;
-const SHAFT_Z=-122;
-const SHAFT_FLOOR_RADIUS=96;
-const SHAFT_WALL_RADIUS=SHAFT_RADIUS+9;
-const SHAFT_RAIL_RADIUS=SHAFT_RADIUS+2.1;
-const SHAFT_GATE=.29;
-const TOP = LEVELS.length-1;
-const THEMED_LEVELS=[
+import { buildPublicSquare, publicSquareRamp } from "./city-districts.ts";
+import { addTerrace, buildComplex, buildComplexRoof, buildConcourse } from "./concourses.ts";
+import {
+  buildCamp, buildIndustrialBlock, buildIndustrialLinks, buildJoinedPodiums, buildShack, buildTower,
+  districtBuilding, storeyHeight, towerStyles,
+} from "./districts.ts";
+import { TERRACE_CROWN } from "./geometry.ts";
+import { buildLandmark } from "./landmarks.ts";
+import { complexAt, concoursePlan } from "./layout.ts";
+import { buildDeck, buildShaftTerminal } from "./shafts.ts";
+import { buildSpaceport, surfaceShuttlePier } from "./spaceport.ts";
+import {
+  addDeckSlab, buildAirCanyon, buildCanyonCanopy, buildDeckRelief, buildDeckTowers,
+  buildIntermediateDecks, buildRail, buildRidgeCanyon, buildScrapyard, buildSupport, buildSurface,
+  buildTowerLanding, canyonSection, canyonVolumes, deckAltitude, deckSpacing, intermediateDecks,
+  supportSite,
+} from "./structure.ts";
+import { LEVELS, SHAFT_RADIUS, SHAFT_Z, SIZE, TOP } from "./world-constants.ts";
+import type { AddBox, Place, Position, WorldBox } from "./world-types.ts";
+
+type ThemedLevel = {
+  id: string;
+  band: number;
+  index: number;
+  title: string;
+  color: number;
+  type?: number;
+  wall?: number;
+  district?: string;
+  air?: [color: number, height: number, density: number];
+  bridge?: number;
+};
+
+const THEMED_LEVELS: ThemedLevel[]=[
   {id:"recycling",band:0,index:1,title:"Ярус переработки",color:0xc2dc86},
   {id:"prison",band:1,index:1,title:"Тюремный ярус",color:0xe98e83},
   {id:"power",band:2,index:1,title:"Ярус электростанций",color:0xa8c6ff},
@@ -38,9 +54,6 @@ const THEMED_LEVELS=[
 function themedAltitude(level){return LEVELS[level.band].y+deckAltitude(level.band,level.index)+8.14;}
 function themedAt(y){return THEMED_LEVELS.find(level=>Math.abs(themedAltitude(level)-y)<210);}
 const previousLevelY=[0,320,720,1170,1680,2200,2760];
-const RAIL_Z=209, RAIL_Y=11.04;
-const STOP_X=-18, STOP_Z=190, STAIRS_START=145, STAIRS_END=178.15, STAIRS_BASE=-.06;
-const STAIRS_DEPTH=1.6;
 const buildingKey=id=>1+(hash(id)%16777213);
 function newAltitude(y){
   const above=previousLevelY.findIndex(a=>a>y);
@@ -93,15 +106,15 @@ const SITES = [
 const siteTypes = [[0,1],[0,1,6],[1,6],[2,1,7],[3,4],[3,4],[4,5]];
 const MAT = { panel:-1, concrete:0, steel:1, tower:2, light:3, deck:4, glass:5, foliage:6, grating:7, glasswall:8, sign:9 };
 const landHeight = 2.8;
-const chunkCoord = n => Math.floor((n + SIZE / 2) / SIZE);
-const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
-const lerp = (a,b,t) => a+(b-a)*t;
+const chunkCoord = (n: number) => Math.floor((n + SIZE / 2) / SIZE);
+const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
+const lerp = (a: number,b: number,t: number) => a+(b-a)*t;
 function smoothstep(low,high,value){
   const t=clamp((value-low)/(high-low),0,1);
   return t*t*(3-2*t);
 }
-const distances = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
-const chunkKey = (x,z) => x + "," + z;
+const distances = (a: Pick<Position, "x" | "z">,b: Pick<Position, "x" | "z">) => Math.hypot(a.x-b.x,a.z-b.z);
+const chunkKey = (x: number,z: number) => x + "," + z;
 function levelAt(y){
   for(let i=TOP;i>0;i--) if(y>=LEVELS[i].y+SURFACE_DECK-.01) return i;
   return 0;
@@ -147,25 +160,25 @@ function nearestShaft(seed,p){
   return nearest;
 }
 
-function buildSector(seed,cx,cz,detailed) {
+function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
   const home=cx===0 && cz===0;
   const shaft=shaftIn(seed,cx,cz);
   const ox=cx*SIZE,oz=cz*SIZE;
-  const bands=LEVELS.map(()=>[]);
-  const solids=LEVELS.map(()=>[]);
-  const surfaces=LEVELS.map(()=>[]);
-  const places=[];
-  const plans=[],entrances=LEVELS.map(()=>[]),deckEntrances=LEVELS.map(()=>[]),fires=[];
+  const bands=LEVELS.map<WorldBox[]>(()=>[]);
+  const solids=LEVELS.map<WorldBox[]>(()=>[]);
+  const surfaces=LEVELS.map<WorldBox[]>(()=>[]);
+  const places: Place[]=[];
+  const plans: ReturnType<typeof concoursePlan>[]=[],entrances=LEVELS.map(()=>[]),deckEntrances=LEVELS.map(()=>[]),fires=[];
   const themeDocks=[],powerTerminals=[],districtStreets=[];
   const canyonBuilders=[],access=[];
-  let shuttleDock=null;
+  let shuttleDock: ReturnType<typeof surfaceShuttlePier> | null=null;
   const core=supportSite(seed,cx,cz);
   for(const [band,level] of LEVELS.entries()){
     const top=band===TOP;
     const overhead=top?0:Math.min(325,LEVELS[band+1].y-level.y-LEVELS[band+1].depth);
     const r=randomFor(seed,cx,cz,"district-"+band);
     let owner=0;
-    const add=(x,y,z,w,ht,d,color,material,solid=false,walkable=false,angle=0,shape="",roll=0,deck=false,footprint=null,storey=0)=>{
+    const add: AddBox=(x,y,z,w,ht,d,color,material,solid=false,walkable=false,angle=0,shape="",roll=0,deck=false,footprint=null,storey=0)=>{
       const box={x,y:level.y+y,z,w,h:ht,d,color,material,angle,shape,roll,deck,footprint,storey,owner};
       bands[band].push(box);
       if(solid){
@@ -316,7 +329,7 @@ function buildSector(seed,cx,cz,detailed) {
         }
         owner=buildingKey(b.id);
         register(b,b.edge-side*1.6,b.z);
-        const raised=(x,y,z,...args)=>add(x,y+b.raise,z,...args);
+        const raised: AddBox=(x,y,z,...args)=>add(x,y+b.raise,z,...args);
         if(b.type>=0){
           buildLandmark(raised,b.type,b,side,level.wall,level.metal,detailed);
         }else if(band===0){
@@ -356,3 +369,10 @@ function buildSector(seed,cx,cz,detailed) {
   for(const build of canyonBuilders) build();
   return {cx,cz,ox,oz,bands,solids,surfaces,places,shaft,plans,entrances,deckEntrances,themeDocks,powerTerminals,districtStreets,fires,detailed,shuttleDock};
 }
+
+export {
+  THEMED_LEVELS, themedAltitude, themedAt, buildingKey, newAltitude, CITY_FLOOR, WASTE_LIMIT,
+  SURFACE_DECK, SURFACE_DEPTH, DISTRICT_DEPTH, SITES, MAT, landHeight, chunkCoord, clamp, lerp,
+  smoothstep, distances, chunkKey, levelAt, hash, randomFor, shaftSector, shaftIn, nearestShaft,
+  buildSector,
+};

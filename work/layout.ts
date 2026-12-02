@@ -1,3 +1,6 @@
+import { STAIRS_START, STOP_X, TOP } from "./world-constants.ts";
+import { SURFACE_DECK, distances, lerp, randomFor, shaftIn } from "./world.ts";
+
 function complexAt(seed,cx,cz,band){
   if(band===TOP) return null;
   const gx=Math.floor(cx/3),gz=Math.floor(cz/3);
@@ -93,3 +96,5 @@ function concoursePlan(seed,cx,cz,band,shaft,complex,buildings){
   }
   return {hub,dock,segments,joints,complex,court,accessRamp};
 }
+
+export { complexAt, concoursePlan };

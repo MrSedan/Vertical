@@ -1,3 +1,6 @@
+import * as THREE from "three";
+import { makeGeometry } from "./render.ts";
+
 const residentProfiles=[
   {skin:0xd9c7bc,coat:0x695658,legs:0x534c48,height:.97,width:.89,head:"hood"},
   {skin:0xe2d6c6,coat:0x766857,legs:0x474a49,height:.91,width:.98,head:"visor"},
@@ -79,3 +82,5 @@ function residentGeometry(parts){
   geometry.computeVertexNormals();
   return geometry;
 }
+
+export { residentProfiles, residentParts, residentGeometry };

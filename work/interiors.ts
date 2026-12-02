@@ -1,3 +1,19 @@
+import * as THREE from "three";
+import { districtRoomHeight, furnishCityRoom } from "./city-interiors.ts";
+import { storeyHeight } from "./districts.ts";
+import { ORBIT_EDGE, nearbyStationDeck } from "./orbit.ts";
+import {
+  landAtPlayer, renderExterior, resetInput, save, sectors, state, stream, surface, survey, updateHUD,
+  walkingCamera,
+} from "./play.ts";
+import {
+  camera, cityMist, drawBands, engine, fogTone, grade, hiddenOwner, layerAir, lightLevel, nightSky,
+  origin, reflectionMask, removeBand, roomClipCenter, roomClipHeading, roomClipSize, shadowStrength,
+  vehicle, webgl,
+} from "./render.ts";
+import { renderRail } from "./transit.ts";
+import { MAT, chunkCoord, chunkKey, clamp, distances, hash, lerp, levelAt, randomFor } from "./world.ts";
+
 const interiorScene=new THREE.Scene();
 let interior=null;
 
@@ -360,9 +376,7 @@ function leaveBuilding(){
     stream(door.x,door.y,door.z);
     const y=surface(door.x,door.z,door.y+.43);
     state.player={x:door.x,y:Number.isFinite(y)?y:door.y,z:door.z};
-    safeWalk={...state.player};
-    fall=0;
-    onGround=true;
+    landAtPlayer();
   }
   discardRoom();
   state.inside=null;
@@ -448,3 +462,8 @@ function renderInterior(){
   engine.render(interiorScene,camera);
   if(webgl) engine.autoClear=true;
 }
+
+export {
+  interiorScene, interior, entranceNear, openBuilding, discardRoom, leaveBuilding, roomAction,
+  moveInterior, floorAltitude, roomContainsWalker, renderExteriorFromRoom, renderInterior,
+};

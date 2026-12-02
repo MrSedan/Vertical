@@ -1,3 +1,5 @@
+import { MAT, SITES } from "./world.ts";
+
 function buildLandmark(add,type,spot,side,concrete,trim,detailed){
   const light=SITES[type].color;
   const addLocal=(x,y,z,...args)=>add(spot.x+side*x,y,spot.z+z,...args);
@@ -152,3 +154,5 @@ function buildLandmark(add,type,spot,side,concrete,trim,detailed){
   roof(12,58,14,119,13,108,"flare");
   panel(-67,20,0,8,34);
 }
+
+export { buildLandmark };

@@ -69,4 +69,4 @@ def convert_obj(archive, name, reverse=False):
 with ZipFile(root / 'kenney.zip') as kenney:
     assets = {'module':convert_obj(kenney,'consoleScreen'), 'concourse':convert_obj(kenney,'buildingCorridorOpenEnd'),
               'speeder':convert_obj(kenney,'spaceCraft3',True), 'shuttle':convert_obj(kenney,'spaceCraft4',True)}
-(root/'asset-meshes.js').write_text('const models = '+json.dumps(assets,separators=(',',':'))+';\n')
+(root/'asset-meshes.js').write_text('const models = '+json.dumps(assets,separators=(',',':'))+';\n\nexport { models };\n')

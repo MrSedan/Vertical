@@ -1,0 +1,23 @@
+{
+  "name": "vertical",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "bun": ">=1.3.13"
+  },
+  "scripts": {
+    "dev": "bun ./work/index.html",
+    "build": "bun run build:wasm && bun build --compile --target=browser ./work/index.html --outdir=dist --banner \"/* $(cat node_modules/three/LICENSE) */\"",
+    "build:wasm": "bun --bun wat2wasm work/instance-matrices.wat -o work/instance-matrices.wasm",
+    "typecheck": "bun --bun tsc --noEmit"
+  },
+  "dependencies": {
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.13",
+    "@types/three": "0.170.0",
+    "typescript": "5.9.3",
+    "wabt": "1.0.39"
+  }
+}
