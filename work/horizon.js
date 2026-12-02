@@ -1,0 +1,115 @@
+const horizon={x:Infinity,z:Infinity,seed:null,kind:"",boxes:[],visible:false,sector:null,pending:[],tiles:null,plates:[]};
+
+function updateHorizon(p){
+  const band=levelAt(p.y);
+  const visible=p.y<ORBIT_EDGE && Number.isFinite(streamX) && Number.isFinite(streamZ);
+  const surface=band===TOP;
+  const section=surface?null:canyonAt(p.y);
+  const kind=surface?"surface":band+"/"+(section?.index??"base");
+  horizon.visible=visible;
+  if(horizon.sector) horizon.sector.mesh.visible=visible;
+  if(horizon.tiles) horizon.tiles.visible=visible;
+  if(!visible) return;
+  if(horizon.x!==streamX || horizon.z!==streamZ || horizon.seed!==state.seed || horizon.kind!==kind){
+    if(horizon.sector) discardSector(horizon.sector);
+    const cx=streamX,cz=streamZ;
+    const seam=(worldRadius+.5)*SIZE;
+    const y=LEVELS[TOP].y+SURFACE_DECK;
+    const floor=section?.y??(band===0?CITY_FLOOR:LEVELS[band].y+SURFACE_DECK);
+    const roof=surface?0:section?.top??LEVELS[band].y+deckAltitude(band,0)-32;
+    const tint=band<=2?0x4d4644:0x485660;
+    const plates=surface?[[y-SURFACE_DEPTH/2,SURFACE_DEPTH,0x646e73]]:[[floor-16,32,tint],[roof+24,48,tint]];
+    const boxes=[],reach=surface?(lightDevice?10:13):worldRadius+3;
+    const range=surface?10200:(reach+.5)*SIZE;
+    const add=(x,h,z,w,height,d,color,material,shape="")=>
+      boxes.push({x,y:h,z,w,h:height,d,color,material,shape,angle:0,roll:0,storey:0});
+    for(const [altitude,depth,color] of plates) for(const side of [-1,1]){
+      add(side*(range+seam)/2,altitude,0,range-seam,depth,range*2,color,MAT.concrete,"surfacePanel");
+      add(0,altitude,side*(range+seam)/2,seam*2,depth,range-seam,color,MAT.concrete,"surfacePanel");
+    }
+    if(surface) buildDistantSurface(add,cx,cz,y,reach);
+    else buildDistantDecks(add,cx,cz,band,kind,floor,roof,tint,reach);
+    horizon.x=cx;
+    horizon.z=cz;
+    horizon.seed=state.seed;
+    horizon.kind=kind;
+    horizon.boxes=boxes;
+    horizon.plates=plates;
+    if(webgl){
+      const sector={cx,cz,ox:cx*SIZE,oz:cz*SIZE,bands:LEVELS.map((_,i)=>i===band?boxes:[])};
+      sector.mesh=renderSector(sector);
+      drawBands(sector,band);
+      horizon.sector=sector;
+    }
+  }
+  horizon.pending=queue.filter(tile=>!sectors.has(chunkKey(tile.x,tile.z)));
+  if(webgl) drawPendingDecks();
+  if(horizon.sector) horizon.sector.mesh.position.set(horizon.x*SIZE-origin.x,-origin.y,horizon.z*SIZE-origin.z);
+}
+
+function buildDistantSurface(add,cx,cz,y,reach){
+  for(let dz=-reach;dz<=reach;dz++) for(let dx=-reach;dx<=reach;dx++){
+    const radius=Math.max(Math.abs(dx),Math.abs(dz));
+    if(radius<=worldRadius) continue;
+    const r=randomFor(state.seed,cx+dx,cz+dz,"distant-city");
+    const number=radius<=worldRadius+2?5:3;
+    for(let i=0;i<number;i++){
+      const px=dx*SIZE+lerp(-148,148,r()),pz=dz*SIZE+lerp(-148,148,r());
+      const wide=r()>.62;
+      const w=lerp(36,wide?127:84,r()),d=lerp(34,wide?108:79,r());
+      const h=lerp(27,wide?165:360,r()**1.35);
+      const tint=[0x69717d,0x5d7884,0x797471,0x5b6673][Math.floor(r()*4)];
+      add(px,y+h/2,pz,w,h,d,tint,MAT.tower,r()>.67?"oct":"");
+      if(radius<=worldRadius+3 && r()>.44) add(px,y+h+9,pz,w*.65,18,d*.7,tint,MAT.steel,"flare");
+    }
+  }
+}
+
+function buildDistantDecks(add,cx,cz,band,kind,floor,roof,tint,reach){
+  const level=LEVELS[band];
+  for(let dz=-reach;dz<=reach;dz++) for(let dx=-reach;dx<=reach;dx++){
+    if(Math.max(Math.abs(dx),Math.abs(dz))<=worldRadius) continue;
+    const r=randomFor(state.seed,cx+dx,cz+dz,"distant-deck/"+kind);
+    for(const side of [-1,1]){
+      const x=dx*SIZE+side*lerp(106,160,r()),z=dz*SIZE+lerp(-123,123,r());
+      const bottom=floor+lerp(0,.27,r())*(roof-floor),height=roof-bottom;
+      add(x,bottom+height/2,z,lerp(103,173,r()),height,lerp(157,274,r()),tint,MAT.steel);
+      const h=lerp(85,184,r());
+      add(x+side*21,floor+h/2,z+57,lerp(74,114,r()),h,lerp(73,121,r()),level.wall,MAT.tower);
+    }
+    if(r()<.45){
+      const y=lerp(floor+60,roof-30,r());
+      add(dx*SIZE,y,dz*SIZE,217,lerp(9,24,r()),23,tint,MAT.steel);
+    }
+  }
+}
+
+function drawPendingDecks(){
+  if(!horizon.tiles){
+    const geometry=makeGeometry("surfacePanel").clone(),size=2*(worldRadius*2+1)**2;
+    geometry.setAttribute("aKind",new THREE.InstancedBufferAttribute(new Float32Array(size).fill(MAT.concrete),1));
+    geometry.setAttribute("aStorey",new THREE.InstancedBufferAttribute(new Float32Array(size),1));
+    geometry.setAttribute("aOwner",new THREE.InstancedBufferAttribute(new Float32Array(size),1));
+    geometry.setAttribute("aVariation",new THREE.InstancedBufferAttribute(new Float32Array(size).fill(.45),1));
+    horizon.tiles=new THREE.InstancedMesh(geometry,material,size);
+    horizon.tiles.frustumCulled=false;
+    scene.add(horizon.tiles);
+  }
+  const tiles=horizon.tiles;
+  tiles.count=0;
+  dummy.rotation.set(0,0,0);
+  for(const [y,depth,tint] of horizon.plates){
+    dummy.scale.set(SIZE,depth,SIZE);
+    for(const entry of horizon.pending){
+      dummy.position.set(entry.x*SIZE-origin.x,y-origin.y,entry.z*SIZE-origin.z);
+      dummy.updateMatrix();
+      tiles.setMatrixAt(tiles.count,dummy.matrix);
+      tiles.setColorAt(tiles.count,color.setHex(tint));
+      tiles.count++;
+    }
+  }
+  if(tiles.count){
+    tiles.instanceMatrix.needsUpdate=true;
+    tiles.instanceColor.needsUpdate=true;
+  }
+}

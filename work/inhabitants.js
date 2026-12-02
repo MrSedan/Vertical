@@ -1,0 +1,422 @@
+const lightDevice=(navigator.hardwareConcurrency||6)<=4 || (navigator.deviceMemory||8)<=4 || matchMedia("(pointer:coarse)").matches;
+const walkerLimit=lightDevice?24:42;
+const detailedWalkers=lightDevice?5:9;
+const trafficLimit=lightDevice?102:192;
+const worldRadius=lightDevice?3:4;
+const walkSheet="data:image/webp;base64,@WALK@";
+let pedestrians=[], flowingTraffic=[], nearbyFires=[];
+let powerBolts=[];
+const powerMeshes=webgl?new THREE.InstancedMesh(hullMesh,new THREE.MeshBasicMaterial({color:0xffffff}),256):null;
+if(powerMeshes){
+  powerMeshes.count=0;
+  powerMeshes.frustumCulled=false;
+  scene.add(powerMeshes);
+}
+const trousers=new THREE.Color(0xe4eadf);
+
+const turnMatrix=new THREE.Object3D();
+const runnerBatches=[];
+const distantWalkers=[];
+const walkerMaterials=[];
+let nextWalkUpdate=0, walkerBand=-1, walkerRoom=null, walkOriginX=Infinity, walkOriginZ=Infinity;
+const flameBatches=[];
+const trafficBatches=[];
+let trafficLights;
+const trafficClasses=[
+  {shape:"courier",w:1.75,h:.88,d:3.85,paint:[0x70beaf,0xe27061,0x8094cc]},
+  {shape:"speeder",w:2.85,h:1.38,d:4.7,paint:[0xf2ba62,0x70a4ad,0xd78b55]},
+  {shape:"shuttle",w:3.95,h:2.14,d:7.7,paint:[0xe5e1cd,0x82bdc1,0xaebbcd]},
+  {shape:"liner",w:4.75,h:3.08,d:10.1,paint:[0x9eaed3,0xe3aa74,0x9ec8bb]},
+  {shape:"freighter",w:6.25,h:3.68,d:11.5,paint:[0xad9b77,0x899eac,0x996c5f]}
+];
+const trafficKinds=[0,1,1,1,2,2,3,4];
+const airLanes=[
+  {y:24,north:true,offset:-15,speed:30},
+  {y:35,north:true,offset:0,speed:-33},
+  {y:47,north:true,offset:15,speed:34},
+  {y:60,north:false,offset:-15,speed:-29},
+  {y:73,north:false,offset:0,speed:34},
+  {y:88,north:false,offset:15,speed:-31}
+];
+const trafficPeriod=960;
+const trafficQueue=480;
+const trafficDistance=trafficPeriod-trafficQueue*2/3;
+const trafficSpacing=45;
+const wrap=(n,length)=>((n%length)+length)%length;
+const walkerYaw=(dx,dz)=>Math.atan2(dx,dz);
+const walkerSprite=(person,x,z)=>wrap(Math.round((person.yaw-Math.atan2(x-person.x,z-person.z))*4/Math.PI),8);
+
+function preparePeople() {
+  if(!webgl) return;
+  const surface=new THREE.MeshLambertMaterial({vertexColors:true});
+  for(let kind=0;kind<residentProfiles.length;kind++){
+    const poses=[];
+    for(let phase=0;phase<=8;phase++){
+      const geometry=residentGeometry(residentParts(kind,phase,phase===8?"rest":"walk"));
+      const batch=new THREE.InstancedMesh(geometry,surface,detailedWalkers+6);
+      batch.frustumCulled=false;
+      batch.count=0;
+      scene.add(batch);
+      poses.push(batch);
+    }
+    runnerBatches.push(poses);
+  }
+  for(const tint of [0xe87d4b,0xffcb71]){
+    const batch=new THREE.InstancedMesh(makeGeometry("steeple"),new THREE.MeshBasicMaterial({color:tint}),32);
+    batch.frustumCulled=false;
+    batch.count=0;
+    scene.add(batch);
+    flameBatches.push(batch);
+  }
+  const ambient=new THREE.HemisphereLight(0xddedf2,0x7d8490,1.8);
+  scene.add(ambient);
+  const keyLight=new THREE.DirectionalLight(0xffe6c6,1.5);
+  keyLight.position.set(-5,12,6);
+  scene.add(keyLight);
+  const atlas=loader.load(walkSheet);
+  atlas.colorSpace=THREE.SRGBColorSpace;
+  for(let phase=0;phase<8;phase+=2) for(let direction=0;direction<8;direction++){
+    const frame=atlas.clone();
+    frame.repeat.set(.125,.125);
+    frame.offset.set(direction/8,(7-phase)/8);
+    walkerMaterials.push(new THREE.SpriteMaterial({map:frame,transparent:true,alphaTest:.16}));
+  }
+  for(let i=0;i<walkerLimit;i++) {
+    const sprite=new THREE.Sprite(walkerMaterials[0]);
+    sprite.scale.set(1.43,2.0,1);
+    sprite.visible=false;
+    scene.add(sprite);
+    distantWalkers.push(sprite);
+  }
+}
+function prepareTraffic(){
+  if(!webgl) return;
+  const paint=new THREE.MeshBasicMaterial({vertexColors:true});
+  for(const type of trafficClasses){
+    const batch=new THREE.InstancedMesh(makeGeometry(type.shape),paint,trafficLimit);
+    batch.frustumCulled=false;
+    batch.count=0;
+    trafficBatches.push(batch);
+    scene.add(batch);
+  }
+  trafficLights=new THREE.InstancedMesh(hullMesh,new THREE.MeshBasicMaterial(),trafficLimit*4);
+  trafficLights.frustumCulled=false;
+  trafficLights.count=0;
+  scene.add(trafficLights);
+}
+preparePeople();
+prepareTraffic();
+
+const districtPedestrians={buried:[31,[0,1]],service:[34,[1,4]],repair:[24,[1,3,4]],closed:[19,[1,2,4]],
+  market:[10,[0,2,3,5]],canyon:[14,[2,3,4]],housing:[15,[0,2,3,5]],diplomatic:[26,[2,4,5]],leisure:[10,[2,3,4,5]]};
+function makeWalkers(sector,band,seed,gallery=null,theme=null){
+  const paths=[];
+  const r=randomFor(seed,sector.cx,sector.cz,"pedestrians-"+band);
+  const mark=(points,spacing,profiles=null)=>{
+    let length=0;
+    const segments=[];
+    for(let i=1;i<points.length;i++){
+      const a=points[i-1],b=points[i];
+      const dx=b.x-a.x,dz=b.z-a.z;
+      const distance=Math.hypot(dx,dz);
+      if(distance<.35) continue;
+      const start=length;
+      length+=distance;
+      segments.push({x:sector.ox+a.x,z:sector.oz+a.z,y:a.y===undefined?undefined:LEVELS[band].y+a.y,
+        start,dx:dx/distance,dz:dz/distance,end:length});
+    }
+    const count=Math.floor(length/spacing);
+    const start=r();
+    for(let i=0;i<count;i++){
+      const kind=profiles?profiles[Math.floor(r()*profiles.length)]:band===0?Math.floor(r()*2):2+Math.floor(r()*4);
+      paths.push({segments,length,offset:(i+start)*2*length/count,speed:(kind===1?.71:1.04)+r()*.62,kind});
+    }
+  };
+  const path=(x,z,endX,endZ,spacing)=>mark([{x,z},{x:endX,z:endZ}],spacing);
+  if(gallery){
+    for(const s of [-1,1]) for(const d of [-1,1]){
+      const z=sector.shaft.z+d*7;
+      path(s*60,z,s*128,z,18);
+    }
+    return paths;
+  }
+  if(theme){
+    const y=theme.bridge??themedAltitude(theme);
+    for(const {a,b,band:layer,program} of sector.districtStreets??[]){
+      if(layer!==band || Math.abs(LEVELS[band].y+a.y-y)>62) continue;
+      const [spacing,kinds]=districtPedestrians[program];
+      mark([a,b],spacing,kinds);
+    }
+    return paths;
+  }
+  const plan=sector.plans[band];
+  for(const {a,b} of plan.segments) path(a.x,a.z,b.x,b.z,band<2?13:18);
+  const {dock}=plan;
+  path(dock.x-13,dock.z-11,dock.x+14,dock.z-11,13);
+  if(plan.complex){
+    const c=plan.complex;
+    for(const offset of [-8,8]){
+      if(c.axis==="x") path(c.join*-113,offset,c.join*217,offset,20);
+      else path(offset,c.join*-113,offset,c.join*217,20);
+    }
+    return paths;
+  }
+  for(const place of sector.places){
+    if(place.level!==band) continue;
+    const x=place.cx-sector.ox,z=place.cz-sector.oz;
+    const side=Math.sign(x);
+    for(const row of [-16,0,16]) path(side*50,z+row,x+side*49,z+row,15);
+  }
+  return paths;
+}
+function visibleWalkers(p,now){
+  const band=levelAt(p.y);
+  const gallery=galleryAt(state.seed,p);
+  const theme=themedAt(p.y);
+  const canyon=canyonAt(p.y);
+  const bridge=canyon && canyon.y+canyon.span*.70;
+  const onBridge=bridge && Math.abs(bridge-p.y)<76;
+  const localTheme=theme?.district || theme?.id==="leisure"?theme:onBridge?{id:"canyon-bridge-"+canyon.index,bridge}:null;
+  const h=gallery?.y??(localTheme?localTheme.bridge??themedAltitude(localTheme):LEVELS[band].y);
+  const limit=lightDevice?83:125;
+  if(Math.abs(p.y-h)>(localTheme?69:46)) return [];
+  const cx=chunkCoord(p.x),cz=chunkCoord(p.z);
+  const bodies=[];
+  const heading=state.yaw+(interior?.building.heading??0);
+  const forwardX=-Math.sin(heading),forwardZ=-Math.cos(heading);
+  for(let qx=cx-1;qx<=cx+1;qx++) for(let qz=cz-1;qz<=cz+1;qz++){
+    if(Math.abs(p.x-qx*SIZE)>SIZE/2+limit || Math.abs(p.z-qz*SIZE)>SIZE/2+limit) continue;
+    const sector=sectors.get(chunkKey(qx,qz));
+    if(!sector?.detailed || (gallery && (qx!==gallery.cx || qz!==gallery.cz))) continue;
+    sector.walkers??=[];
+    const pathKey=localTheme?.id??(gallery?LEVELS.length+gallery.band*3+gallery.floor:band);
+    const routes=sector.walkers[pathKey]??=makeWalkers(sector,band,state.seed,gallery,localTheme);
+    for(const route of routes){
+      const time=now+route.offset;
+      const cycle=wrap(now*route.speed+route.offset,route.length*2);
+      const dir=cycle<route.length?1:-1;
+      const travel=dir===1?cycle:route.length*2-cycle;
+      const segment=route.segments.find(section=>travel<=section.end)??route.segments[route.segments.length-1];
+      const x=segment.x+segment.dx*(travel-segment.start),z=segment.z+segment.dz*(travel-segment.start);
+      const height=segment.y??h;
+      const dist=Math.hypot(x-p.x,z-p.z,height-p.y);
+      if(dist>limit || dist<1.6 || (x-p.x)*forwardX+(z-p.z)*forwardZ < -12) continue;
+      if(interior && roomContainsWalker(x,z)) continue;
+      const y=surface(x,z,height+.35);
+      if(y<height-.34 || collision(x,z,y+.12,y+1.62,.21)) continue;
+      const phase=Math.floor(wrap(time*route.speed*6.5,8));
+      bodies.push({x,y:y+.045,z,yaw:walkerYaw(dir*segment.dx,dir*segment.dz),dist,phase,kind:route.kind,pose:"walk"});
+    }
+  }
+  if(band===0 && !gallery){
+    for(const sector of sectors.values()) for(const [i,fire] of sector.fires.entries()){
+      const x=sector.ox+fire.x+(i%2?3:-2.3),z=sector.oz+fire.z+3.1;
+      const dist=Math.hypot(x-p.x,z-p.z,p.y);
+      if(dist>48 || (interior && roomContainsWalker(x,z))) continue;
+      bodies.push({x,y:.22,z,yaw:i%2?1.57:-.71,dist,kind:i%2,phase:0,pose:"rest"});
+    }
+  }
+  return bodies.sort((a,b)=>a.dist-b.dist).slice(0,walkerLimit);
+}
+function trafficPosition(phase){
+  const cycle=Math.floor(phase/trafficPeriod), offset=wrap(phase,trafficPeriod);
+  return cycle*trafficDistance+Math.min(offset,trafficQueue)/3+Math.max(0,offset-trafficQueue);
+}
+function trafficPhase(position){
+  const cycle=Math.floor(position/trafficDistance),offset=wrap(position,trafficDistance);
+  return cycle*trafficPeriod+Math.min(offset,trafficQueue/3)*3+Math.max(0,offset-trafficQueue/3);
+}
+function visibleCars(p,now){
+  const theme=themedAt(p.y);
+  const canyon=canyonAt(p.y);
+  if(canyon && p.y>canyon.y+canyon.span*.23 && p.y<canyon.top-45) return canyonTraffic(p,now,canyon);
+  if(theme?.district==="canyon") return canyonTraffic(p,now,{y:themedAltitude(theme),span:0,band:theme.band,index:theme.index});
+  if(p.y>RIDGE_Y+73 && p.y<RIDGE_Y+420) return canyonTraffic(p,now,{y:RIDGE_Y,span:274,band:TOP,index:0});
+  const max=lightDevice?650:910;
+  const heading=state.yaw+(interior?.building.heading??0);
+  const forwardX=-Math.sin(heading),forwardZ=-Math.cos(heading);
+  const band=levelAt(p.y);
+  const cars=[];
+  for(let layer=Math.max(0,band-1);layer<=Math.min(TOP,band+1);layer++){
+    for(const [id,lane] of airLanes.entries()){
+      const y=LEVELS[layer].y+lane.y;
+      if(Math.abs(y-p.y)>245) continue;
+      const along=lane.north?p.z:p.x,lateral=lane.north?p.x:p.z;
+      const center=chunkCoord(lateral-SIZE/2);
+      const dir=Math.sign(lane.speed);
+      for(let i=center-2;i<=center+2;i++){
+        const line=(i+.5)*SIZE+lane.offset;
+        const across=Math.abs(line-lateral);
+        if(across>max) continue;
+        const key=hash(state.seed+"/air/"+layer+"/"+lane.north+"/"+i);
+        const start=(key%trafficDistance)-trafficDistance*.4;
+        const time=now*Math.abs(lane.speed)+id*9;
+        const reach=Math.sqrt(max**2-across**2);
+        const first=Math.ceil((trafficPhase(dir*along-reach-start)-time)/trafficSpacing);
+        const last=Math.floor((trafficPhase(dir*along+reach-start)-time)/trafficSpacing);
+        for(let slot=first;slot<=last;slot++){
+          const way=dir*(trafficPosition(slot*trafficSpacing+time)+start);
+          const curve=way*.0065+key%11;
+          const side=line+2.6*Math.sin(curve);
+          const x=lane.north?side:way,z=lane.north?way:side;
+          const dx=x-p.x,dz=z-p.z;
+          const dist=Math.hypot(dx,y-p.y,dz);
+          if(dist<8 || dist>max) continue;
+          const ahead=dx*forwardX+dz*forwardZ;
+          if(ahead<-160 && dist>205) continue;
+          const heading=.0169*Math.cos(curve);
+          const yaw=Math.atan2(dir*(lane.north?heading:1),dir*(lane.north?1:heading));
+          const variant=hash(key+"/"+id+"/"+slot);
+          const kind=trafficKinds[variant%trafficKinds.length];
+          const type=trafficClasses[kind];
+          cars.push({x,y,z,dist,yaw,kind,tint:type.paint[(variant>>>6)%type.paint.length],priority:dist-Math.max(0,ahead)*.31});
+        }
+      }
+    }
+  }
+  return cars.sort((a,b)=>a.priority-b.priority).slice(0,webgl?trafficLimit:62);
+}
+function canyonTraffic(p,now,{y:altitude,span,band,index}){
+  const cars=[];
+  const near=chunkCoord(p.x);
+  const jets=span?[
+    {x:-22,y:span*.49,speed:62,space:86,kinds:[0,1,1,2]},
+    {x:23,y:span*.54,speed:-56,space:101,kinds:[1,2,2,3]},
+    {x:37,y:span*.62,speed:-24,space:119,kinds:[0,1,2]},
+    {x:1,y:span*.43,speed:19,space:188,kinds:[3,4,4]}
+  ]:[
+    {x:-25,y:-33,speed:45,space:51,kinds:[0,1,1,2]},
+    {x:23,y:32,speed:-28,space:68,kinds:[1,2,3]},
+    {x:1,y:-104,speed:-17,space:118,kinds:[3,4,4]}
+  ];
+  for(let cx=near-1;cx<=near+1;cx++) for(const [lane,jet] of jets.entries()){
+    const flow=now*jet.speed+hash(state.seed+"/canyon-lane/"+band+"/"+index+"/"+cx+"/"+lane)%701;
+    const first=Math.floor((p.z-740-flow)/jet.space),last=Math.ceil((p.z+740-flow)/jet.space);
+    for(let id=first;id<=last;id++){
+      const z=flow+id*jet.space;
+      const cz=chunkCoord(z);
+      if(!span && (shaftIn(state.seed,cx,cz) || atriumCell(state.seed,cx,cz,band,index))) continue;
+      const turn=z*.008+cx*.93+lane;
+      const x=cx*SIZE+jet.x+Math.sin(turn)*8.5,y=altitude+jet.y;
+      const dist=Math.hypot(x-p.x,y-p.y,z-p.z);
+      if(dist<8 || dist>810) continue;
+      const variant=hash(state.seed+"/canyon/"+cx+"/"+lane+"/"+id);
+      const kind=jet.kinds[variant%jet.kinds.length],type=trafficClasses[kind];
+      if(collision(x,z,y-type.h/2,y+type.h/2,type.w*.5)) continue;
+      const sign=Math.sign(jet.speed);
+      cars.push({x,y,z,kind,dist,yaw:Math.atan2(sign*.068*Math.cos(turn),sign),
+        tint:type.paint[(variant>>>6)%type.paint.length]});
+    }
+  }
+  return cars.sort((a,b)=>a.dist-b.dist).slice(0,trafficLimit);
+}
+function inhabit(now,p){
+  const band=levelAt(p.y);
+  if(now>=nextWalkUpdate || band!==walkerBand || walkerRoom!==interior || walkOriginX!==streamX || walkOriginZ!==streamZ){
+    pedestrians=orbitViewActive?[]:visibleWalkers(p,now);
+    walkerBand=band;
+    walkerRoom=interior;
+    walkOriginX=streamX;
+    walkOriginZ=streamZ;
+    nextWalkUpdate=now+(lightDevice?.067:.043);
+  }
+  flowingTraffic=orbitViewActive?[]:visibleCars(p,now);
+  nearbyFires=[];
+  if(band===0 && p.y<63){
+    for(const sector of sectors.values()) for(const fire of sector.fires){
+      const x=fire.x+sector.ox,z=fire.z+sector.oz;
+      if(Math.hypot(x-p.x,z-p.z)>105) continue;
+      const pulse=1+.22*Math.sin(now*11+x)+.16*Math.sin(now*17+z);
+      nearbyFires.push({x,z,pulse});
+    }
+  }
+  const powerLevel=THEMED_LEVELS.find(level=>level.id==="power");
+  powerBolts=Math.abs(themedAltitude(powerLevel)-p.y)<1100?activePowerBolts(p,now).slice(0,256):[];
+  if(!webgl) return;
+  powerMeshes.count=powerBolts.length;
+  for(const [i,bolt] of powerBolts.entries()){
+    turnMatrix.position.set(bolt.x-origin.x,bolt.y-origin.y,bolt.z-origin.z);
+    turnMatrix.rotation.set(0,bolt.yaw,bolt.roll,"YXZ");
+    turnMatrix.scale.set(.87,bolt.h,.87);
+    turnMatrix.updateMatrix();
+    powerMeshes.setMatrixAt(i,turnMatrix.matrix);
+    powerMeshes.setColorAt(i,trousers.setHex(bolt.color));
+  }
+  if(powerMeshes.count){
+    powerMeshes.instanceMatrix.needsUpdate=true;
+    powerMeshes.instanceColor.needsUpdate=true;
+  }
+  for(const poses of runnerBatches) for(const batch of poses) batch.count=0;
+  distantWalkers.forEach(item=>{item.visible=false;});
+  let near=0,distant=0;
+  turnMatrix.scale.set(1,1,1);
+  for(const person of pedestrians){
+    if(person.pose!=="rest" && (near>=detailedWalkers || person.dist>(lightDevice?25:43))){
+      const sprite=distantWalkers[distant++];
+      const direction=walkerSprite(person,camera.position.x+origin.x,camera.position.z+origin.z);
+      const variant=residentProfiles[person.kind];
+      sprite.material=walkerMaterials[Math.floor(person.phase/2)*8+direction];
+      sprite.scale.set(1.43*variant.width,2*variant.height,1);
+      sprite.position.set(person.x-origin.x,person.y-origin.y+.91*variant.height,person.z-origin.z);
+      sprite.visible=true;
+      continue;
+    }
+    const batch=runnerBatches[person.kind][person.pose==="rest"?8:person.phase];
+    turnMatrix.position.set(person.x-origin.x,person.y-origin.y,person.z-origin.z);
+    turnMatrix.rotation.set(0,person.yaw,0);
+    turnMatrix.updateMatrix();
+    batch.setMatrixAt(batch.count++,turnMatrix.matrix);
+    if(person.pose!=="rest") near++;
+  }
+  for(const poses of runnerBatches) for(const batch of poses){
+    if(batch.count) batch.instanceMatrix.needsUpdate=true;
+  }
+  flameBatches.forEach((batch,index)=>{
+    batch.count=0;
+    turnMatrix.rotation.set(0,now*.6+index*.8,Math.sin(now*9)*.12);
+    for(const fire of nearbyFires.slice(0,32)){
+      const h=fire.pulse*(index===0?1.27:.85);
+      turnMatrix.scale.set(index===0?1.38:.75,h,index===0?1.29:.68);
+      turnMatrix.position.set(fire.x-origin.x,.94+h/2-origin.y,fire.z-origin.z);
+      turnMatrix.updateMatrix();
+      batch.setMatrixAt(batch.count++,turnMatrix.matrix);
+    }
+    if(batch.count) batch.instanceMatrix.needsUpdate=true;
+  });
+  turnMatrix.rotation.set(0,0,0);
+  for(const batch of trafficBatches) batch.count=0;
+  trafficLights.count=0;
+  for(const data of flowingTraffic){
+    const type=trafficClasses[data.kind],batch=trafficBatches[data.kind];
+    const x=data.x-origin.x,y=data.y-origin.y,z=data.z-origin.z;
+    turnMatrix.position.set(x,y,z);
+    turnMatrix.rotation.y=data.yaw;
+    turnMatrix.scale.set(type.w,type.h,type.d);
+    turnMatrix.updateMatrix();
+    const slot=batch.count++;
+    batch.setMatrixAt(slot,turnMatrix.matrix);
+    const tier=neighboringTier(y,data.dist);
+    const haze=1-Math.exp(-(data.dist*.00055+tier*.97)*graphics.fog);
+    const shade=1-tier*.56;
+    batch.setColorAt(slot,trousers.setHex(data.tint).lerp(fogTone,haze).multiplyScalar(shade));
+    const sin=Math.sin(data.yaw),cos=Math.cos(data.yaw);
+    for(const end of [-1,1]){
+      const head=end>0;
+      const span=(data.dist>430?[0]:[-1,1]);
+      for(const side of span){
+        const width=side*type.w*.32,depth=end*type.d*.49;
+        turnMatrix.position.set(x+depth*sin+width*cos,y-.13*type.h,z+depth*cos-width*sin);
+        turnMatrix.scale.set((side?.22:.60)*type.w,.16*type.h,.28);
+        turnMatrix.updateMatrix();
+        const light=trafficLights.count++;
+        trafficLights.setMatrixAt(light,turnMatrix.matrix);
+        trafficLights.setColorAt(light,trousers.setHex(head?0xadf6ff:0xff785c).lerp(fogTone,haze*.72).multiplyScalar(shade));
+      }
+    }
+  }
+  for(const batch of [...trafficBatches,trafficLights]){
+    if(!batch.count) continue;
+    batch.instanceMatrix.needsUpdate=true;
+    batch.instanceColor.needsUpdate=true;
+  }
+}

@@ -1,0 +1,343 @@
+let journey=null,recall=null,floorTrip=null,trainVisual=null;
+const trainParts=[
+  [0,1.10,0,17.4,2.1,5.25,0x596a76,MAT.steel],
+  [0,2.55,0,15.9,1.13,5.3,0x80a7ae,MAT.glass],
+  [0,3.39,0,16.3,.57,5.34,0x617680,MAT.steel],
+  [0,2.53,-2.69,15.65,.22,.11,0xf8c98d,MAT.light],
+  [0,2.53,2.69,15.65,.22,.11,0x9fe5e7,MAT.light],
+  [-8.75,1.07,0,.24,.71,3.40,0xff8167,MAT.light],
+  [8.75,1.07,0,.24,.71,3.40,0xb7f5fd,MAT.light]
+];
+const trainGroup=new THREE.Group();
+if(webgl){
+  for(const offset of [0,-19.2,-38.4]) for(const [x,y,z,w,h,d,color,mat] of trainParts){
+    const part=new THREE.Mesh(hullMesh,new THREE.MeshBasicMaterial({color}));
+    part.position.set(x+offset,y,z);
+    part.scale.set(w,h,d);
+    trainGroup.add(part);
+  }
+  scene.add(trainGroup);
+}
+trainGroup.visible=false;
+
+function transportAt(p=state.player){
+  if(interior || state.flying || journey) return null;
+  const atShuttle=pier=>pier && Math.abs(p.y-pier.y)<1.9 && distances(p,pier.board)<10;
+  if(p.y>=ORBIT_EDGE){
+    const station=nearbyStationDeck(p);
+    if(!station || !orbitPressurized(p)) return null;
+    if(atShuttle(station.shuttlePier)) return {kind:"shuttle",station,pier:station.shuttlePier};
+    const pad=station.pad;
+    return Math.abs(p.x-pad.x)<pad.w/2 && Math.abs(p.z-pad.z)<pad.d/2?{kind:"orbit",station,...pad}:null;
+  }
+  const cx=chunkCoord(p.x),cz=chunkCoord(p.z);
+  const sector=sectors.get(chunkKey(cx,cz));
+  if(!sector) return null;
+  if(atShuttle(sector.shuttleDock)) return {kind:"shuttle",pier:sector.shuttleDock};
+  const band=levelAt(p.y),y=LEVELS[band].y;
+  const plan=sector.plans[band],dock=plan.dock;
+  const pad={x:sector.ox+dock.x,y:y+.14,z:sector.oz+dock.z,dock,band,cx,cz};
+  if(Math.abs(p.y-pad.y)<1.9 && Math.abs(p.x-pad.x)<=dock.w/2 && Math.abs(p.z-pad.z)<=dock.d/2){
+    return {kind:"pad",...pad,spaceport:band===TOP && Boolean(sector.shaft)};
+  }
+  for(const place of sector.themeDocks){
+    if(Math.abs(p.y-place.y)<1.9 && Math.abs(p.x-place.x)<=place.w/2 && Math.abs(p.z-place.z)<=place.d/2){
+      return {kind:"pad",...place,band,cx,cz};
+    }
+  }
+  for(const {pad,walkIn} of sector.deckEntrances[band]){
+    if(!walkIn && Math.abs(p.y-pad.y)<1.9 && Math.abs(p.x-pad.x)<=pad.w/2 && Math.abs(p.z-pad.z)<=pad.d/2){
+      return {kind:"pad",...pad,band,cx,cz,deckTower:true};
+    }
+  }
+  const station={x:sector.ox+STOP_X,y:y+RAIL_Y,z:sector.oz+STOP_Z,band,cx,cz};
+  if(!plan.complex && Math.abs(p.y-station.y)<1.25 && Math.abs(p.x-station.x)<25 && Math.abs(p.z-station.z)<11){
+    return {kind:"rail",...station};
+  }
+  return null;
+}
+
+function segmentClear(a,b,hit){
+  const count=Math.ceil(Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)/2.4);
+  for(let i=0;i<=count;i++){
+    const t=i/Math.max(1,count),y=lerp(a.y,b.y,t);
+    if(hit(lerp(a.x,b.x,t),lerp(a.z,b.z,t),y)) return false;
+  }
+  return true;
+}
+
+function approachPlan(pad,hit){
+  const land={x:pad.x,y:pad.y+landHeight,z:pad.z};
+  const heights=pad.deckTower?[38,20,9,65,112,185,300]:[63,117,185,300,388];
+  for(const height of heights){
+    const approach={...land,y:land.y+height};
+    if(!segmentClear(approach,land,hit)) continue;
+    for(let i=0;i<16;i++){
+      const a=Math.PI+i*Math.PI/8;
+      const far={x:land.x+Math.sin(a)*332,y:approach.y+(pad.deckTower?0:28),z:land.z+Math.cos(a)*332};
+      if(segmentClear(far,approach,hit)) return [far,approach,land];
+    }
+  }
+  return null;
+}
+
+function callShip(pad){
+  if(recall){
+    notify("Аэрокар уже на подлёте");
+    return;
+  }
+  if(distances(state.ship,pad)<10 && Math.abs(state.ship.y-pad.y-landHeight)<4){
+    notify("Аэрокар уже на площадке");
+    return;
+  }
+  const clear=(x,z,y)=>collision(x,z,y-.72,y+.72,1.2);
+  let points;
+  if(pad.kind==="orbit"){
+    const land={x:pad.x,y:pad.y+landHeight,z:pad.z};
+    const approach={...land,y:land.y+12,z:land.z+102};
+    const far={...land,y:land.y+23,z:land.z+412};
+    if(segmentClear(far,approach,clear) && segmentClear(approach,land,clear)) points=[far,approach,land];
+  }else points=approachPlan(pad,clear);
+  if(!points){
+    notify("Диспетчер не нашёл свободный заход. Вызови аэрокар с соседней площадки.");
+    return;
+  }
+  const previous={...state.ship};
+  const yaw=Math.atan2(points[0].x-pad.x,points[0].z-pad.z);
+  state.ship={...points[0],yaw};
+  recall={points,previous,yaw,started:performance.now()};
+  notify("Аэрокар вызван · посадка через 8 с");
+}
+
+function updateRecall(now){
+  if(!recall) return;
+  const {points,started,yaw}=recall;
+  const t=(now-started)/1000;
+  const horizontal=t<5.4;
+  const a=points[horizontal?0:1],b=points[horizontal?1:2];
+  const pct=smoothstep(0,horizontal?5.4:2.6,horizontal?t:t-5.4);
+  Object.assign(state.ship,{x:lerp(a.x,b.x,pct),y:lerp(a.y,b.y,pct),z:lerp(a.z,b.z,pct),yaw});
+  if(t>=8){
+    recall=null;
+    notify("Аэрокар сел на площадку");
+    save();
+  }
+}
+
+function railDestinations(stop){
+  return [-1,1].flatMap(dir=>{
+    const candidates=[];
+    for(let i=1;i<=9 && candidates.length<2;i++){
+      const cx=stop.cx+i*dir;
+      if(complexAt(state.seed,cx,stop.cz,stop.band)) continue;
+      candidates.push({...stop,cx,x:cx*SIZE+STOP_X,dir});
+    }
+    return candidates;
+  });
+}
+
+function startTrain(stop,destination){
+  journey={kind:"rail",start:stop,end:destination,started:performance.now(),duration:4.7+Math.min(4,Math.abs(destination.cx-stop.cx)*.92)};
+  closePanel(false);
+  resetInput();
+}
+
+function hyperliftDestination(shaft,band,theme){
+  const cx=chunkCoord(shaft.x),cz=chunkCoord(shaft.z);
+  const sectorAt=(x,z)=>sectors.get(chunkKey(x,z))??buildSector(state.seed,x,z,false);
+  if(!theme){
+    const sector=sectorAt(cx,cz),{dock}=sector.plans[band];
+    return {x:sector.ox+dock.x,y:LEVELS[band].y+.14,z:sector.oz+dock.z};
+  }
+  for(let distance=0;distance<=2;distance++){
+    for(let dx=-distance;dx<=distance;dx++) for(let dz=-distance;dz<=distance;dz++){
+      if(Math.max(Math.abs(dx),Math.abs(dz))!==distance) continue;
+      const dock=sectorAt(cx+dx,cz+dz).themeDocks.find(d=>d.theme===theme.id);
+      if(dock) return dock;
+    }
+  }
+  return null;
+}
+function canyonDestination(pad){
+  const band=pad.band;
+  const cx=chunkCoord(pad.x),cz=chunkCoord(pad.z);
+  const index=band===TOP?"surface":canyonAt(pad.y)?.index??0;
+  for(let distance=0;distance<=2;distance++){
+    const candidates=[];
+    for(let dx=-distance;dx<=distance;dx++) for(let dz=-distance;dz<=distance;dz++){
+      if(Math.max(Math.abs(dx),Math.abs(dz))!==distance) continue;
+      const x=cx+dx,z=cz+dz;
+      const sector=sectors.get(chunkKey(x,z))??buildSector(state.seed,x,z,false);
+      candidates.push(...sector.themeDocks.filter(d=>d.band===band && d.canyon===index));
+    }
+    if(candidates.length) return candidates.sort((a,b)=>distances(a,pad)-distances(b,pad))[0];
+  }
+  return null;
+}
+
+function startHyperlift(pad,band,theme=null,destination=null){
+  const shaft=nearestShaft(state.seed,pad);
+  const end=destination??hyperliftDestination(shaft,band,theme);
+  if(!end) return;
+  journey={kind:"hyper",start:pad,end,shaft,band,title:destination?"Причал над каньоном":theme?.title??LEVELS[band].title,started:performance.now(),
+    duration:4.2+Math.min(2.3,Math.abs(end.y-pad.y)/22000)};
+  closePanel(false);
+  resetInput();
+}
+
+function startFloorTrip(floor){
+  const {building}=interior;
+  if(building.sections && !building.sections.some(section=>section.includes(interior.floor) && section.includes(floor))) return;
+  if(floor===interior.floor){closePanel(true);return;}
+  const wait=.48+Math.min(.62,Math.abs(floor-interior.floor)*.021);
+  floorTrip={building,floor,ends:performance.now()+wait*1000};
+  closePanel(false);
+  resetInput();
+}
+
+function showTransit(label,detail,pct){
+  const el=$("journey");
+  el.hidden=!label;
+  if(!label) return;
+  const title=$("journey-label"),subtitle=$("journey-detail");
+  if(title.textContent!==label) title.textContent=label;
+  if(subtitle.textContent!==detail) subtitle.textContent=detail;
+  $("journey-progress").value=pct;
+}
+
+function updateFloorTrip(now){
+  if(!floorTrip) return;
+  const {building,floor,ends}=floorTrip;
+  if(now>=ends){
+    floorTrip=null;
+    showTransit("");
+    openBuilding(building,floor,true);
+    return;
+  }
+  showTransit("Гиперлифт здания","Этаж "+(floor+1),clamp(1-(ends-now)/1100,0,1));
+}
+
+function sampleJourney(j,t){
+  const {start,end}=j;
+  if(j.kind==="shuttle") return sampleShuttle(j,t);
+  if(j.kind==="hyper"){
+    const y=lerp(start.y+19,end.y+19,smoothstep(0,1,t));
+    return {x:j.shaft.x,y,z:j.shaft.z,train:null,yaw:0,pitch:end.y>start.y?.18:-.18,label:"Межъярусный гиперлифт"};
+  }
+  const dir=j.end.dir,board=.34;
+  const trainX=t<board?lerp(start.x-dir*245,start.x,smoothstep(0,board,t)):
+    lerp(start.x,end.x,smoothstep(board,1,t));
+  const train={x:trainX,y:start.y-.24,z:start.cz*SIZE+RAIL_Z,dir};
+  if(t<board){
+    const player=state.player;
+    const yaw=Math.atan2(player.x-train.x,player.z-train.z);
+    const remaining=Math.abs(train.x-j.end.x)-Math.abs(j.end.x-j.start.x);
+    return {...player,train,yaw,pitch:-.025,label:"Поезд подходит к платформе",remaining};
+  }
+  return {x:trainX-dir*25,y:train.y+8.8,z:train.z-13,train,yaw:-dir*Math.PI*.65,pitch:-.19,label:"Поезд · квартал "+end.cx};
+}
+
+function updateJourney(now){
+  if(!journey) return null;
+  const t=clamp((now-journey.started)/(journey.duration*1000),0,1);
+  if(t===1){
+    const {end,kind,title}=journey;
+    state.player={x:end.x,y:end.y,z:end.z};
+    if(end.theme || end.canyon!==undefined || kind==="shuttle"){state.yaw=end.yaw;state.pitch=.06;}
+    safeWalk={...state.player};
+    onGround=true;
+    fall=0;
+    journey=null;
+    showTransit("");
+    stream(end.x,end.y,end.z);
+    survey();
+    updateHUD();
+    notify(kind==="hyper" || kind==="shuttle"?"Прибытие · "+title:"Прибытие · квартал "+end.cx+" / "+end.cz);
+    save();
+    return null;
+  }
+  const p=sampleJourney(journey,t);
+  const detail=journey.kind==="shuttle"?orbitalHeight(p.y)+" · "+journey.title:journey.kind==="hyper"?
+    Math.round(p.y).toLocaleString("ru-RU")+" м · "+journey.title:
+    Math.round(p.remaining??Math.abs(journey.end.x-p.train.x)).toLocaleString("ru-RU")+" м до станции";
+  showTransit(p.label,detail,t);
+  return p;
+}
+
+function renderRail(train){
+  trainVisual=train;
+  trainGroup.visible=Boolean(train);
+  if(!train) return;
+  trainGroup.position.set(train.x-origin.x,train.y-origin.y,train.z-origin.z);
+  trainGroup.rotation.y=train.dir>0?0:Math.PI;
+}
+
+function transportPanel(body){
+  const location=transportAt();
+  if(!location){
+    body.textContent="Подойди к посадочной площадке или к платформе поезда.";
+    return;
+  }
+  const list=document.createElement("div");
+  list.className="transport-list";
+  const action=(title,detail,run)=>{
+    const button=document.createElement("button");
+    const text=document.createElement("strong"),sub=document.createElement("small");
+    text.textContent=title;
+    sub.textContent=detail;
+    button.append(text,sub);
+    button.addEventListener("click",run);
+    list.append(button);
+  };
+  if(location.kind==="shuttle"){
+    const {station,pier}=location;
+    const distance=station?orbitDistance:distances;
+    const sites=nearbyOrbit(pier,station?1:2).sort((a,b)=>distance(a,pier)-distance(b,pier));
+    if(station){
+      action("Шаттл · Космопорт Гребня","Спуск на поверхность",()=>startShuttle(portNear(pier),station,true));
+      for(const site of sites.filter(s=>s.id!==station.id && orbitDistance(s,station)<=STATION_VIEW_RANGE)){
+        action("Шаттл · "+site.title,orbitalHeight(site.y),()=>startStationShuttle(station,site));
+      }
+    }else{
+      const routes=[...ORBIT_NAMES.map((_,type)=>sites.find(site=>site.type===type && aboveRidge(site.y)<540000)),
+        sites.find(site=>aboveRidge(site.y)>=560000)];
+      for(const site of routes.filter(Boolean)){
+        action("Шаттл · "+site.title,orbitalHeight(site.y),()=>startShuttle(pier,site));
+      }
+    }
+  }else if(location.kind==="orbit"){
+    action("Вызвать аэрокар","Заход через защитное поле и посадка в ангаре",()=>{
+      closePanel(true);
+      callShip(location);
+    });
+  }else if(location.kind==="pad"){
+    if(location.spaceport){
+      action("Причал шаттла","Отдельная площадка к югу от посадки",()=>closePanel(true));
+    }
+    action("Вызвать аэрокар","Аэрокар зайдёт издалека и сядет на эту площадку",()=>{
+      closePanel(true);
+      callShip(location);
+    });
+    if(!location.deckTower){
+      action("Гиперлифт · Причал над каньоном","Мост над воздушными трассами",()=>{
+        const dock=canyonDestination(location);
+        if(dock) startHyperlift(location,dock.band,null,dock);
+        else notify("На этом участке ближайшие причалы закрыты");
+      });
+    }
+    if(!location.deckTower || location.canyon!==undefined){
+      const destinations=[...LEVELS.map((level,band)=>({...level,band})),...THEMED_LEVELS.map(theme=>({...theme,y:themedAltitude(theme),theme}))];
+      for(const {band,y,title,theme} of destinations.sort((a,b)=>a.y-b.y)){
+        if(theme?location.theme===theme.id:!location.theme && location.canyon===undefined && band===location.band) continue;
+        action("Гиперлифт · "+title,Math.round(y).toLocaleString("ru-RU")+" м над основанием",()=>startHyperlift(location,band,theme));
+      }
+    }
+  }else{
+    for(const stop of railDestinations(location)){
+      action("Поезд · квартал "+stop.cx+" / "+stop.cz,
+        (stop.dir>0?"На восток":"На запад")+" · "+Math.abs(stop.x-location.x).toLocaleString("ru-RU")+" м",
+        ()=>startTrain(location,stop));
+    }
+  }
+  body.append(list);
+}

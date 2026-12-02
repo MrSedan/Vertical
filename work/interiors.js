@@ -1,0 +1,450 @@
+const interiorScene=new THREE.Scene();
+let interior=null;
+
+function entranceNear(p){
+  if(state.flying) return null;
+  if(p.y>=ORBIT_EDGE){
+    return nearbyStationDeck(p)?.entries.find(entry=>distances(p,entry)<5.8)??null;
+  }
+  const band=levelAt(p.y);
+  const sector=sectors.get(chunkKey(chunkCoord(p.x),chunkCoord(p.z)));
+  if(!sector || state.flying) return null;
+  const entries=[...sector.entrances[band],...sector.deckEntrances[band]];
+  let nearest=null,distance=5.8;
+  for(const entry of entries){
+    if(Math.abs(p.y-entry.y)>2) continue;
+    const approach=distances(p,entry);
+    if(approach<distance){nearest=entry;distance=approach;}
+  }
+  return nearest;
+}
+
+function openBuilding(building,floor=building.entryFloor??0,fromLift=false){
+  const entryFloor=building.entryFloor??0;
+  const outsideYaw=interior?.outsideYaw??state.inside?.outsideYaw??state.yaw;
+  discardRoom();
+  const simple=building.band===0 && building.type<0;
+  const orbital=building.orbit,program=building.program;
+  const station=[2,7,20].includes(building.type);
+  const prison=building.type===9;
+  const industrial=[1,6,8,10,14,15,21].includes(building.type) || building.band===1 || building.band===2;
+  const megablock=building.type===18;
+  const isExit=building.doors?.some(door=>door.floor===floor)??floor===entryFloor;
+  const civic=building.type===3 || building.type===17;
+  const use=megablock?(isExit?"street":["homes","work","services"][floor%3])
+    :industrial?"work":station?"transit":civic?"garden":floor===entryFloor?"lobby":
+      ["homes","work","services"][hash(building.id+"/"+floor)%3];
+  const type=station?0:industrial?1:civic?2:simple?3:hash(building.id)%4;
+  const tones=[0x516a78,0x775f4c,0x66766d,0x776b66];
+  const wall=orbital?0x455b70:prison?0x48515b:tones[type], metal=orbital?0x344653:prison?0x303c49:[0x435361,0x5f554d,0x50645e,0x514b4c][type];
+  const light=orbital?0x9fe5fa:prison?0xc0e4ea:station?0xa9dfe4:industrial?0xffbe83:0xffd49d;
+  const size=building.large?.84:simple?.57:.83;
+  const section=building.section?.find(part=>floor<=part.until);
+  const w=Math.max(14,(section?.w??building.w)*size),d=Math.max(17,(section?.d??building.d)*size);
+  const h=program?districtRoomHeight(program,floor):orbital?10.3:megablock || building.type===21?7.55:simple?3.85:5.25;
+  const width=w/2,depth=d/2;
+  const lift={x:Math.min(megablock?9.8:5.4,width-2.7),z:depth-7.9};
+  const front=depth-1.6;
+  const boxes=[],obstacles=[];
+  const add=(x,y,z,w,h,d,color,material,solid=false,shape="",angle=0)=>{
+    boxes.push({x,y,z,w,h,d,color,material,shape,angle,roll:0,storey:0});
+    if(solid) obstacles.push({x,z,w,d});
+  };
+  add(0,-.24,0,w+.3,.48,d+.3,metal,MAT.deck);
+  add(0,h,0,w+.3,.6,d+.3,wall,MAT.steel);
+  const sill=orbital?.86:prison?2.04:simple?1.24:1.04,
+    header=program?Math.min(h-.55,floor===0?h*.72:h*.76):orbital?7.2:prison?2.94:simple?2.54:3.72;
+  for(const x of [-width,width]){
+    add(x,sill/2,0,.42,sill,d,wall,MAT.concrete);
+    add(x,(h+header)/2,0,.42,h-header,d,wall,MAT.concrete);
+    for(let i=0;i<=Math.ceil(d/6.7);i++){
+      const z=lerp(-depth,depth,i/Math.ceil(d/6.7));
+      add(x,(header+sill)/2,z,.49,header-sill,.45,metal,MAT.steel);
+    }
+    add(x,sill,0,.67,.085,d,metal,MAT.steel);
+  }
+  add(0,h/2,depth,w,h,.42,wall,MAT.concrete);
+  if(simple){
+    add(0,h/2,-depth,w,h,.42,wall,MAT.concrete);
+  }else{
+    add(0,sill/2,-depth,w,sill,.42,wall,MAT.concrete);
+    add(0,(h+header)/2,-depth,w,h-header,.42,wall,MAT.concrete);
+    for(let i=0;i<=Math.ceil(w/7);i++){
+      const x=lerp(-width,width,i/Math.ceil(w/7));
+      add(x,(header+sill)/2,-depth,.52,header-sill,.49,metal,MAT.steel);
+    }
+    add(0,sill,-depth,w,.085,.67,metal,MAT.steel);
+  }
+
+  const doorway=isExit?0x527783:metal;
+  add(0,1.39,depth-.25,3,2.77,.16,doorway,MAT.steel);
+  if(isExit){
+    add(0,2.92,depth-.36,3.2,.27,.11,light,MAT.light);
+    add(0,3.36,depth-.36,2.55,.47,.12,0xffffff,MAT.sign+14);
+  }
+  if(building.floors>1){
+    add(lift.x,.09,lift.z,2.75,.18,2.5,0xa0a5a2,MAT.grating);
+    add(lift.x+1.1,1.51,lift.z,.38,3,2.85,wall,MAT.steel,true);
+    add(lift.x+.89,1.47,lift.z,.13,.43,.48,light,MAT.light);
+    add(lift.x,3.31,lift.z,2.56,.23,2.68,light,MAT.light);
+    if(!simple) add(lift.x+.89,2.43,lift.z,.13,.45,1.71,0xffffff,MAT.sign+13);
+  }
+  const rng=randomFor(state.seed,building.cx,building.cz,building.id+"/inside/"+floor);
+  if(program){
+    furnishCityRoom(add,w,d,h,building,floor,wall,metal,light,rng);
+  }else if(orbital){
+    furnishOrbitRoom(add,w,d,h,building.use,wall,metal,light,rng);
+  }else if(megablock || building.type===20 || building.type===21 || (building.w>41 && building.type<0)){
+    furnishLargeFloor(add,w,d,h,use,wall,metal,light,rng);
+  }else if(building.type>=8){
+    if(building.type===11){
+      add(0,.35,-depth+5,Math.min(w-4,27),.7,7,0x854d6c,MAT.deck);
+      add(0,3.8,-depth+4,Math.min(w-4,27),.18,1.8,0xffbbd0,MAT.light);
+      for(const x of [-width*.47,width*.47]) for(const z of [-8,-3,2,7]){
+        add(x,.47,z,6,.94,1.9,0x68435e,MAT.steel,true);
+      }
+    }else if(building.type===12){
+      add(0,.07,-7,Math.min(w-3,19),.14,15,0x61516e,MAT.deck);
+      for(const s of [-1,1]) add(s*width*.58,3.8,-7,1,.33,15,s<0?0xe591e7:0x84e8f0,MAT.light);
+    }else if(building.type===13){
+      add(-width*.55,.56,-4,2.4,1.12,Math.min(d-8,20),0x6a4562,MAT.steel,true);
+      add(-width*.55,1.2,-4,2.7,.16,Math.min(d-8,20),0xffb98a,MAT.light);
+      for(const z of [-9,-3,3]) add(width*.49,.45,z,3.2,.9,2.6,0x805666,MAT.steel,true);
+    }else if(prison){
+      const hall=5.8,cellW=width-hall-.55;
+      if(floor===entryFloor){
+        const z=4;
+        for(const s of [-1,1]){
+          const x=s*(hall+cellW*.43);
+          add(x,.76,z,cellW*.77,1.52,4.7,0x566270,MAT.steel,true);
+          add(x,1.69,z-.21,cellW*.69,.32,4.55,0x7794a1,MAT.glass);
+          add(x,2.18,z,cellW*.78,.15,4.82,light,MAT.light);
+        }
+      }
+      for(const side of [-1,1]){
+        const divider=side*(hall+cellW/2);
+        for(let z=-depth+7;z<depth-15;z+=7.8){
+          if(floor===entryFloor && z>-.5) break;
+          add(divider,1.66,z-3.65,cellW,3.32,.37,0x53616b,MAT.concrete,true);
+          add(divider,1.02,z+3.45,cellW,2.04,.34,0x56616b,MAT.steel,true);
+          obstacles.push({x:side*hall,z,w:.24,d:7.3});
+          for(let offset=-3.27;offset<3.32;offset+=.64){
+            add(side*(hall-.08),1.66,z+offset,.18,3.29,.17,0x758693,MAT.steel);
+          }
+          for(const y of [.23,1.15,3.26]) add(side*(hall-.19),y,z,.21,.17,7.3,metal,MAT.steel);
+          const bunk=side*(width-2.2);
+          for(const y of [.52,1.75]){
+            add(bunk,y,z-.7,2.2,.22,4.85,0x4c5f6b,MAT.steel,true);
+            add(bunk,y+.16,z-.74,1.74,.22,4.39,0x92918b,MAT.deck);
+          }
+          add(side*(width-2.8),.64,z+2,1.3,1.28,1.7,0x697980,MAT.steel,true);
+          add(side*(hall-.23),3.49,z+.9,.19,.32,1.1,0xde8f7e,MAT.light);
+        }
+      }
+      add(0,.028,-3,3.1,.052,d-12,0x566c76,MAT.deck);
+    }else if(building.type>=14){
+      for(const side of [-1,1]) for(const z of [-depth*.57,-depth*.22,depth*.13]){
+        const x=side*width*.55;
+        if(building.type===14){
+          add(x,1.26,z,6.6,2.52,5.8,0x537a83,MAT.steel,true,"tank");
+          add(x,2.59,z,6.32,.16,5.48,0x8ddfd4,MAT.light,false,"rotunda");
+        }else if(building.type===15){
+          add(x,.91,z,7.1,1.82,5.2,0xa78463,MAT.steel,true,"propCargo");
+          add(x,2.59,z,5.3,1.31,4.88,0x706860,MAT.steel,false,"propCargo");
+        }else if(building.type===16 || building.type===18){
+          const trim=building.type===16?0xf0abd4:0xf4c885;
+          add(x,.63,z,6.6,1.26,4.2,0x6a565a,MAT.steel,true);
+          add(x,3.54,z,7.7,.74,5.3,0x9b6b72,MAT.steel,false,"canopy");
+          for(const s of [-1,1]) add(x+s*3.1,1.65,z,.24,3.3,.28,metal,MAT.steel);
+          add(x,3.28,z+2.42,6.4,.15,.13,trim,MAT.light);
+        }else if(building.type===17){
+          add(x,.40,z,7.72,.80,5.2,0x577065,MAT.steel,true);
+          for(const dx of [-2,0,2]) add(x+dx,1.62,z,1.82,1.69,3.7,0x8daf78,MAT.foliage,false,"vault");
+        }else{
+          add(x,.57,z,5.2,1.14,2.66,0x52667d,MAT.steel,true);
+          add(x,1.25,z,4.2,.23,1.78,0xb0ccf6,MAT.light);
+        }
+      }
+      if(building.type===19){
+        add(0,.57,-depth*.54,7,1.14,6,0x51677e,MAT.steel,true,"rotunda");
+        add(0,2.53,-depth*.54,3.6,2.53,7.1,0x829cb6,MAT.steel,true,"tank");
+      }
+    }else{
+      for(const s of [-1,1]){
+        add(s*width*.53,1.2,-6,5.5,2.4,11,0x405b68,MAT.steel,true);
+        add(s*width*.53,2.45,-6,5.3,.18,2.6,building.type===10?0xacd4ff:0xb8ce87,MAT.light);
+      }
+    }
+  }else if(building.type===0 && width>13){
+    for(const side of [-1,1]) for(const z of [-depth*.59,-depth*.19,depth*.18]){
+      const x=side*width*.43;
+      add(x,1.03,z,5.6,2.06,4.0,0x645047,MAT.steel,true);
+      add(x,2.19,z,6,.29,4.45,0x8e6d53,MAT.steel);
+      add(x,3.54,z,7.36,.63,5.21,side<0?0x926863:0x688080,MAT.steel,false,"canopy");
+      add(x,3.19,z+2.42,6.45,.14,.12,light,MAT.light);
+      for(const dx of [-2.4,2.4]) add(x+dx,2.60,z-1.6,.15,1.45,.14,metal,MAT.steel);
+    }
+  }else if(station && width>12){
+    const platformX=width*.43,platformZ=-depth*.36;
+    add(platformX,.22,platformZ,Math.min(width*.7,15),.44,Math.min(depth*.6,26),0x52636c,MAT.grating);
+    add(platformX,2.05,platformZ,4.1,2.39,8.2,0xa7bbc0,MAT.steel,true,"shuttle");
+    for(const s of [-1,1]) add(platformX+s*4.2,.53,platformZ,.27,.12,11,light,MAT.light);
+    add(-width*.45,3.93,-depth*.30,6.1,.12,2.5,0xffffff,MAT.sign+6);
+  }else if(simple){
+    const x=-width+2.3,z=-depth+4;
+    add(x,.36,z,2.6,.31,4.3,0x71624e,MAT.steel,true);
+    add(x,.60,z+.51,2.45,.18,2.45,0x705459,MAT.grating);
+    add(x,.62,z-1.39,1.42,.25,.60,0xa49788,MAT.deck);
+  }else if(width>12){
+    for(const side of [-1,1]){
+      add(side*width*.5,1.73,-depth*.19,.28,3.46,6.4,0x54636b,MAT.glass,true);
+      add(side*width*.5,3.38,-depth*.19,.40,.41,6.47,light,MAT.light);
+    }
+  }
+  if(!program) for(let z=depth-3;z>-depth+1;z-=simple?5.4:7.8){
+    add(0,h-.37,z,Math.min(w-3,13),.16,.52,light,MAT.light);
+  }
+  const sideItem=(x,z,large)=>{
+    if(station){
+      add(x,.33,z,2.3,.65,large?6.2:3.3,0x617488,MAT.steel,true);
+      add(x+.84,.80,z,.35,.55,large?6.1:3.2,0x84959c,MAT.steel);
+      add(x,3.61,z,1.42,.59,3.4,0xffffff,MAT.sign+6);
+    }else if(industrial || building.type===0){
+      const size=large?3.15:2.2;
+      add(x,1.02,z,size,2.02,size*.82,wall,MAT.steel,true);
+      add(x,2.19,z,size*.88,.28,size*.72,0xaa906c,MAT.steel);
+      add(x,1.33,z-size*.43,size*.67,.21,.08,light,MAT.light);
+    }else if(civic){
+      add(x,.42,z,2.7,.84,3.2,0x62676b,MAT.concrete,true);
+      add(x,1.28,z,.43,1.7,.53,0x73684f,MAT.steel);
+      add(x,2.51,z,2.3,2.25,2.5,0x778e6c,MAT.foliage,false,"flare");
+    }else{
+      add(x,.66,z,2.65,1.32,3.4,metal,MAT.steel,true);
+      add(x-.22,1.55,z,.55,.44,2.2,0x8db3ba,MAT.glass);
+    }
+  };
+  if(!program && !orbital && !prison && !megablock && building.type!==21 && building.type!==20 && !(building.w>41 && building.type<0)){
+    for(const s of [-1,1]){
+      for(let i=0,z=-depth+4;z<depth-11;z+=7.7,i++){
+        const side=s*(width-3.1-rng()*1.1);
+        sideItem(side,z,i%2===0);
+        if(!simple) add(s*(width-.31),header+.15,z,.085,.20,4.2,light,MAT.light);
+      }
+    }
+    if(!simple){
+      const back=-depth+2.6;
+      add(0,.35,back,Math.min(w*.67,27),.7,3.0,0x626c70,MAT.steel,true);
+      for(const s of [-1,1]) add(s*w*.34,1.95,-depth+.29,.37,3.9,.37,light,MAT.light);
+    }
+  }
+  const sector={mesh:new THREE.Group(),bands:[boxes,[],[],[],[],[],[]]};
+  if(webgl){
+    drawBands(sector,0);
+    interiorScene.add(sector.mesh);
+  }
+  interior={building,floor,sector,boxes,obstacles,lift,width,height:h,depth,front,p:{x:fromLift?lift.x-.8:0,y:0,z:fromLift?lift.z:depth-2.1},
+    outsideYaw};
+  state.inside={id:building.id,cx:building.cx,cz:building.cz,band:building.band,floor,orbit:building.orbit,outsideYaw:interior.outsideYaw};
+  resetInput();
+  state.yaw=0;
+  state.pitch=0;
+  updateHUD();
+  save();
+}
+
+function furnishLargeFloor(add,w,d,h,use,wall,metal,light,rng){
+  const half=w/2,end=d/2;
+  for(const s of [-1,1]) for(let z=-end+10;z<end-13;z+=w>95?14:11){
+    const x=s*half*.59,span=Math.min(half*.56,21);
+    if(use==="street"){
+      const tint=[0xa98668,0x748e86,0x9a6970][Math.floor(rng()*3)];
+      add(x,.74,z,span,1.48,6.1,metal,MAT.steel,true);
+      add(x,h*.58,z,span+1.5,.9,8.4,tint,MAT.steel,false,"canopy");
+      add(x,h*.52,z+4,span*.88,.24,.25,light,MAT.light);
+      for(const post of [-1,1]) add(x+post*span*.44,h*.27,z-2,.35,h*.54,.47,wall,MAT.steel,true);
+    }else if(use==="homes"){
+      add(x,1.8,z,span,3.6,.31,wall,MAT.concrete,true);
+      add(x+s*span*.4,1.8,z+3.1,.37,3.6,6.3,wall,MAT.concrete,true);
+      add(x+s*span*.22,.48,z+3.7,2.5,.96,1.5,0xa18b69,MAT.steel,true);
+      add(x,3.83,z,span*.72,.16,.28,light,MAT.light);
+    }else if(use==="work"){
+      add(x,1.55,z,span*.85,3.1,6.9,wall,MAT.steel,true,rng()<.5?"tank":"oct");
+      add(x,3.18,z,span*.69,.28,6.15,0x9a7652,MAT.steel);
+      add(x,2.10,z+3.48,span*.51,.32,.13,light,MAT.light);
+      add(x,h-.90,z,1.6,.73,10.8,0x6d7978,MAT.steel);
+    }else{
+      add(x,.51,z,span*.78,1.02,4.2,metal,MAT.steel,true);
+      add(x+s*span*.14,1.26,z,span*.35,.49,2.3,0x829fa8,MAT.glass);
+      if(use==="services" && rng()>.47) add(x,2.89,z-2.22,span*.67,3.1,.37,wall,MAT.concrete,true);
+    }
+    const edge=s*Math.min(6,half*.30);
+    add(edge,.021,z,1.2,.04,8,light,MAT.deck);
+  }
+  if(use==="street"){
+    const plaza=-end*.12;
+    add(0,.026,plaza,18,.052,17,0x597781,MAT.deck);
+    for(const side of [-1,1]){
+      const x=side*12.5;
+      for(const z of [plaza-16,plaza+16]){
+        add(x,.64,z,8.7,1.28,7.3,0x65727a,MAT.steel,true);
+        add(x,3.8,z,9.3,.52,8.6,side<0?0x9a6b75:0x688d85,MAT.steel,false,"canopy");
+        for(const offset of [-3.6,3.6]) add(x+offset,1.96,z-2.6,.37,3.9,.37,metal,MAT.steel,true);
+        add(x,3.56,z+4.25,8.15,.17,.22,side<0?0xffba87:0x9edbcf,MAT.light);
+      }
+      add(side*8.85,2.4,plaza,.55,4.8,1.05,wall,MAT.steel,true);
+      add(side*8.52,3.55,plaza,.18,2.2,2.1,0x9bc7ce,MAT.glass);
+      add(side*19,1.06,plaza,9,2.12,2.1,0x687b82,MAT.deck,true);
+    }
+  }
+  for(const z of [-end*.66,-end*.21,end*.24]){
+    add(0,h-.68,z,Math.min(w-3,36),.23,1.08,metal,MAT.steel);
+    add(0,h-.84,z,Math.min(w-4,33),.13,.53,light,MAT.light);
+  }
+}
+
+function furnishOrbitRoom(add,w,d,h,use,wall,metal,light,rng){
+  const half=w/2,end=d/2;
+  for(const s of [-1,1]){
+    for(const z of [-end+7,-end*.25,end*.27]){
+      add(s*(half-3.1),.47,z,4.7,.94,2.1,metal,MAT.steel,true,"propBench");
+      add(s*(half-.39),.25,z,.15,.25,6.1,light,MAT.light);
+    }
+    add(s*4.6,.022,0,.24,.04,d-1,0x88cbd4,MAT.deck);
+  }
+  if(use==="market"){
+    for(const s of [-1,1]) for(const lane of [-1,1]){
+      const x=s*12,z=lane*7;
+      const tint=[0xd08366,0x7ca7b2,0xb0916b,0x907aa8][Math.floor(rng()*4)];
+      add(x,1.02,z,8.4,2.04,5.5,metal,MAT.steel,true);
+      add(x,4.45,z,9.3,.46,6.6,tint,MAT.steel,false,"canopy");
+      add(x,4.14,z+3.16,8.3,.19,.16,tint,MAT.light);
+      for(const delta of [-2.7,.15,2.6]) add(x+delta,2.46,z,1.28,.73,1.75,tint,MAT.steel,false,"propCargo");
+    }
+  }else if(use==="work" || use==="cargo"){
+    const yard=use==="work";
+    for(const side of [-1,1]){
+      add(side*12.3,1.43,-3,6.1,2.85,18,wall,MAT.steel,true);
+      add(side*12.3,2.96,-3,6.3,.31,18.3,0xdc9067,MAT.light);
+      add(side*12.3,7,-4,1.3,4.2,21,metal,MAT.steel);
+      for(const z of [-7,6]) add(side*12.4,1.2,z,4.9,2.4,3.8,0x7e8382,MAT.steel,false,"propCargo");
+    }
+    add(0,yard?3.5:2.5,-end*.38,10.2,yard?5:3.2,13,0x6a909e,MAT.steel,true,yard?"shuttle":"propCargo");
+    add(0,7.92,-end*.38,w-8,.80,2.1,0xa5825f,MAT.steel);
+    add(0,7.35,-end*.38,w-9,.31,.32,0xffbd8c,MAT.light);
+  }else{
+    add(0,.68,-end*.37,7.1,1.35,7.1,0x536d86,MAT.steel,true,"rotunda");
+    add(0,1.92,-end*.37,4.39,1.05,4.39,0x73c1e6,MAT.glass,false,"observatory");
+    add(0,1.44,-end*.37,6.92,.17,6.92,light,MAT.light,false,"rotundaRim");
+    for(const s of [-1,1]) add(s*8,.61,-end*.67,4.7,1.22,2.9,metal,MAT.steel,true,"propPanel");
+  }
+  for(const z of [-end*.72,-end*.22,end*.27,end*.74]){
+    add(0,h-.74,z,w-4,.44,1.32,wall,MAT.steel);
+    add(0,h-1.02,z,w-8,.18,.44,light,MAT.light);
+  }
+}
+
+function discardRoom(){
+  if(!interior) return;
+  if(webgl){
+    for(const node of [...interior.sector.mesh.children]) removeBand(interior.sector.mesh,node);
+    interiorScene.remove(interior.sector.mesh);
+  }
+  interior=null;
+}
+
+function leaveBuilding(){
+  const {building,floor,outsideYaw}=interior;
+  const door=building.doors?.find(item=>item.floor===floor);
+  const yaw=door?building.heading+Math.PI:outsideYaw;
+  if(door){
+    stream(door.x,door.y,door.z);
+    const y=surface(door.x,door.z,door.y+.43);
+    state.player={x:door.x,y:Number.isFinite(y)?y:door.y,z:door.z};
+    safeWalk={...state.player};
+    fall=0;
+    onGround=true;
+  }
+  discardRoom();
+  state.inside=null;
+  state.yaw=yaw;
+  state.pitch=0;
+  resetInput();
+  survey();
+  updateHUD();
+  save();
+}
+
+function roomAction(){
+  const {p,floor,front,lift,building}=interior;
+  const hasDoor=building.doors?.some(door=>door.floor===floor)??floor===(building.entryFloor??0);
+  if(hasDoor && p.z>front-1.7 && Math.abs(p.x)<4) return "exit";
+  if(building.floors>1 && distances(p,lift)<3.05) return "lift";
+  return "";
+}
+
+function moveInterior(x,z){
+  const {p,width,depth,obstacles}=interior;
+  const free=(x,z)=>!obstacles.some(o=>Math.abs(x-o.x)<o.w/2+.24 && Math.abs(z-o.z)<o.d/2+.24);
+  const tx=clamp(p.x+x,-width+.5,width-.5),tz=clamp(p.z+z,-depth+.5,depth-.5);
+  if(free(tx,p.z)) p.x=tx;
+  if(free(p.x,tz)) p.z=tz;
+}
+
+function floorAltitude(building,floor){
+  if(building.floorHeights) return building.doors[0].y+building.floorHeights[floor];
+  return building.y+(floor-(building.entryFloor??0))*(building.floorHeight??(building.band===0?4.3:storeyHeight));
+}
+
+function roomView(room){
+  const {p,building,floor}=room;
+  const cos=Math.cos(building.heading),sin=Math.sin(building.heading);
+  return {x:building.centerX+p.x*cos+p.z*sin,
+    y:floorAltitude(building,floor),
+    z:building.centerZ+p.z*cos-p.x*sin};
+}
+
+function roomContainsWalker(x,z,padding=.65){
+  const {building,width,depth}=interior;
+  const dx=x-building.centerX,dz=z-building.centerZ;
+  const cos=Math.cos(building.heading),sin=Math.sin(building.heading);
+  return Math.abs(dx*cos-dz*sin)<width+padding && Math.abs(dx*sin+dz*cos)<depth+padding;
+}
+
+function renderExteriorFromRoom(dt,now){
+  const p=roomView(interior);
+  const {building,width,height,depth}=interior;
+  stream(p.x,p.y,p.z);
+  walkingCamera(p.x-origin.x,p.y-origin.y,p.z-origin.z,state.yaw+interior.building.heading);
+  const s=state.ship;
+  const shipOverlapsRoom=s.y>p.y-.85 && s.y<p.y+height+.85 && roomContainsWalker(s.x,s.z,2.4);
+  vehicle.visible=!shipOverlapsRoom && distances(s,p)<430 && Math.abs(s.y-p.y)<300;
+  vehicle.position.set(s.x-origin.x,s.y-origin.y,s.z-origin.z);
+  vehicle.rotation.set(0,s.yaw+Math.PI,0);
+  renderRail(null);
+  hiddenOwner.value=building.owner;
+  roomClipCenter.value.set(building.centerX-origin.x,p.y-origin.y+height/2,building.centerZ-origin.z);
+  roomClipSize.value.set(width+.04,height/2+.03,depth+.04);
+  roomClipHeading.value.set(Math.cos(building.heading),Math.sin(building.heading));
+  renderExterior(p,dt,now);
+  roomClipSize.value.y=0;
+  hiddenOwner.value=0;
+}
+
+function renderInterior(){
+  lightLevel.value=.49;
+  grade.value=.22;
+  nightSky.value=0;
+  layerAir.value.set(-1e6,1e6);
+  fogTone.setHex(0x26373e);
+  shadowStrength.value=0;
+  reflectionMask.value=0;
+  cityMist.value.z=0;
+  const {building,floor,sector}=interior;
+  if(webgl){
+    sector.mesh.position.set(building.centerX-origin.x,floorAltitude(building,floor)-origin.y,building.centerZ-origin.z);
+    sector.mesh.rotation.y=building.heading;
+    engine.autoClear=false;
+  }
+  engine.render(interiorScene,camera);
+  if(webgl) engine.autoClear=true;
+}

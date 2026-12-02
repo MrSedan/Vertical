@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101b20">
+<title>Вертикаль — городская экспедиция</title>
+<meta name="description" content="Исследуй многоуровневый процедурный город пешком и на аэрокаре.">
+<style>/* STYLE */</style>
+</head>
+<body>
+<main id="game" aria-label="Вертикаль, городская экспедиция">
+  <div id="view"></div>
+  <div class="vignette"></div>
+  <div id="hud" hidden>
+    <div class="instrument">
+      <div class="small-label">ВЕРТИКАЛЬ <span></span></div>
+      <strong id="band">Низины</strong>
+      <div id="coordinates" class="mono"></div>
+    </div>
+    <div class="compass"><div id="direction">С · 000°</div><div class="ruler"></div></div>
+    <div class="menu-buttons">
+      <button id="open-map" title="Карта (M)">Карта <kbd>M</kbd></button>
+      <button id="open-log" title="Журнал (J)">Журнал <span id="count">0</span> <kbd>J</kbd></button>
+      <button id="transport" type="button" aria-haspopup="dialog" title="Транспорт (F)" hidden>Транспорт <kbd>F</kbd></button>
+      <button id="pause" aria-label="Пауза" title="Пауза (Escape)">Ⅱ</button>
+    </div>
+    <div class="crosshair" aria-hidden="true"></div>
+    <div id="signal" class="signal" hidden></div>
+    <div id="shaft" class="shaft" hidden></div>
+    <div id="prompt"></div>
+    <div class="telemetry mono"><div id="mode">ПЕШКОМ</div><div><span id="altitude">0</span> м</div></div>
+    <div id="toast" role="status" hidden></div>
+    <div id="journey" class="journey" aria-live="polite" hidden>
+      <strong id="journey-label"></strong><small id="journey-detail"></small><progress id="journey-progress" max="1" value="0" aria-label="Ход поездки"></progress>
+    </div>
+    <div id="touch-controls" aria-label="Сенсорное управление">
+      <div id="stick" aria-label="Джойстик перемещения"><i></i></div>
+      <div class="flight-buttons">
+        <button id="touch-up" data-hold="Space" aria-label="Подъём" hidden>↑</button>
+        <button id="touch-down" data-hold="KeyC" aria-label="Снижение" hidden>↓</button>
+        <button id="touch-boost" data-hold="ShiftLeft" aria-label="Ускорение" hidden>»</button>
+        <button id="touch-use" aria-label="Сесть или выйти из аэрокара">E</button>
+      </div>
+    </div>
+  </div>
+  <section id="intro" class="intro">
+    <div class="intro-content">
+      <div class="overline"><span></span> ГОРОДСКАЯ ЭКСПЕДИЦИЯ</div>
+      <h1>ВЕРТИКАЛЬ<span>.</span></h1>
+      <p>Исследуй платформы и холлы пешком. На аэрокаре летай между зданиями и поднимайся на новые ярусы.</p>
+      <button id="start" class="primary" disabled>Загрузка города…</button>
+      <button id="new" class="subtle" hidden>Новая экспедиция</button>
+      <button id="credits" class="subtle credits">Материалы</button>
+      <div class="intro-controls"><span class="desktop-help">WASD · ходьба &nbsp; / &nbsp; E · взаимодействие &nbsp; / &nbsp; M · карта</span><span class="mobile-help">Джойстик · ходьба &nbsp; / &nbsp; Свайп · обзор</span></div>
+    </div>
+  </section>
+  <section id="panel" class="overlay" hidden>
+    <div class="window" role="dialog" aria-modal="true" aria-labelledby="panel-title">
+      <header><div><div class="overline">ЭКСПЕДИЦИЯ</div><h2 id="panel-title"></h2></div><button id="close" aria-label="Закрыть">×</button></header>
+      <div id="panel-body"></div>
+    </div>
+  </section>
+</main>
+<script type="module">/* SCRIPT */</script>
+</body>
+</html>
