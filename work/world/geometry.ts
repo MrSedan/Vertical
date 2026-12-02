@@ -39,6 +39,10 @@ defineRing("oct", [[-.5,.54],[.5,.54]],octagon);
 defineRing("flare",[[-.5,.53],[.19,.53],[.5,.39]],octagon);
 defineRing("steeple",[[-.5,.54],[.33,.39],[.5,.09]],octagon);
 defineRing("tank",[[-.5,.31],[-.36,.54],[.36,.54],[.5,.31]],octagon);
+defineRing("residentTorso",[[-.5,.35,.47],[-.21,.39,.45],[.22,.54,.54],[.41,.51,.44],[.5,.24,.31]],octagon);
+defineRing("residentHead",[[-.5,.26,.27,.15],[-.34,.40,.42,.07],[.01,.50,.53],[.31,.48,.51,-.015],[.5,.28,.29,-.027]],octagon);
+defineRing("residentLimb",[[-.5,.34],[-.20,.43],[.29,.54],[.5,.40]],octagon);
+defineRing("residentBoot",[[-.5,.50,.52],[-.23,.54,.54],[.16,.52,.46,-.04],[.5,.43,.31,-.17]],octagon);
 defineShape("canopy",[[-.5,-.5,-.5],[.5,-.5,-.5],[.47,.5,-.5],[-.34,.5,-.5],[-.36,-.5,.5],[.5,-.5,.5],[.47,.5,.22],[-.30,.5,.22]],BOX_FACES.map(f=>[...f]));
 
 const roundTower=Array.from({length:16},(_,i)=>(i+.5)*Math.PI/8);

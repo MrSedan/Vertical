@@ -1054,7 +1054,7 @@ function frame(now: number){
     }
     updateSteps(Math.hypot(p.x-xBefore,p.z-zBefore),dt);
     renderExteriorFromRoom(dt,now);
-    renderInterior();
+    renderInterior(now);
     requestAnimationFrame(frame);
     return;
   }

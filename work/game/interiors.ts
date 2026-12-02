@@ -1,4 +1,9 @@
 import * as THREE from "three";
+import {
+  blocksInterior, buildInteriorGalleries, interiorFloor, interiorWorkerPhase, interiorWorkers,
+  type RoomObstacle, type RoomPlatform, type RoomWorker,
+} from "./interior-layout.ts";
+import { residentGeometry, residentParts } from "./residents.ts";
 import { districtRoomHeight, furnishCityRoom } from "./city-interiors.ts";
 import { storeyHeight } from "../world/districts.ts";
 import { ORBIT_EDGE, nearbyStationDeck } from "./orbit.ts";
@@ -25,7 +30,11 @@ type Interior = {
   floor: number;
   sector: { mesh: THREE.Group; bands: WorldBox[][] };
   boxes: WorldBox[];
-  obstacles: Pick<WorldBox, "x" | "z" | "w" | "d">[];
+  obstacles: RoomObstacle[];
+  platforms: RoomPlatform[];
+  workers: RoomWorker[];
+  workerMeshes: THREE.Mesh<THREE.BufferGeometry,THREE.MeshLambertMaterial>[];
+  activityTime: number;
   lift: Pick<Position, "x" | "z">;
   width: number;
   height: number;
@@ -36,6 +45,21 @@ type Interior = {
 };
 
 const interiorScene=new THREE.Scene();
+interiorScene.add(new THREE.HemisphereLight(0xebf0f3,0x69717d,1.65));
+const roomLight=new THREE.DirectionalLight(0xffe6bf,1.2);
+roomLight.position.set(-5,12,6);
+interiorScene.add(roomLight);
+const workerPaint=new THREE.MeshLambertMaterial({vertexColors:true});
+const workerGeometry=new Map<number,THREE.BufferGeometry>();
+function workerModel(kind: number,phase: number){
+  const key=kind*8+phase;
+  let geometry=workerGeometry.get(key);
+  if(!geometry){
+    geometry=residentGeometry(residentParts(kind,phase,"work"));
+    workerGeometry.set(key,geometry);
+  }
+  return geometry;
+}
 let interior: Interior | null=null;
 
 function entranceNear(p: Position){
@@ -78,17 +102,41 @@ function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=f
   const size=building.large?.84:simple?.57:.83;
   const section=building.section?.find(part=>floor<=part.until);
   const w=Math.max(14,(section?.w??building.w)*size),d=Math.max(17,(section?.d??building.d)*size);
-  const h=program?districtRoomHeight(program,floor):orbital?10.3:megablock || building.type===21?7.55:simple?3.85:5.25;
+  const h=program?districtRoomHeight(program,floor):orbital?10.3:
+    isExit && (w>50 && d>50 || megablock)?12.8:megablock || building.type===21?7.55:simple?3.85:5.25;
   const width=w/2,depth=d/2;
   const lift={x:Math.min(megablock?9.8:5.4,width-2.7),z:depth-7.9};
   const front=depth-1.6;
   const boxes: WorldBox[]=[],obstacles: Interior["obstacles"]=[];
   const add: AddRoomBox=(x,y,z,w,h,d,color,material,solid=false,shape="",angle=0)=>{
     boxes.push({x,y,z,w,h,d,color,material,shape,angle,roll:0,storey:0});
-    if(solid) obstacles.push({x,z,w,d});
+    if(solid) obstacles.push({x,y,z,w,h,d});
   };
   add(0,-.24,0,w+.3,.48,d+.3,metal,MAT.deck);
-  add(0,h,0,w+.3,.6,d+.3,wall,MAT.steel);
+  const platforms=prison?[]:buildInteriorGalleries(add,width,depth,h,metal,light);
+  if(platforms.length){
+    const ceiling=h*.77,transition=(h-ceiling)/.8;
+    add(0,h,0,w*.42+.3,.6,d+.3,wall,MAT.steel);
+    for(const side of [-1,1]){
+      add(side*w*.415,ceiling,0,w*.17+.3,.60,d+.3,metal,MAT.steel);
+      add(side*w*.27,h-transition/2,0,d+.3,transition,w*.12+.15,wall,MAT.panel,false,"grade",-side*Math.PI/2);
+      for(const row of [-.68,-.32,.08,.51]){
+        add(side*w*.326,ceiling-.44,depth*row,.64,.15,d*.14,light,MAT.light);
+      }
+    }
+  }else{
+    add(0,h,0,w+.3,.6,d+.3,wall,MAT.steel);
+  }
+  if(!simple && !prison){
+    for(const side of [-1,1]){
+      for(const row of [-.70,-.34,.10,.55]){
+        const x=side*(width-.91),z=depth*row;
+        add(x,h*.48,z,1.56,h*.96,1.48,metal,MAT.steel,true,"facadePier");
+        add(x-side*.77,h*.65,z,.24,h*.40,.49,light,MAT.light);
+      }
+      add(side*width*.66,h-.55,0,Math.min(w*.17,8),.54,d-.7,metal,MAT.panel);
+    }
+  }
   const sill=orbital?.86:prison?2.04:simple?1.24:1.04,
     header=program?Math.min(h-.55,floor===0?h*.72:h*.76):orbital?7.2:prison?2.94:simple?2.54:3.72;
   for(const x of [-width,width]){
@@ -114,7 +162,11 @@ function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=f
   }
 
   const doorway=isExit?0x527783:metal;
-  add(0,1.39,depth-.25,3,2.77,.16,doorway,MAT.steel);
+  add(0,1.47,depth-.34,3.54,2.94,.39,doorway,MAT.steel,false,"bulkhead",Math.PI);
+  for(const side of [-1,1]){
+    add(side*.63,1.36,depth-.54,1.21,2.60,.19,metal,MAT.panel,false,"bulkhead",Math.PI);
+    if(isExit) add(side*1.41,1.35,depth-.51,.095,1.68,.083,light,MAT.light);
+  }
   if(isExit){
     add(0,2.92,depth-.36,3.2,.27,.11,light,MAT.light);
     add(0,3.36,depth-.36,2.55,.47,.12,0xffffff,MAT.sign+14);
@@ -164,7 +216,7 @@ function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=f
           if(floor===entryFloor && z>-.5) break;
           add(divider,1.66,z-3.65,cellW,3.32,.37,0x53616b,MAT.concrete,true);
           add(divider,1.02,z+3.45,cellW,2.04,.34,0x56616b,MAT.steel,true);
-          obstacles.push({x:side*hall,z,w:.24,d:7.3});
+          obstacles.push({x:side*hall,y:1.75,z,w:.24,h:3.5,d:7.3});
           for(let offset=-3.27;offset<3.32;offset+=.64){
             add(side*(hall-.08),1.66,z+offset,.18,3.29,.17,0x758693,MAT.steel);
           }
@@ -274,13 +326,21 @@ function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=f
       for(const s of [-1,1]) add(s*w*.34,1.95,-depth+.29,.37,3.9,.37,light,MAT.light);
     }
   }
+  const workers=interiorWorkers(obstacles,width,depth,randomFor(state.seed,building.cx,building.cz,building.id+"/work/"+floor));
+  const workerMeshes=webgl?workers.map(worker=>{
+    const mesh=new THREE.Mesh(workerModel(worker.kind,0),workerPaint);
+    mesh.position.set(worker.x,worker.y,worker.z);
+    mesh.rotation.y=worker.yaw;
+    return mesh;
+  }):[];
   const sector={mesh:new THREE.Group(),bands:[boxes,[],[],[],[],[],[]]};
   if(webgl){
     drawBands(sector,0);
+    for(const mesh of workerMeshes) sector.mesh.add(mesh);
     interiorScene.add(sector.mesh);
   }
-  interior={building,floor,sector,boxes,obstacles,lift,width,height:h,depth,front,p:{x:fromLift?lift.x-.8:0,y:0,z:fromLift?lift.z:depth-2.1},
-    outsideYaw};
+  interior={building,floor,sector,boxes,obstacles,platforms,workers,workerMeshes,activityTime:0,lift,width,height:h,depth,front,
+    p:{x:fromLift?lift.x-.8:0,y:0,z:fromLift?lift.z:depth-2.1},outsideYaw};
   state.inside={id:building.id,cx:building.cx,cz:building.cz,band:building.band,floor,orbit:building.orbit,outsideYaw:interior.outsideYaw};
   resetInput();
   state.yaw=0;
@@ -385,7 +445,7 @@ function furnishOrbitRoom(add: AddRoomBox,w: number,d: number,h: number,use: Bui
 function discardRoom(){
   if(!interior) return;
   if(webgl){
-    for(const node of [...interior.sector.mesh.children]) removeBand(interior.sector.mesh,node);
+    for(const node of [...interior.sector.mesh.children]) if(node instanceof THREE.Group) removeBand(interior.sector.mesh,node);
     interiorScene.remove(interior.sector.mesh);
   }
   interior=null;
@@ -413,7 +473,7 @@ function leaveBuilding(){
 }
 
 function roomAction(){
-  if(!interior) return "";
+  if(!interior || interior.p.y>.45) return "";
   const {p,floor,front,lift,building}=interior;
   const hasDoor=building.doors?.some(door=>door.floor===floor)??floor===(building.entryFloor??0);
   if(hasDoor && p.z>front-1.7 && Math.abs(p.x)<4) return "exit";
@@ -423,11 +483,14 @@ function roomAction(){
 
 function moveInterior(x: number,z: number){
   if(!interior) return;
-  const {p,width,depth,obstacles}=interior;
-  const free=(x: number,z: number)=>!obstacles.some(o=>Math.abs(x-o.x)<o.w/2+.24 && Math.abs(z-o.z)<o.d/2+.24);
-  const tx=clamp(p.x+x,-width+.5,width-.5),tz=clamp(p.z+z,-depth+.5,depth-.5);
-  if(free(tx,p.z)) p.x=tx;
-  if(free(p.x,tz)) p.z=tz;
+  const {p,width,depth,obstacles,platforms}=interior;
+  const move=(x: number,z: number)=>{
+    const y=interiorFloor(platforms,x,z,p.y+.43);
+    if(blocksInterior(obstacles,x,y,z,.24)) return;
+    Object.assign(p,{x,y,z});
+  };
+  move(clamp(p.x+x,-width+.5,width-.5),p.z);
+  move(p.x,clamp(p.z+z,-depth+.5,depth-.5));
 }
 
 function floorAltitude(building: Building,floor: number){
@@ -440,7 +503,7 @@ function roomView(room: Interior){
   const {p,building,floor}=room;
   const cos=Math.cos(building.heading),sin=Math.sin(building.heading);
   return {x:building.centerX+p.x*cos+p.z*sin,
-    y:floorAltitude(building,floor),
+    y:floorAltitude(building,floor)+p.y,
     z:building.centerZ+p.z*cos-p.x*sin};
 }
 
@@ -459,13 +522,14 @@ function renderExteriorFromRoom(dt: number,now: number){
   stream(p.x,p.y,p.z);
   walkingCamera(p.x-origin.x,p.y-origin.y,p.z-origin.z,state.yaw+interior.building.heading);
   const s=state.ship;
-  const shipOverlapsRoom=s.y>p.y-.85 && s.y<p.y+height+.85 && roomContainsWalker(s.x,s.z,2.4);
+  const roomY=p.y-interior.p.y;
+  const shipOverlapsRoom=s.y>roomY-.85 && s.y<roomY+height+.85 && roomContainsWalker(s.x,s.z,2.4);
   vehicle.visible=!shipOverlapsRoom && distances(s,p)<430 && Math.abs(s.y-p.y)<300;
   vehicle.position.set(s.x-origin.x,s.y-origin.y,s.z-origin.z);
   vehicle.rotation.set(0,s.yaw+Math.PI,0);
   renderRail(null);
   hiddenOwner.value=building.owner;
-  roomClipCenter.value.set(building.centerX-origin.x,p.y-origin.y+height/2,building.centerZ-origin.z);
+  roomClipCenter.value.set(building.centerX-origin.x,roomY-origin.y+height/2,building.centerZ-origin.z);
   roomClipSize.value.set(width+.04,height/2+.03,depth+.04);
   roomClipHeading.value.set(Math.cos(building.heading),Math.sin(building.heading));
   renderExterior(p,dt,now);
@@ -473,7 +537,7 @@ function renderExteriorFromRoom(dt: number,now: number){
   hiddenOwner.value=0;
 }
 
-function renderInterior(){
+function renderInterior(now: number){
   if(!interior || !engine) return;
   lightLevel.value=.49;
   grade.value=.22;
@@ -483,7 +547,12 @@ function renderInterior(){
   shadowStrength.value=0;
   reflectionMask.value=0;
   cityMist.value.z=0;
-  const {building,floor,sector}=interior;
+  interior.activityTime=now;
+  const {building,floor,sector,workers,workerMeshes}=interior;
+  for(const [i,mesh] of workerMeshes.entries()){
+    const worker=workers[i];
+    mesh.geometry=workerModel(worker.kind,interiorWorkerPhase(worker,now));
+  }
   if(webglEngine){
     sector.mesh.position.set(building.centerX-origin.x,floorAltitude(building,floor)-origin.y,building.centerZ-origin.z);
     sector.mesh.rotation.y=building.heading;

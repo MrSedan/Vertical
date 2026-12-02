@@ -1,4 +1,4 @@
-import walkSheet from "../assets/WALK.webp" with { type: "file" };
+import walkSheet from "../assets/RESIDENTS.webp" with { type: "file" };
 import * as THREE from "three";
 import type { DistrictStreet, HorizontalPoint, Position, WalkerPath } from "../world/world-types.ts";
 import { interior, roomContainsWalker } from "./interiors.ts";
@@ -7,7 +7,7 @@ import { graphics } from "../ui/preferences.ts";
 import {
   camera, fogTone, hullMesh, loader, makeGeometry, neighboringTier, origin, scene, webgl,
 } from "../render/render.ts";
-import { residentGeometry, residentParts, residentProfiles, type ResidentPose } from "./residents.ts";
+import { residentGeometry, residentParts, residentProfiles, residentSprite, residentSpriteCell, type ResidentPose } from "./residents.ts";
 import { galleryAt } from "../world/shafts.ts";
 import { atriumCell, canyonAt } from "../world/structure.ts";
 import { activePowerBolts } from "../world/themed-districts.ts";
@@ -39,7 +39,7 @@ const trousers=new THREE.Color(0xe4eadf);
 const turnMatrix=new THREE.Object3D();
 const runnerBatches: THREE.InstancedMesh[][]=[];
 const distantWalkers: THREE.Sprite[]=[];
-const walkerMaterials: THREE.SpriteMaterial[]=[];
+const walkerMaterials: THREE.SpriteMaterial[][]=[];
 let nextWalkUpdate=0, walkerBand=-1, walkerRoom: typeof interior=null, walkOriginX=Infinity, walkOriginZ=Infinity;
 const flameBatches: THREE.InstancedMesh[]=[];
 const trafficBatches: THREE.InstancedMesh[]=[];
@@ -97,15 +97,21 @@ function preparePeople() {
   scene.add(keyLight);
   const atlas=loader.load(walkSheet);
   atlas.colorSpace=THREE.SRGBColorSpace;
-  for(let phase=0;phase<8;phase+=2) for(let direction=0;direction<8;direction++){
-    const frame=atlas.clone();
-    frame.repeat.set(.125,.125);
-    frame.offset.set(direction/8,(7-phase)/8);
-    walkerMaterials.push(new THREE.SpriteMaterial({map:frame,transparent:true,alphaTest:.16}));
+  const {width,height,pixelsPerUnit,columns,rows,phases,directions}=residentSprite;
+  for(let kind=0;kind<residentProfiles.length;kind++){
+    const materials: THREE.SpriteMaterial[]=[];
+    for(let phase=0;phase<phases;phase+=2) for(let direction=0;direction<directions;direction++){
+      const {column,row}=residentSpriteCell(kind,phase,direction);
+      const frame=atlas.clone();
+      frame.repeat.set(1/(columns*directions),1/(rows*phases));
+      frame.offset.set(column/(columns*directions),1-(row+1)/(rows*phases));
+      materials.push(new THREE.SpriteMaterial({map:frame,transparent:true,alphaTest:.16}));
+    }
+    walkerMaterials.push(materials);
   }
   for(let i=0;i<walkerLimit;i++) {
-    const sprite=new THREE.Sprite(walkerMaterials[0]);
-    sprite.scale.set(1.43,2.0,1);
+    const sprite=new THREE.Sprite(walkerMaterials[0][0]);
+    sprite.scale.set(width/pixelsPerUnit,height/pixelsPerUnit,1);
     sprite.visible=false;
     scene.add(sprite);
     distantWalkers.push(sprite);
@@ -226,7 +232,7 @@ function visibleWalkers(p: Position,now: number){
       if(dist>limit || dist<1.6 || (x-p.x)*forwardX+(z-p.z)*forwardZ < -12) continue;
       if(interior && roomContainsWalker(x,z)) continue;
       const y=surface(x,z,height+.35);
-      if(y<height-.34 || collision(x,z,y+.12,y+1.62,.21)) continue;
+      if(y<height-.34 || collision(x,z,y+.12,y+.045+1.8*residentProfiles[route.kind].height,.21)) continue;
       const phase=Math.floor(wrap(time*route.speed*6.5,8));
       bodies.push({x,y:y+.045,z,yaw:walkerYaw(dir*segment.dx,dir*segment.dz),dist,phase,kind:route.kind,pose:"walk"});
     }
@@ -377,10 +383,8 @@ function inhabit(now: number,p: Position){
     if(person.pose!=="rest" && (near>=detailedWalkers || person.dist>(lightDevice?25:43))){
       const sprite=distantWalkers[distant++];
       const direction=walkerSprite(person,camera.position.x+origin.x,camera.position.z+origin.z);
-      const variant=residentProfiles[person.kind];
-      sprite.material=walkerMaterials[Math.floor(person.phase/2)*8+direction];
-      sprite.scale.set(1.43*variant.width,2*variant.height,1);
-      sprite.position.set(person.x-origin.x,person.y-origin.y+.91*variant.height,person.z-origin.z);
+      sprite.material=walkerMaterials[person.kind][Math.floor(person.phase/2)*residentSprite.directions+direction];
+      sprite.position.set(person.x-origin.x,person.y-origin.y+(residentSprite.ground-residentSprite.height/2)/residentSprite.pixelsPerUnit,person.z-origin.z);
       sprite.visible=true;
       continue;
     }
@@ -427,9 +431,9 @@ function inhabit(now: number,p: Position){
       const head=end>0;
       const span=(data.dist>430?[0]:[-1,1]);
       for(const side of span){
-        const width=side*type.w*.32,depth=end*type.d*.49;
-        turnMatrix.position.set(x+depth*sin+width*cos,y-.13*type.h,z+depth*cos-width*sin);
-        turnMatrix.scale.set((side?.22:.60)*type.w,.16*type.h,.28);
+        const width=side*type.w*(head?.16:.23),depth=end*type.d*.505;
+        turnMatrix.position.set(x+depth*sin+width*cos,y-.085*type.h,z+depth*cos-width*sin);
+        turnMatrix.scale.set((side?.14:.43)*type.w,.13*type.h,.16);
         turnMatrix.updateMatrix();
         const light=trafficLights.count++;
         trafficLights.setMatrixAt(light,turnMatrix.matrix);

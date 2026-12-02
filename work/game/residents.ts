@@ -1,70 +1,109 @@
 import * as THREE from "three";
-import { makeGeometry } from "../render/render.ts";
+import { shapes } from "../world/geometry.ts";
 import type { Position } from "../world/world-types.ts";
 
-type ResidentPose = "walk" | "rest";
-type ResidentPart = Position & { w: number; h: number; d: number; color: number; shape: string };
+type ResidentPose = "walk" | "rest" | "work";
+type ResidentPart = Position & { w: number; h: number; d: number; color: number; shape: string; pitch: number };
 
 const residentProfiles=[
-  {skin:0xd9c7bc,coat:0x695658,legs:0x534c48,height:.97,width:.89,head:"hood"},
-  {skin:0xe2d6c6,coat:0x766857,legs:0x474a49,height:.91,width:.98,head:"visor"},
+  {skin:0xd9c7bc,coat:0x695658,legs:0x534c48,height:1.02,width:.89,head:"hood"},
+  {skin:0xe2d6c6,coat:0x766857,legs:0x474a49,height:1.03,width:.98,head:"visor"},
   {skin:0xac7761,coat:0xa27855,legs:0x4d636a,height:1.04,width:1.16,head:"helmet"},
   {skin:0xc7957a,coat:0x556b82,legs:0x43505b,height:1.08,width:.99,head:"cap"},
-  {skin:0x9a6857,coat:0x887482,legs:0x5b474e,height:.96,width:.93,head:"coat"},
-  {skin:0xdfb393,coat:0x587679,legs:0x6a6d64,height:1.02,width:1.03,head:"pack"}
+  {skin:0x9a6857,coat:0x887482,legs:0x5b474e,height:1.05,width:.93,head:"coat"},
+  {skin:0xdfb393,coat:0x587679,legs:0x6a6d64,height:1.06,width:1.03,head:"pack"}
 ];
 
+const residentSprite = {
+  width: 68, height: 96, pixelsPerUnit: 46, ground: 92, directions: 8, phases: 8, columns: 3, rows: 2,
+};
+
+function residentSpriteCell(kind: number, phase: number, direction: number){
+  const { columns, phases, directions }=residentSprite;
+  return { column:(kind%columns)*directions+direction, row:Math.floor(kind/columns)*phases+phase };
+}
+
 function residentParts(kind: number,phase: number,pose: ResidentPose){
-  const look=residentProfiles[kind],{skin,coat,legs,height,width,head}=look;
+  const {skin,coat,legs,height,width,head}=residentProfiles[kind];
   const parts: ResidentPart[]=[];
-  const block=(x: number,y: number,z: number,w: number,h: number,d: number,color: number,shape="")=>
-    parts.push({x:x*width,y:y*height,z,w:w*width,h:h*height,d,color,shape});
-  if(pose==="rest"){
-    block(0,.27,.15,.47,.35,.60,coat,"flare");
-    block(-.02,.27,-.29,.43,.28,.32,coat,"oct");
-    block(-.02,.33,-.43,.30,.27,.27,skin,"oct");
-    for(const s of [-1,1]){
-      block(s*.131,.22,.59,.22,.28,.63,legs,"oct");
-      block(s*.103,.15,.99,.24,.21,.23,0x413b3b);
-      block(s*.32,.23,.09,.19,.23,.69,coat,"oct");
-    }
-    block(0,.19,-.45,.67,.15,.45,0x746e62);
-    return parts;
-  }
-  const gait=Math.sin(phase*Math.PI/4)*.26;
-  const rise=Math.abs(gait)*.12;
-  const cloak=head==="coat"||head==="hood";
-  block(0,1.22+rise,0,.49,cloak?.65:.51,.33,coat,cloak?"flare":"oct");
-  block(0,.92+rise,0,.40,cloak?.30:.23,.31,cloak?coat:legs,"oct");
-  block(0,1.69+rise,.019,.286,.36,.32,skin,"oct");
+  const block=(x: number,y: number,z: number,w: number,h: number,d: number,color: number,shape="oct",pitch=0)=>
+    parts.push({x,y,z,w,h,d,color,shape,pitch});
+  const limb=(x: number,y: number,z: number,endY: number,endZ: number,w: number,d: number,color: number)=>{
+    const dy=y-endY,dz=z-endZ;
+    block(x,(y+endY)/2,(z+endZ)/2,w,Math.hypot(dy,dz)+.065,d,color,"residentLimb",Math.atan2(dz,dy));
+  };
+
+  const angle=phase*Math.PI/4;
+  const hip=.927-(pose==="walk"?.018*Math.cos(angle*2):0);
+  const shoulders=hip+.466;
+  const faceY=hip+.696;
+  const hair=head==="coat"?0x41302e:head==="pack"?0x523d32:0x493733;
+  block(0,hip-.022,-.005,.308,.21,.23,legs,"residentLimb");
+  block(0,hip+.238,-.008,.384,.523,.228,coat,"residentTorso");
+  block(0,hip+.526,-.003,.094,.125,.103,skin,"residentLimb");
+  block(0,faceY,0,.172,.229,.191,skin,"residentHead");
+  block(0,faceY-.009,.095,.037,.048,.045,skin,"residentHead");
+  const eyes=head==="visor"?0x4d4647:hair;
   for(const s of [-1,1]){
-    const stride=s*gait,step=Math.max(0,stride)*.21;
-    block(s*.123,.48+step,stride*.76,.203,.79,.208,legs,"oct");
-    block(s*.122,.11+step,stride+.058,.219,.189,.34,0x3e4348);
-    block(s*.322,1.16+rise,-stride*.72,.16,.60,.19,coat,"oct");
-    block(s*.322,.84+rise,-stride*.86,.139,.17,.16,skin,"oct");
+    block(s*.081,faceY-.015,-.005,.029,.056,.045,skin,"residentHead");
+    block(s*.036,faceY+.024,.081,.038,.007,.013,eyes);
   }
-  if(head==="hood" || head==="visor"){
-    block(.104,1.06+rise,.170,.158,.15,.014,head==="hood"?0x8c7770:0x5c4c48);
-    block(-.12,.51,.106,.129,.15,.014,head==="hood"?0x80766b:0x625e54);
-  }
+  block(0,faceY-.054,.087,.039,.008,.010,0x86594f);
+  block(0,faceY+.080,-.021,.174,.098,.181,hair,"residentHead");
   if(head==="hood"){
-    block(0,1.76+rise,-.064,.375,.378,.348,coat,"oct");
-    block(0,1.67+rise,.127,.234,.212,.12,skin,"oct");
-  }else if(head==="helmet"){
-    block(0,1.87+rise,0,.38,.20,.36,0xb4a273,"flare");
-    block(0,1.80+rise,.08,.42,.071,.38,0xc0ad7b);
+    block(0,faceY+.026,-.058,.214,.253,.151,coat,"residentHead");
+  }else if(head==="helmet" || head==="cap"){
+    const hat=head==="helmet"?0xb4a273:0x384e67;
+    block(0,faceY+.097,-.011,.185,.092,.203,hat,"residentHead");
+    block(0,faceY+.07,.093,.162,.024,.138,hat);
   }else if(head==="visor"){
-    block(0,1.714+rise,.203,.283,.09,.087,0x423e46);
-    block(.37,.45,.17,.043,.9,.047,0xc5c1a8);
-    block(.37,.10,.17,.053,.085,.057,0x874c46);
-  }else if(head==="cap"){
-    block(0,1.87+rise,.012,.33,.13,.34,0x384e67,"oct");
-    block(0,1.80+rise,.182,.34,.044,.208,0x384e67);
-  }else if(head==="pack"){
-    block(0,1.23+rise,-.23,.42,.50,.23,0x476166,"oct");
-    block(0,1.19+rise,-.352,.3,.22,.045,0x91a491);
+    block(0,faceY+.027,.087,.139,.032,.030,0x514b48);
+  }else if(head==="pack" && pose==="walk"){
+    block(0,hip+.246,-.15,.282,.346,.143,0x476166,"residentTorso");
   }
+
+  for(const s of [-1,1]){
+    const step=(phase+(s===1?4:0))%8;
+    const cycle=step*Math.PI/4;
+    const stride=pose==="walk"? .30*(step<4?1-step/2:Math.cos(cycle)):0;
+    const lift=pose==="walk"? .118*Math.max(0,-Math.sin(cycle)):0;
+    const ankle=.097+lift;
+    const legX=s*.083;
+    const thigh=.438,calf=.429;
+    const distance=Math.hypot(hip-ankle,stride);
+    const along=(thigh*thigh-calf*calf+distance*distance)/(2*distance);
+    const bend=Math.sqrt(Math.max(0,thigh*thigh-along*along));
+    const kneeY=hip+((ankle-hip)*along+stride*bend)/distance;
+    const kneeZ=(stride*along+(hip-ankle)*bend)/distance;
+    limb(legX,hip,0,kneeY,kneeZ,.164,.175,legs);
+    limb(legX,kneeY,kneeZ,ankle,stride,.131,.143,legs);
+    block(legX,.052+lift,stride+.058,.13,.104,.254,0x383b3e,"residentBoot");
+
+    const armX=s*.202;
+    const arm=pose==="work"?.64+.25*Math.sin(angle+s*.8):-stride*1.52;
+    const elbowY=shoulders-.273*Math.cos(arm),elbowZ=.273*Math.sin(arm);
+    const wrist=pose==="work"?1.45+.40*Math.sin(angle*2+s):arm+.23;
+    const wristY=elbowY-.245*Math.cos(wrist),wristZ=elbowZ+.245*Math.sin(wrist);
+    limb(armX,shoulders,0,elbowY,elbowZ,.131,.147,coat);
+    limb(armX,elbowY,elbowZ,wristY,wristZ,.098,.108,coat);
+    block(armX,wristY-.033,wristZ+.01,.075,.126,.082,skin,"residentHead",-wrist);
+  }
+
+  for(const part of parts){
+    part.x*=width;
+    part.w*=width;
+    part.y*=height;
+    part.z*=height;
+    part.h*=height;
+    part.d*=height;
+    if(pose==="rest"){
+      const y=part.y;
+      part.y=.132*height+part.z;
+      part.z=.80-y;
+      part.pitch-=Math.PI/2;
+    }
+  }
+  if(pose==="rest") block(0,.021,-.11,.65,.042,1.98,0x746e62);
   return parts;
 }
 
@@ -72,13 +111,17 @@ function residentGeometry(parts: ResidentPart[]){
   const positions=[],colors=[];
   const color=new THREE.Color();
   for(const part of parts){
-    const geometry=makeGeometry(part.shape),attribute=geometry.attributes.position;
-    const index=geometry.index,count=index?.count??attribute.count;
+    const { points, faces }=shapes[part.shape];
+    const cos=Math.cos(part.pitch),sin=Math.sin(part.pitch);
     color.setHex(part.color);
-    for(let i=0;i<count;i++){
-      const n=index?index.getX(i):i;
-      positions.push(part.x+attribute.getX(n)*part.w,part.y+attribute.getY(n)*part.h,part.z+attribute.getZ(n)*part.d);
-      colors.push(color.r,color.g,color.b);
+    for(const face of faces){
+      for(let j=1;j<face.length-1;j++){
+        for(const i of [face[0],face[j],face[j+1]]){
+          const [x,y,z]=points[i],up=y*part.h,forward=z*part.d;
+          positions.push(part.x+x*part.w,part.y+up*cos-forward*sin,part.z+up*sin+forward*cos);
+          colors.push(color.r,color.g,color.b);
+        }
+      }
     }
   }
   const geometry=new THREE.BufferGeometry();
@@ -88,5 +131,5 @@ function residentGeometry(parts: ResidentPart[]){
   return geometry;
 }
 
-export { residentProfiles, residentParts, residentGeometry };
+export { residentProfiles, residentParts, residentGeometry, residentSprite, residentSpriteCell };
 export type { ResidentPose };

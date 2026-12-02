@@ -5,7 +5,7 @@ import panelTexture from "../assets/PANEL.webp" with { type: "file" };
 import facadeTexture from "../assets/FACADE.webp" with { type: "file" };
 import asphaltTexture from "../assets/ASPHALT.webp" with { type: "file" };
 import signTexture from "../assets/SIGN.webp" with { type: "file" };
-import walkSheet from "../assets/WALK.webp" with { type: "file" };
+import walkSheet from "../assets/RESIDENTS.webp" with { type: "file" };
 import * as THREE from "three";
 import { BOX_POINTS, shapes } from "../world/geometry.ts";
 import { horizon } from "./horizon.ts";
@@ -20,7 +20,8 @@ import {
   camera, renderShape, renderSlice, visibleSlices, cityEdge, cityMist, enclosedCity, fogTone, grade, hiddenOwner, hull, layerAir,
   lightLevel, mistTime, neighboringTier, nightSky, origin, skyAltitude, spaceMix, vehicle, type Renderer,
 } from "./render.ts";
-import { residentParts, residentProfiles } from "../game/residents.ts";
+import { interiorWorkerPhase } from "../game/interior-layout.ts";
+import { residentParts, residentSprite, residentSpriteCell } from "../game/residents.ts";
 import { trainParts, trainVisual } from "../game/transit.ts";
 import { SIZE, TOP } from "../world/world-constants.ts";
 import { MAT, clamp, hash, lerp, levelAt, smoothstep } from "../world/world.ts";
@@ -32,7 +33,7 @@ type CanvasPolygon = {
 };
 type CanvasFace = CanvasPolygon | {
   depth: number;
-  sprite: { index: number; phase: number; sx: number; sy: number; w: number; h: number };
+  sprite: { column: number; row: number; sx: number; sy: number; w: number; h: number };
 };
 
 function canvasRenderer(): Renderer {
@@ -297,17 +298,20 @@ function canvasRenderer(): Renderer {
     const y=matrix[1]*px+matrix[5]*py+matrix[9]*pz+matrix[13];
     const depth=-(matrix[2]*px+matrix[6]*py+matrix[10]*pz+matrix[14]);
     if(depth<1) return;
-    const variant=residentProfiles[p.kind];
-    const h=focal/depth*2*variant.height,w=focal/depth*1.43*variant.width;
-    const sx=centerX+x*focal/depth-w/2,sy=centerY-y*focal/depth-h*.955;
+    const {width,height,pixelsPerUnit,ground}=residentSprite;
+    const scale=focal/depth/pixelsPerUnit;
+    const h=height*scale,w=width*scale;
+    const sx=centerX+x*focal/depth-w/2,sy=centerY-y*focal/depth-ground*scale;
     if(sx+w<0 || sx>canvas.width || sy+h<0 || sy>canvas.height || h<5) return;
     const frame=walkerSprite(p,camera.position.x+origin.x,camera.position.z+origin.z);
-    allFaces.push({sprite:{index:frame,phase:p.dist>48?p.phase-(p.phase%2):p.phase,sx,sy,w,h},depth});
+    const phase=p.dist>48?p.phase-(p.phase%2):p.phase;
+    allFaces.push({sprite:{...residentSpriteCell(p.kind,phase,frame),sx,sy,w,h},depth});
   }
   function face(p: CanvasFace){
     if("sprite" in p){
       const o=p.sprite;
-      ctx.drawImage(atlasWalk,o.index*68,o.phase*96,68,96,o.sx,o.sy,o.w,o.h);
+      const {width,height}=residentSprite;
+      ctx.drawImage(atlasWalk,o.column*width,o.row*height,width,height,o.sx,o.sy,o.w,o.h);
       return;
     }
     ctx.beginPath();
@@ -413,6 +417,17 @@ function canvasRenderer(): Renderer {
         const c=Math.cos(building.heading),s=Math.sin(building.heading),y=floorAltitude(building,floor)-origin.y;
         for(const b of interior.boxes) box(building.centerX-origin.x+b.x*c+b.z*s,y+b.y,
           building.centerZ-origin.z+b.z*c-b.x*s,b.w,b.h,b.d,b.color,b.material,b.angle+building.heading,b.shape,b.roll);
+        for(const worker of interior.workers){
+          const yaw=worker.yaw+building.heading;
+          const cos=Math.cos(yaw),sin=Math.sin(yaw);
+          const x=building.centerX-origin.x+worker.x*c+worker.z*s;
+          const z=building.centerZ-origin.z+worker.z*c-worker.x*s;
+          const phase=interiorWorkerPhase(worker,interior.activityTime);
+          for(const part of residentParts(worker.kind,phase,"work")){
+            box(x+part.x*cos+part.z*sin,y+worker.y+part.y,z+part.z*cos-part.x*sin,
+              part.w,part.h,part.d,part.color,MAT.steel,yaw,part.shape,0,0,part.pitch);
+          }
+        }
         allFaces.sort((a,b)=>b.depth-a.depth);
         for(const p of allFaces) face(p);
         return;
@@ -473,7 +488,7 @@ function canvasRenderer(): Renderer {
         const sin=Math.sin(person.yaw),cos=Math.cos(person.yaw);
         for(const part of residentParts(person.kind,person.phase,person.pose)){
           box(person.x-origin.x+part.x*cos+part.z*sin,person.y-origin.y+part.y,person.z-origin.z+part.z*cos-part.x*sin,
-            part.w,part.h,part.d,part.color,MAT.steel,person.yaw,part.shape);
+            part.w,part.h,part.d,part.color,MAT.steel,person.yaw,part.shape,0,0,part.pitch);
         }
       }
       for(const fire of nearbyFires){
