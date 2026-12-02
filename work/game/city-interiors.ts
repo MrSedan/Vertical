@@ -1,6 +1,6 @@
 import type { AddRoomBox } from "./interiors.ts";
-import { MAT } from "./world.ts";
-import type { Building } from "./world-types.ts";
+import { MAT } from "../world/world.ts";
+import type { Building } from "../world/world-types.ts";
 
 function districtRoomHeight(program: NonNullable<Building["program"]>,floor: number){
   const heights={

@@ -60,4 +60,4 @@ with ZipFile(sys.argv[1]) as archive:
     props = {key: convert(archive, name, colors) for key, name in selected.items()}
     text = 'import { models } from "./asset-meshes.js";\n\nObject.assign(models, ' + json.dumps(props, separators=(",", ":")) + ");\n"
     output = "modular-assets.js" if modular else "street-assets.js"
-    Path(__file__).with_name(output).write_text(text)
+    (Path(__file__).parent.parent / "assets" / output).write_text(text)

@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { makeGeometry } from "./render.ts";
-import type { Position } from "./world-types.ts";
+import { makeGeometry } from "../render/render.ts";
+import type { Position } from "../world/world-types.ts";
 
 type ResidentPose = "walk" | "rest";
 type ResidentPart = Position & { w: number; h: number; d: number; color: number; shape: string };

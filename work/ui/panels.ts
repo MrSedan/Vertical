@@ -1,23 +1,23 @@
-import { cityPrograms } from "./city-districts.ts";
+import { cityPrograms } from "../world/city-districts.ts";
 import { requiredElement } from "./dom.ts";
-import { atriumHalfWidth } from "./geometry.ts";
-import { interior } from "./interiors.ts";
-import { ORBIT_EDGE, orbitCoord, orbitMapPanel, orbitalHeight } from "./orbit.ts";
+import { atriumHalfWidth } from "../world/geometry.ts";
+import { interior } from "../game/interiors.ts";
+import { ORBIT_EDGE, orbitCoord, orbitMapPanel, orbitalHeight } from "../game/orbit.ts";
 import {
   $, CELL, activePosition, ambience, cameraMotion, dirty, found, pointerLock, recoverAtShip,
   resetInput, save, sectors, seen, soundOn, started, state, toggleCameraMotion, toggleSound,
   toggleTouch, touch, updateHUD,
-} from "./play.ts";
+} from "../game/play.ts";
 import { graphics, isQualityPreset, qualityPresets, saveGraphics } from "./preferences.ts";
-import { fogStrength, resize, webgl } from "./render.ts";
-import { galleryOffsets } from "./shafts.ts";
-import { intermediateDecks } from "./structure.ts";
-import { startFloorTrip, transportAt, transportPanel } from "./transit.ts";
-import { LEVELS, RAIL_Z, SIZE, STOP_X, STOP_Z, TOP } from "./world-constants.ts";
+import { fogStrength, resize, webgl } from "../render/render.ts";
+import { galleryOffsets } from "../world/shafts.ts";
+import { intermediateDecks } from "../world/structure.ts";
+import { startFloorTrip, transportAt, transportPanel } from "../game/transit.ts";
+import { LEVELS, RAIL_Z, SIZE, STOP_X, STOP_Z, TOP } from "../world/world-constants.ts";
 import {
   SITES, THEMED_LEVELS, buildSector, chunkCoord, chunkKey, clamp, levelAt, shaftIn, shaftSector,
   themedAltitude,
-} from "./world.ts";
+} from "../world/world.ts";
 
 let mapMode="plan", mapLevel=0, mapZoom=1;
 let mapX=0,mapZ=0;

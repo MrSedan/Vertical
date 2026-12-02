@@ -1,28 +1,28 @@
-import concreteTexture from "./CONCRETE.webp" with { type: "file" };
-import metalTexture from "./METAL.webp" with { type: "file" };
-import panelTexture from "./PANEL.webp" with { type: "file" };
-import facadeTexture from "./FACADE.webp" with { type: "file" };
-import asphaltTexture from "./ASPHALT.webp" with { type: "file" };
-import signTexture from "./SIGN.webp" with { type: "file" };
-import walkSheet from "./WALK.webp" with { type: "file" };
+import concreteTexture from "../assets/CONCRETE.webp" with { type: "file" };
+import metalTexture from "../assets/METAL.webp" with { type: "file" };
+import panelTexture from "../assets/PANEL.webp" with { type: "file" };
+import facadeTexture from "../assets/FACADE.webp" with { type: "file" };
+import asphaltTexture from "../assets/ASPHALT.webp" with { type: "file" };
+import signTexture from "../assets/SIGN.webp" with { type: "file" };
+import walkSheet from "../assets/WALK.webp" with { type: "file" };
 import * as THREE from "three";
-import { BOX_POINTS, shapes } from "./geometry.ts";
+import { BOX_POINTS, shapes } from "../world/geometry.ts";
 import { horizon } from "./horizon.ts";
 import {
   flowingTraffic, nearbyFires, pedestrians, powerBolts, trafficClasses, walkerSprite,
-} from "./inhabitants.ts";
-import { floorAltitude, interior, interiorScene } from "./interiors.ts";
-import { orbitSectors, orbitTrafficParts } from "./orbit.ts";
-import { orbitViewActive, sectors } from "./play.ts";
-import { graphics } from "./preferences.ts";
+} from "../game/inhabitants.ts";
+import { floorAltitude, interior, interiorScene } from "../game/interiors.ts";
+import { orbitSectors, orbitTrafficParts } from "../game/orbit.ts";
+import { orbitViewActive, sectors } from "../game/play.ts";
+import { graphics } from "../ui/preferences.ts";
 import {
   activeBands, camera, cityEdge, cityMist, enclosedCity, fogTone, grade, hiddenOwner, hull, layerAir,
   lightLevel, mistTime, neighboringTier, nightSky, origin, skyAltitude, spaceMix, vehicle, type Renderer,
 } from "./render.ts";
-import { residentParts, residentProfiles } from "./residents.ts";
-import { trainParts, trainVisual } from "./transit.ts";
-import { SIZE, TOP } from "./world-constants.ts";
-import { MAT, clamp, hash, lerp, levelAt, smoothstep } from "./world.ts";
+import { residentParts, residentProfiles } from "../game/residents.ts";
+import { trainParts, trainVisual } from "../game/transit.ts";
+import { SIZE, TOP } from "../world/world-constants.ts";
+import { MAT, clamp, hash, lerp, levelAt, smoothstep } from "../world/world.ts";
 
 type CanvasPolygon = {
   points: number[]; depth: number; fill: string; kind: number; distance: number;

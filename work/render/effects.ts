@@ -1,14 +1,14 @@
 import * as THREE from "three";
-import { state } from "./play.ts";
-import { graphics } from "./preferences.ts";
+import { state } from "../game/play.ts";
+import { graphics } from "../ui/preferences.ts";
 import {
   camera, engine, origin, reflectionMask, scene, shadowDepth, shadowMatrix, shadowStrength, sky,
   webglEngine,
 } from "./render.ts";
-import { galleryAt } from "./shafts.ts";
-import { LEVELS, TOP } from "./world-constants.ts";
-import type { Position } from "./world-types.ts";
-import { levelAt, nearestShaft } from "./world.ts";
+import { galleryAt } from "../world/shafts.ts";
+import { LEVELS, TOP } from "../world/world-constants.ts";
+import type { Position } from "../world/world-types.ts";
+import { levelAt, nearestShaft } from "../world/world.ts";
 
 const uColor: THREE.IUniform<THREE.Texture | null>={value:null};
 const uDepth: THREE.IUniform<THREE.DepthTexture | null>={value:null};

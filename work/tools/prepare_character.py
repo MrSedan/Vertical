@@ -4,7 +4,8 @@ import json
 import numpy as np
 from PIL import Image
 
-root = Path(__file__).parent
+root = Path(__file__).parent.parent
+asset_dir = root / 'assets'
 mesh = json.loads((root / 'character_raw.json').read_text())
 frames = np.array(mesh['frames'], dtype=np.float64)
 triangles = np.array(mesh['triangles'], dtype=int)
@@ -29,7 +30,7 @@ data = dict(
     indices=encode(triangles.astype('<u2')),
     colors=encode((vertex_colors*255).round().astype('u1')),
 )
-(root / 'walk-model.js').write_text('const walkingAsset='+json.dumps(data,separators=(',',':'))+';\n')
+(asset_dir / 'walk-model.js').write_text('const walkingAsset='+json.dumps(data,separators=(',',':'))+';\n')
 
 width,height=68,96
 atlas = Image.new('RGBA',(width*8,height*len(frames)))
@@ -66,4 +67,4 @@ for phase, frame in enumerate(frames):
             color = pixels[miny:maxy+1,minx:maxx+1]
             color[mask] = [*result,255]
         atlas.paste(Image.fromarray(pixels), (direction*width, phase*height))
-atlas.save(root / 'WALK.webp',quality=84,method=4)
+atlas.save(asset_dir / 'WALK.webp',quality=84,method=4)

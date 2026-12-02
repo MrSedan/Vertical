@@ -1,42 +1,42 @@
-import ambienceUrl from "./ambience.ogg" with { type: "file" };
+import ambienceUrl from "../assets/ambience.ogg" with { type: "file" };
 import * as THREE from "three";
-import { requiredElement as $ } from "./dom.ts";
-import { renderFrame } from "./effects.ts";
-import { TERRACE_CROWN, reliefHeight } from "./geometry.ts";
-import { updateHorizon } from "./horizon.ts";
+import { requiredElement as $ } from "../ui/dom.ts";
+import { renderFrame } from "../render/effects.ts";
+import { TERRACE_CROWN, reliefHeight } from "../world/geometry.ts";
+import { updateHorizon } from "../render/horizon.ts";
 import { inhabit, worldRadius } from "./inhabitants.ts";
 import {
   discardRoom, entranceNear, floorAltitude, interior, leaveBuilding, moveInterior, openBuilding,
   renderExteriorFromRoom, renderInterior, roomAction,
 } from "./interiors.ts";
-import { concoursePlan } from "./layout.ts";
+import { concoursePlan } from "../world/layout.ts";
 import {
   ORBIT_CELL, ORBIT_EDGE, ORBIT_LIMIT, VACUUM_Y, aboveRidge, drawOrbitTraffic, migrateOrbit,
   nearbyOrbit, nearbyStationDeck, orbitCollision, orbitCoord, orbitDistance, orbitPressurized,
   orbitSectors, orbitSurface, orbitalFog, resetOrbit, streamOrbit, surveyOrbit, vacuumRespawn,
 } from "./orbit.ts";
-import { closePanel, openPanel, panelName, togglePanel } from "./panels.ts";
-import { graphics, saveGraphics } from "./preferences.ts";
+import { closePanel, openPanel, panelName, togglePanel } from "../ui/panels.ts";
+import { graphics, saveGraphics } from "../ui/preferences.ts";
 import {
   camera, cityEdge, cityMist, color, discardSector, drawBands, enclosedCity, engine, fogTone, grade,
   initializeRenderer, lightLevel, mistTime, nightSky, origin, reflectionMask, renderSector, scene,
   shadowStrength, sky, skyAltitude, spaceMix, updateLayerAir, vehicle, view, webgl,
-} from "./render.ts";
-import { footprintHit, galleryAt } from "./shafts.ts";
-import { canvasRenderer } from "./software.ts";
-import { surfaceShuttlePier } from "./spaceport.ts";
-import { canyonAt } from "./structure.ts";
+} from "../render/render.ts";
+import { footprintHit, galleryAt } from "../world/shafts.ts";
+import { canvasRenderer } from "../render/software.ts";
+import { surfaceShuttlePier } from "../world/spaceport.ts";
+import { canyonAt } from "../world/structure.ts";
 import {
   callShip, floorTrip, journey, recall, renderRail, resetTransit, showTransit, transportAt,
   updateFloorTrip, updateJourney, updateRecall,
 } from "./transit.ts";
 import type { Ride } from "./transit.ts";
-import { LEVELS, RIDGE_Y, SHAFT_FLOOR_RADIUS, SIZE, TOP } from "./world-constants.ts";
+import { LEVELS, RIDGE_Y, SHAFT_FLOOR_RADIUS, SIZE, TOP } from "../world/world-constants.ts";
 import {
   CITY_FLOOR, SURFACE_DECK, WASTE_LIMIT, buildSector, chunkCoord, chunkKey, clamp, distances,
   landHeight, lerp, levelAt, nearestShaft, newAltitude, smoothstep, themedAltitude, themedAt,
-} from "./world.ts";
-import type { Place, Position, WalkerPath, WorldBox } from "./world-types.ts";
+} from "../world/world.ts";
+import type { Place, Position, WalkerPath, WorldBox } from "../world/world-types.ts";
 
 type GameState = {
   seed: string;

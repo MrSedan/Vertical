@@ -3,7 +3,7 @@ import sys
 import json
 from pathlib import Path
 
-root = Path(__file__).parent
+root = Path(__file__).parent.parent
 glb = sys.argv[sys.argv.index('--') + 1]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=glb)

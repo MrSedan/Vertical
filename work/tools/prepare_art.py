@@ -4,14 +4,15 @@ from io import BytesIO
 from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 import json
 
-root = Path(__file__).parent
+root = Path(__file__).parent.parent
+asset_dir = root / 'assets'
 facade_zip = ZipFile(root / 'facade.zip')
 textures = {
     'FACADE': Image.open(BytesIO(facade_zip.read('Facade001_1K-JPG_Color.jpg'))),
     'ASPHALT': Image.open(root / 'road.jpg'),
 }
 for asset, image in textures.items():
-    image.convert('RGB').resize((512, 512), Image.Resampling.LANCZOS).save(root / (asset + '.webp'), quality=84)
+    image.convert('RGB').resize((512, 512), Image.Resampling.LANCZOS).save(asset_dir / (asset + '.webp'), quality=84)
 
 signs = Image.new('RGB', (1024, 512), '#111f25')
 d = ImageDraw.Draw(signs)
@@ -34,7 +35,7 @@ for i, (name, sub, ink) in enumerate((
         d.line((left,y+190,left+11,y+178),fill='#405963',width=2)
     d.text((x+256,y+105),name,font=font,fill=ink,anchor='mm')
     d.text((x+256,y+157),sub,font=subfont,fill='#afc2c0',anchor='mm')
-signs.save(root / 'SIGN.webp',quality=93)
+signs.save(asset_dir / 'SIGN.webp',quality=93)
 
 def convert_obj(archive, name, reverse=False):
     points=[]
@@ -69,4 +70,4 @@ def convert_obj(archive, name, reverse=False):
 with ZipFile(root / 'kenney.zip') as kenney:
     assets = {'module':convert_obj(kenney,'consoleScreen'), 'concourse':convert_obj(kenney,'buildingCorridorOpenEnd'),
               'speeder':convert_obj(kenney,'spaceCraft3',True), 'shuttle':convert_obj(kenney,'spaceCraft4',True)}
-(root/'asset-meshes.js').write_text('const models = '+json.dumps(assets,separators=(',',':'))+';\n\nexport { models };\n')
+(asset_dir/'asset-meshes.js').write_text('const models = '+json.dumps(assets,separators=(',',':'))+';\n\nexport { models };\n')

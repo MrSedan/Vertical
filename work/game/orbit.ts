@@ -1,22 +1,22 @@
 import * as THREE from "three";
-import { concoursePlan } from "./layout.ts";
-import { closePanel } from "./panels.ts";
+import { concoursePlan } from "../world/layout.ts";
+import { closePanel } from "../ui/panels.ts";
 import {
   $, activePosition, cameraMotion, found, guideArrow, markDirty, notify, resetFlight, resetInput,
   save, sectors, state, touch,
 } from "./play.ts";
 import {
   color, discardSector, drawBands, dummy, makeGeometry, origin, renderSector, scene, webgl,
-} from "./render.ts";
-import { shuttlePier, surfaceShuttlePier } from "./spaceport.ts";
+} from "../render/render.ts";
+import { shuttlePier, surfaceShuttlePier } from "../world/spaceport.ts";
 import { cancelRecall, journey, setJourney } from "./transit.ts";
 import type { Ride } from "./transit.ts";
-import { LEVELS, RIDGE_Y, SIZE, TOP } from "./world-constants.ts";
+import { LEVELS, RIDGE_Y, SIZE, TOP } from "../world/world-constants.ts";
 import {
   MAT, buildingKey, chunkCoord, chunkKey, distances, hash, landHeight, lerp, nearestShaft, randomFor,
   shaftIn, smoothstep,
-} from "./world.ts";
-import type { Building, LandingPad, Position, WorldBox } from "./world-types.ts";
+} from "../world/world.ts";
+import type { Building, LandingPad, Position, WorldBox } from "../world/world-types.ts";
 
 type OrbitSite = ReturnType<typeof orbitSites>[number];
 type OrbitStation = OrbitSite & {

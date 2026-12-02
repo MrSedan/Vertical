@@ -1,25 +1,25 @@
 import * as THREE from "three";
 import { interior, openBuilding } from "./interiors.ts";
-import { complexAt } from "./layout.ts";
+import { complexAt } from "../world/layout.ts";
 import {
   ORBIT_EDGE, ORBIT_NAMES, STATION_VIEW_RANGE, aboveRidge, nearbyOrbit, nearbyStationDeck,
   orbitDistance, orbitPressurized, orbitalHeight, portNear, sampleShuttle, startShuttle,
   startStationShuttle,
 } from "./orbit.ts";
 import type { OrbitSite, ShuttleJourney, ShuttlePier } from "./orbit.ts";
-import { closePanel } from "./panels.ts";
+import { closePanel } from "../ui/panels.ts";
 import {
   $, collision, landAtPlayer, notify, resetInput, save, sectors, state, stream, survey, updateHUD,
 } from "./play.ts";
 import type { GameState } from "./play.ts";
-import { hullMesh, origin, scene, webgl } from "./render.ts";
-import { canyonAt } from "./structure.ts";
-import { LEVELS, RAIL_Y, RAIL_Z, SIZE, STOP_X, STOP_Z, TOP } from "./world-constants.ts";
+import { hullMesh, origin, scene, webgl } from "../render/render.ts";
+import { canyonAt } from "../world/structure.ts";
+import { LEVELS, RAIL_Y, RAIL_Z, SIZE, STOP_X, STOP_Z, TOP } from "../world/world-constants.ts";
 import {
   MAT, THEMED_LEVELS, buildSector, chunkCoord, chunkKey, clamp, distances, landHeight, lerp, levelAt,
   nearestShaft, smoothstep, themedAltitude,
-} from "./world.ts";
-import type { Building, LandingPad, Position } from "./world-types.ts";
+} from "../world/world.ts";
+import type { Building, LandingPad, Position } from "../world/world-types.ts";
 
 type RailStop = Position & { band: number; cx: number; cz: number };
 type RailDestination = RailStop & { dir: number };

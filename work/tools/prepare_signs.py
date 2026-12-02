@@ -32,4 +32,4 @@ for i, (name, subtitle, ink) in enumerate(labels):
     small = ImageFont.truetype(font_path, 22)
     draw.text((x+256,y+103),name,font=font,fill=ink,anchor="mm")
     draw.text((x+256,y+163),subtitle,font=small,fill="#b6cecc",anchor="mm")
-signs.save(Path(__file__).with_name("SIGN.webp"), quality=92)
+signs.save(Path(__file__).parent.parent / "assets" / "SIGN.webp", quality=92)

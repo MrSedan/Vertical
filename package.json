@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "bun ./work/index.html",
     "build": "bun run build:wasm && bun build --compile --target=browser ./work/index.html --outdir=dist --banner \"/* $(cat node_modules/three/LICENSE) */\"",
-    "build:wasm": "bun --bun wat2wasm work/instance-matrices.wat -o work/instance-matrices.wasm",
+    "build:wasm": "bun --bun wat2wasm work/render/instance-matrices.wat -o work/render/instance-matrices.wasm",
     "typecheck": "bun --bun tsc --noEmit"
   },
   "dependencies": {

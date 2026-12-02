@@ -1,5 +1,5 @@
 import matrixModuleUrl from "./instance-matrices.wasm" with { type: "file" };
-import type { WorldBox } from "./world-types.ts";
+import type { WorldBox } from "../world/world-types.ts";
 
 type InstanceBox = Pick<WorldBox, "x" | "y" | "z" | "w" | "h" | "d" | "angle" | "roll">;
 type MatrixComposer = (boxes: readonly InstanceBox[], baseY: number, target: Float32Array) => void;

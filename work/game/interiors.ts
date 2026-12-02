@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { districtRoomHeight, furnishCityRoom } from "./city-interiors.ts";
-import { storeyHeight } from "./districts.ts";
+import { storeyHeight } from "../world/districts.ts";
 import { ORBIT_EDGE, nearbyStationDeck } from "./orbit.ts";
 import {
   landAtPlayer, renderExterior, resetInput, save, sectors, state, stream, surface, survey, updateHUD,
@@ -10,10 +10,10 @@ import {
   camera, cityMist, drawBands, engine, fogTone, grade, hiddenOwner, layerAir, lightLevel, nightSky,
   origin, reflectionMask, removeBand, roomClipCenter, roomClipHeading, roomClipSize, shadowStrength,
   vehicle, webgl, webglEngine,
-} from "./render.ts";
+} from "../render/render.ts";
 import { renderRail } from "./transit.ts";
-import { MAT, chunkCoord, chunkKey, clamp, distances, hash, lerp, levelAt, randomFor } from "./world.ts";
-import type { Building, Position, WorldBox } from "./world-types.ts";
+import { MAT, chunkCoord, chunkKey, clamp, distances, hash, lerp, levelAt, randomFor } from "../world/world.ts";
+import type { Building, Position, WorldBox } from "../world/world-types.ts";
 
 type AddRoomBox = (
   x: number,y: number,z: number,w: number,h: number,d: number,color: number,material: number,

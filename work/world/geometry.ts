@@ -1,6 +1,6 @@
-import "./street-assets.js";
-import "./modular-assets.js";
-import { models } from "./asset-meshes.js";
+import "../assets/street-assets.js";
+import "../assets/modular-assets.js";
+import { models } from "../assets/asset-meshes.js";
 import {
   RAIL_Y, SHAFT_FLOOR_RADIUS, SHAFT_GATE, SHAFT_RADIUS, SHAFT_RAIL_RADIUS, SHAFT_WALL_RADIUS,
   SHAFT_Z, SIZE, STAIRS_BASE, STAIRS_DEPTH,

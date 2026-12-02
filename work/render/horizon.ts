@@ -1,16 +1,16 @@
 import * as THREE from "three";
-import { lightDevice, worldRadius } from "./inhabitants.ts";
-import { ORBIT_EDGE } from "./orbit.ts";
-import { queue, sectors, state, streamX, streamZ } from "./play.ts";
+import { lightDevice, worldRadius } from "../game/inhabitants.ts";
+import { ORBIT_EDGE } from "../game/orbit.ts";
+import { queue, sectors, state, streamX, streamZ } from "../game/play.ts";
 import {
   color, discardSector, drawBands, dummy, makeGeometry, material, origin, renderSector, scene, webgl,
 } from "./render.ts";
-import { canyonAt, deckAltitude } from "./structure.ts";
-import { LEVELS, SIZE, TOP } from "./world-constants.ts";
-import type { HorizontalPoint, Position, WorldBox } from "./world-types.ts";
+import { canyonAt, deckAltitude } from "../world/structure.ts";
+import { LEVELS, SIZE, TOP } from "../world/world-constants.ts";
+import type { HorizontalPoint, Position, WorldBox } from "../world/world-types.ts";
 import {
   CITY_FLOOR, MAT, SURFACE_DECK, SURFACE_DEPTH, chunkKey, lerp, levelAt, randomFor,
-} from "./world.ts";
+} from "../world/world.ts";
 
 type Plate = [altitude: number, depth: number, color: number];
 type AddHorizonBox = (

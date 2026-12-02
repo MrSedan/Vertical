@@ -1,20 +1,20 @@
-import walkSheet from "./WALK.webp" with { type: "file" };
+import walkSheet from "../assets/WALK.webp" with { type: "file" };
 import * as THREE from "three";
-import type { DistrictStreet, HorizontalPoint, Position, WalkerPath } from "./world-types.ts";
+import type { DistrictStreet, HorizontalPoint, Position, WalkerPath } from "../world/world-types.ts";
 import { interior, roomContainsWalker } from "./interiors.ts";
 import { collision, orbitViewActive, sectors, state, streamX, streamZ, surface } from "./play.ts";
-import { graphics } from "./preferences.ts";
+import { graphics } from "../ui/preferences.ts";
 import {
   camera, fogTone, hullMesh, loader, makeGeometry, neighboringTier, origin, scene, webgl,
-} from "./render.ts";
+} from "../render/render.ts";
 import { residentGeometry, residentParts, residentProfiles, type ResidentPose } from "./residents.ts";
-import { galleryAt } from "./shafts.ts";
-import { atriumCell, canyonAt } from "./structure.ts";
-import { activePowerBolts } from "./themed-districts.ts";
-import { LEVELS, RIDGE_Y, SIZE, TOP } from "./world-constants.ts";
+import { galleryAt } from "../world/shafts.ts";
+import { atriumCell, canyonAt } from "../world/structure.ts";
+import { activePowerBolts } from "../world/themed-districts.ts";
+import { LEVELS, RIDGE_Y, SIZE, TOP } from "../world/world-constants.ts";
 import {
   THEMED_LEVELS, chunkCoord, chunkKey, hash, levelAt, randomFor, shaftIn, themedAltitude, themedAt,
-} from "./world.ts";
+} from "../world/world.ts";
 
 type Pedestrian = Position & { yaw: number; dist: number; phase: number; kind: number; pose: ResidentPose };
 type Car = Position & { yaw: number; dist: number; kind: number; tint: number };

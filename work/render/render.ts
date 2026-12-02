@@ -1,17 +1,17 @@
-import concreteTexture from "./CONCRETE.webp" with { type: "file" };
-import metalTexture from "./METAL.webp" with { type: "file" };
-import panelTexture from "./PANEL.webp" with { type: "file" };
-import facadeTexture from "./FACADE.webp" with { type: "file" };
-import asphaltTexture from "./ASPHALT.webp" with { type: "file" };
-import signTexture from "./SIGN.webp" with { type: "file" };
+import concreteTexture from "../assets/CONCRETE.webp" with { type: "file" };
+import metalTexture from "../assets/METAL.webp" with { type: "file" };
+import panelTexture from "../assets/PANEL.webp" with { type: "file" };
+import facadeTexture from "../assets/FACADE.webp" with { type: "file" };
+import asphaltTexture from "../assets/ASPHALT.webp" with { type: "file" };
+import signTexture from "../assets/SIGN.webp" with { type: "file" };
 import * as THREE from "three";
-import { requiredElement } from "./dom.ts";
+import { requiredElement } from "../ui/dom.ts";
 import { loadMatrixComposer, type MatrixComposer } from "./instance-matrices.ts";
-import type { WorldBox } from "./world-types.ts";
-import { shapes } from "./geometry.ts";
-import { graphics } from "./preferences.ts";
-import { LEVELS, TOP } from "./world-constants.ts";
-import { CITY_FLOOR, SURFACE_DECK, hash, lerp, smoothstep } from "./world.ts";
+import type { WorldBox } from "../world/world-types.ts";
+import { shapes } from "../world/geometry.ts";
+import { graphics } from "../ui/preferences.ts";
+import { LEVELS, TOP } from "../world/world-constants.ts";
+import { CITY_FLOOR, SURFACE_DECK, hash, lerp, smoothstep } from "../world/world.ts";
 
 type Renderer = Pick<THREE.WebGLRenderer, "domElement" | "setPixelRatio" | "setSize" | "render" | "outputColorSpace">;
 
