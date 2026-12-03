@@ -1,5 +1,5 @@
 diff --git a/build/three.webgpu.js b/build/three.webgpu.js
-index 188b36cd12ce00624a4e045a533311d5ac7b381e..6934a2452aec2fa8b87dc5b996eaa82c130cbe38 100644
+index 188b36cd12ce00624a4e045a533311d5ac7b381e..32cc19ba04bab4607631f9c420d868d00ea7f63b 100644
 --- a/build/three.webgpu.js
 +++ b/build/three.webgpu.js
 @@ -43929,31 +43929,23 @@ class InstanceNode extends Node {
@@ -74,6 +74,30 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..6934a2452aec2fa8b87dc5b996eaa82c
 +			// Instance node attributes belong to this mesh.
  
  			cacheKey += object.uuid + ',';
+ 
+@@ -66892,7 +66885,7 @@ ${ flowData.code }
+ 				const bufferCount = bufferNode.bufferCount;
+ 
+ 				const bufferCountSnippet = bufferCount > 0 ? bufferCount : '';
+-				snippet = `${bufferNode.name} {\n\t${ bufferType } ${ uniform.name }[${ bufferCountSnippet }];\n};\n`;
++				snippet = `${uniform.bufferName} {\n\t${ bufferType } ${ uniform.name }[${ bufferCountSnippet }];\n};\n`;
+ 
+ 			} else {
+ 
+@@ -67435,11 +67428,11 @@ void main() {
+ 
+ 			} else if ( type === 'buffer' ) {
+ 
+-				node.name = `NodeBuffer_${ node.id }`;
+-				uniformNode.name = `buffer${ node.id }`;
++				// Use the program's uniform name so meshes with the same shader share a program.
++				uniformNode.bufferName = `NodeBuffer_${ uniformNode.name }`;
+ 
+ 				const buffer = new NodeUniformBuffer( node, group );
+-				buffer.name = node.name;
++				buffer.name = uniformNode.bufferName;
+ 
+ 				bindings.push( buffer );
  
 @@ -67577,7 +67570,7 @@ class Backend {
  
@@ -218,4 +242,32 @@ index 987f59181039e3c0b3c809515a8562dcfde1b3bc..24fcecbb3b5cec93ad62c538b1243f24
 +			// Instance node attributes belong to this mesh.
  
  			cacheKey += object.uuid + ',';
+ 
+diff --git a/src/renderers/webgl-fallback/nodes/GLSLNodeBuilder.js b/src/renderers/webgl-fallback/nodes/GLSLNodeBuilder.js
+index 01e14f964bc7bfc669a67f39b269a97b9214033c..e62540e2f3ba35f0c3b0d730e989094cb98a9a92 100644
+--- a/src/renderers/webgl-fallback/nodes/GLSLNodeBuilder.js
++++ b/src/renderers/webgl-fallback/nodes/GLSLNodeBuilder.js
+@@ -416,7 +416,7 @@ ${ flowData.code }
+ 				const bufferCount = bufferNode.bufferCount;
+ 
+ 				const bufferCountSnippet = bufferCount > 0 ? bufferCount : '';
+-				snippet = `${bufferNode.name} {\n\t${ bufferType } ${ uniform.name }[${ bufferCountSnippet }];\n};\n`;
++				snippet = `${uniform.bufferName} {\n\t${ bufferType } ${ uniform.name }[${ bufferCountSnippet }];\n};\n`;
+ 
+ 			} else {
+ 
+@@ -959,11 +959,11 @@ void main() {
+ 
+ 			} else if ( type === 'buffer' ) {
+ 
+-				node.name = `NodeBuffer_${ node.id }`;
+-				uniformNode.name = `buffer${ node.id }`;
++				// Use the program's uniform name so meshes with the same shader share a program.
++				uniformNode.bufferName = `NodeBuffer_${ uniformNode.name }`;
+ 
+ 				const buffer = new NodeUniformBuffer( node, group );
+-				buffer.name = node.name;
++				buffer.name = uniformNode.bufferName;
+ 
+ 				bindings.push( buffer );
  
