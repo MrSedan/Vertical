@@ -6,7 +6,7 @@ import asphaltTexture from "../assets/ASPHALT.webp" with { type: "file" };
 import orbitTexture from "../assets/ORBIT.webp" with { type: "file" };
 import signTexture from "../assets/SIGN.webp" with { type: "file" };
 import * as THREE from "three/webgpu";
-import { WebGPURenderer } from "three/webgpu";
+import { MeshBasicNodeMaterial, WebGPURenderer } from "three/webgpu";
 import { enclosedCity, fogStrength, fogTone, grade, installAtmosphere, nightSky, skyAltitude, spaceMix } from "./atmosphere-nodes.ts";
 import { buildSpeeder } from "./speeder.ts";
 import { hiddenOwner, roomClipCenter, roomClipHeading, roomClipSize, worldMaterial } from "./world-material.ts";
@@ -15,15 +15,18 @@ import { loadMatrixComposer, type MatrixComposer } from "./instance-matrices.ts"
 import type { WorldBox } from "../world/world-types.ts";
 import { shapes } from "../world/geometry.ts";
 import { graphics } from "../ui/preferences.ts";
-import { LEVELS, TOP } from "../world/world-constants.ts";
+import { normalWorld, uniform, vec3, vec4 } from "three/tsl";
+import { canyonFogRange, sunDirection } from "./atmosphere.ts";
+import { LEVELS, RIDGE_Y, TOP } from "../world/world-constants.ts";
 import { CITY_FLOOR, MAT, SURFACE_DECK, hash, lerp, smoothstep } from "../world/world.ts";
 
 type Renderer = Pick<import("three").WebGLRenderer, "domElement" | "setPixelRatio" | "setSize" | "render" | "outputColorSpace">;
 
 const view = requiredElement("view");
 const display = document.createElement("canvas");
-const context=display.getContext("webgl2",{antialias:devicePixelRatio<=1.5,powerPreference:"high-performance"});
-const webgl=Boolean(context);
+const requested=new URLSearchParams(location.search).get("backend");
+const context=requested==="canvas"?null:display.getContext("webgl2",{antialias:devicePixelRatio<=1.5,powerPreference:"high-performance"});
+let webgl=Boolean(context || requested!=="canvas" && requested!=="webgl2" && navigator.gpu);
 const fallback=context ? new WebGPURenderer({canvas:display,forceWebGL:true,logarithmicDepthBuffer:true}) : null;
 let gpuEngine: WebGPURenderer | null=null;
 let engine: Renderer | null=null;
@@ -68,6 +71,9 @@ const surfaceTextures={
 };
 const material=worldMaterial(surfaceTextures);
 const glazingMaterial=worldMaterial(surfaceTextures,true);
+const horizonMaterial=new MeshBasicNodeMaterial({vertexColors:true});
+const horizonLight=normalWorld.dot(uniform(sunDirection)).max(0);
+horizonMaterial.colorNode=vec4(vec3(.30,.36,.42).add(horizonLight.mul(vec3(.14,.12,.11))),1);
 const sky=installAtmosphere(scene,texture(orbitTexture,true));
 
 const shapeCache=new Map<string, THREE.BufferGeometry>();
@@ -134,9 +140,10 @@ if(speeder){
   vehicle.add(speeder.group);
 }
 
-type RenderSector = { cx?: number; cz?: number; renderBaseY?: number; bands: WorldBox[][]; detailed?: boolean };
+type RenderSector = { cx?: number; cz?: number; renderBaseY?: number; bands: WorldBox[][]; detailed?: boolean; horizon?: boolean };
 type RenderSlice = { id: number; boxes: WorldBox[]; bottom: number; top: number };
 const SLICE_HEIGHT=768;
+const cityRenderRadius=2;
 const citySlices=new WeakMap<WorldBox[][],RenderSlice[]>();
 const coarseShapes: Record<string,string>={
   streetDeck:"streetDeckLow", streetDeckOpening:"streetDeckLow", atriumPanel:"atriumPanel", shaftFoundation:"shaftFoundation",
@@ -192,7 +199,8 @@ function setWorldAttributes(geometry: THREE.BufferGeometry,attributes: Float32Ar
   geometry.setAttribute("aDimensions",new THREE.InterleavedBufferAttribute(interleaved,3,4));
 }
 function drawBands(sector: RenderSector & { mesh: THREE.Group },band: number,slice?: number){
-  const groups=visibleSlices(sector,band,slice);
+  const fogFloor=band===TOP && slice!==undefined?RIDGE_Y+SURFACE_DECK-canyonFogRange:-Infinity;
+  const groups=visibleSlices(sector,band,slice).filter(group=>group.top>=fogFloor);
   const needed=new Set(groups.map(group=>group.id));
   const loaded=new Set<number>();
   for(const node of [...sector.mesh.children]){
@@ -205,6 +213,7 @@ function drawBands(sector: RenderSector & { mesh: THREE.Group },band: number,sli
     node.userData.band=group.id;
     const batches=new Map<string, WorldBox[]>();
     for(const box of group.boxes){
+      if(box.y+.5*(box.h+Math.abs(Math.sin(box.roll))*box.w)<fogFloor) continue;
       const shape=renderShape(box.shape,sector.detailed);
       const key=box.material===MAT.glazing?"glazing:"+shape:shape;
       let batch=batches.get(key);
@@ -221,7 +230,8 @@ function drawBands(sector: RenderSector & { mesh: THREE.Group },band: number,sli
         attributes.set([material,storey,owner,variant/250,w,h,d],index*7);
       });
       setWorldAttributes(geometry,attributes);
-      const mesh=new THREE.InstancedMesh(geometry,boxes[0].material===MAT.glazing?glazingMaterial:material,boxes.length);
+      const paint=sector.horizon?horizonMaterial:boxes[0].material===MAT.glazing?glazingMaterial:material;
+      const mesh=new THREE.InstancedMesh(geometry,paint,boxes.length);
       const baseY=sector.renderBaseY??0;
       const matrices=mesh.instanceMatrix.array;
       const compose=composeMatrices;
@@ -238,7 +248,7 @@ function drawBands(sector: RenderSector & { mesh: THREE.Group },band: number,sli
         mesh.setColorAt(index,color.setHex(b.color));
       });
       mesh.castShadow=boxes[0].material!==MAT.glazing;
-      mesh.receiveShadow=mesh.castShadow;
+      mesh.receiveShadow=mesh.castShadow && !sector.horizon;
       mesh.computeBoundingSphere();
       node.add(mesh);
     }
@@ -279,30 +289,43 @@ function setRenderer(renderer: Renderer,backend: string){
 
 async function initializeRenderer(canvasRenderer: () => Renderer){
   window.addEventListener("resize",resize);
-  if(!fallback){
-    setRenderer(canvasRenderer(),"canvas");
-    return;
+  let backup: WebGPURenderer | null=null;
+  function showFallback(){
+    gpuEngine=backup;
+    webgl=backup!==null;
+    setRenderer(backup??canvasRenderer(),backup?"webgl2":"canvas");
   }
-  await fallback.init();
-  gpuEngine=fallback;
-  setRenderer(fallback,"webgl2");
-  void loadMatrixComposer().then(compose=>{composeMatrices=compose;});
+  if(fallback){
+    try{
+      await fallback.init();
+      backup=fallback;
+      fallback.onDeviceLost=()=>{
+        backup=null;
+        if(gpuEngine===fallback) showFallback();
+      };
+    }catch(error){console.warn("WebGL2 initialization failed",error);}
+  }
+  const enableNative=webgl && requested!=="webgl2" && Boolean(navigator.gpu);
+  if(backup || !enableNative) showFallback();
+  if(webgl) void loadMatrixComposer().then(compose=>{composeMatrices=compose;});
 
-  const requested=new URLSearchParams(location.search).get("backend");
-  if(requested==="webgl2" || !navigator.gpu) return;
-  const renderer=new WebGPURenderer({antialias:false,logarithmicDepthBuffer:true});
-  void renderer.init().then(()=>{
-    if(!("isWebGPUBackend" in renderer.backend)) {
-      renderer.dispose();
-      return;
-    }
-    renderer.onDeviceLost=()=>{
-      gpuEngine=fallback;
-      setRenderer(fallback,"webgl2");
-    };
-    gpuEngine=renderer;
-    setRenderer(renderer,"webgpu");
-  }).catch(error=>console.warn("WebGPU initialization failed",error));
+  const useNative=async ()=>{
+    const renderer=new WebGPURenderer({antialias:false,logarithmicDepthBuffer:true});
+    try{
+      await renderer.init();
+      if("isWebGPUBackend" in renderer.backend){
+        renderer.onDeviceLost=showFallback;
+        gpuEngine=renderer;
+        webgl=true;
+        setRenderer(renderer,"webgpu");
+      }else renderer.dispose();
+    }catch(error){console.warn("WebGPU initialization failed",error);}
+    if(!engine) showFallback();
+  };
+  if(enableNative){
+    if(backup) void useNative();
+    else await useNative();
+  }
 }
 
 export {
@@ -310,6 +333,6 @@ export {
   lightLevel, cityMist, mistTime, cityEdge, fogStrength, layerAir, updateLayerAir, neighboringTier,
   roomClipCenter, roomClipHeading, roomClipSize, nightSky, skyAltitude, spaceMix, enclosedCity,
   loader, material, sky, makeGeometry, vehicle, hull, speeder, composeMatrices, renderSector, renderSlice, renderShape, visibleSlices,
-  drawBands, setWorldAttributes, removeBand, discardSector, resize, initializeRenderer,
+  drawBands, cityRenderRadius, setWorldAttributes, removeBand, discardSector, resize, initializeRenderer,
 };
 export type { Renderer };

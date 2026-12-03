@@ -277,7 +277,9 @@ function updateCityVisuals(scene: THREE.Scene,sectors: Iterable<[string,Sector]>
   const band=levelAt(view.y);
   if(visible) for(const [key,sector] of sectors){
     if(Math.hypot(view.x-sector.ox,view.z-sector.oz)>960) continue;
-    const id=key+"/"+band+"/"+Math.floor(view.y/320);
+    const bucket=Math.floor(view.y/320),floor=bucket*320,ceiling=floor+320;
+    const id=key+"/"+band+"/"+bucket;
+    const nearHeight=(y: number,range: number)=>y>=floor-range && y<=ceiling+range;
     let entry=active.get(id);
     if(entry?.sector!==sector){
       entry?.assets.forEach(asset=>asset.dispose());
@@ -288,15 +290,16 @@ function updateCityVisuals(scene: THREE.Scene,sectors: Iterable<[string,Sector]>
       for(const side of [-1,1]){
         const body=boxes.reduce<WorldBox|undefined>((best,box)=>{
           if(box.material!==MAT.tower || box.h<120 || box.w<15 || Math.sign(box.x)!==side
-            || Math.abs(box.y-view.y)>480) return best;
+            || !nearHeight(box.y,480)) return best;
           return !best || box.h>best.h?box:best;
         },undefined);
         if(body) assets.push(tower(local(body),body,tone));
       }
-      const landing=sector.themeDocks.find(d=>Math.abs(d.y-view.y)<155 && (d.canyon==="surface" || d.canyon!==undefined));
-      if(landing) assets.push(dock(landing,landing.w,landing.d,landing.yaw??0,tone));
-      const span=boxes.find(b=>b.shape==="bridgeKeel" && Math.max(b.w,b.d)>43 && Math.min(b.w,b.d)>7 && Math.abs(b.y-view.y)<110);
-      if(span) assets.push(bridge(local(span,span.y+span.h/2),span,tone,band!==TOP && (sector.cx+sector.cz)%2===0));
+      for(const landing of sector.themeDocks){
+        if(landing.canyon!==undefined && nearHeight(landing.y,155)) assets.push(dock(landing,landing.w,landing.d,landing.yaw??0,tone));
+      }
+      const spans=boxes.filter(b=>b.shape==="bridgeKeel" && Math.max(b.w,b.d)>43 && Math.min(b.w,b.d)>7 && nearHeight(b.y,110));
+      for(const span of spans.slice(0,2)) assets.push(bridge(local(span,span.y+span.h/2),span,tone,band!==TOP && (sector.cx+sector.cz)%2===0));
       for(const asset of assets) scene.add(asset.group);
       active.set(id,entry={sector,assets});
     }

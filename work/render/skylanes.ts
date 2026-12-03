@@ -43,7 +43,8 @@ function createSkylaneRoutes(seed: string,anchor: Position){
 
 function sampleSkylane(route: Skylane,distance: number,target: Vector3){
   const {length,samples}=route;
-  const offset=((distance%length)+length)%length/length*(samples.length/3-1);
+  const remainder=distance%length;
+  const offset=(remainder<0?remainder+length:remainder)/length*(samples.length/3-1);
   const index=Math.floor(offset)*3,weight=offset%1;
   return target.set(
     samples[index]+(samples[index+3]-samples[index])*weight,
@@ -198,17 +199,18 @@ function createSkylanes(hull: BufferGeometry){
       box.x=point.x;
       box.y=point.y;
       box.z=point.z;
-      const sin=Math.sin(box.angle),cos=Math.cos(box.angle);
+      let previousX=box.x,previousZ=box.z;
       for(let step=0;step<TRAIL_STEPS;step++){
         const distance=along-2.34-step*TRAIL_LENGTH/(TRAIL_STEPS-1);
-        const angle=heading(route,distance),offset=(index*TRAIL_STEPS+step)*4;
+        const offset=(index*TRAIL_STEPS+step)*4;
         sampleSkylane(route,distance,point).sub(origin);
-        const x=point.x-box.x,z=point.z-box.z;
-        // The instance matrix moves both the hull and its ribbon to world space.
-        path[offset]=x*cos-z*sin;
-        path[offset+1]=point.y-box.y-.14;
-        path[offset+2]=x*sin+z*cos;
-        path[offset+3]=angle-box.angle;
+        // positionNode replaces the transformed vertex for the ribbon.
+        path[offset]=point.x;
+        path[offset+1]=point.y-.14;
+        path[offset+2]=point.z;
+        path[offset+3]=Math.atan2(previousX-point.x,previousZ-point.z);
+        previousX=point.x;
+        previousZ=point.z;
       }
     }
     if(compose) compose(boxes,0,traffic.instanceMatrix.array as Float32Array);
@@ -223,7 +225,7 @@ function createSkylanes(hull: BufferGeometry){
     group.visible=true;
   }
 
-  return {group,traffic,get gates(){return gates;},update};
+  return {group,traffic,trail:pathTexture,get gates(){return gates;},update};
 }
 
 export { createSkylaneRoutes,createSkylanes,sampleSkylane };

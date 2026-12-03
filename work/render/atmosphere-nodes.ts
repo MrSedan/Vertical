@@ -35,7 +35,7 @@ function installAtmosphere(scene: Scene,orbitTexture: Texture){
     const ray=normalize(positionLocal).toVar();
     const above=ray.y.max(0).toVar();
     const cosTheta=ray.dot(sun).clamp(-1,1).toVar();
-    const rayleigh=cosTheta.pow(2).add(1).mul(.0597);
+    const rayleigh=cosTheta.mul(cosTheta).add(1).mul(.0597);
     const g=.76;
     const mie=cosTheta.mul(-2*g).add(1+g*g).pow(-1.5).mul((1-g*g)*.033);
     const opticalLength=above.mul(7).add(.9).reciprocal();

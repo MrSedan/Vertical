@@ -5,7 +5,6 @@ import {
   luminance, mrt, normalView, output, positionView, renderOutput, screenUV, smoothstep, texture, textureLoad, uniform,
   uniformArray, vec2, vec3, vec4, viewZToPerspectiveDepth, type Node, type ShaderNodeObject,
 } from "three/tsl";
-import type NodeBuilder from "three/src/nodes/core/NodeBuilder.js";
 import { CSMShadowNode } from "three/addons/csm/CSMShadowNode.js";
 import { graphics } from "../ui/preferences.ts";
 import { sunColor, sunDirection } from "./atmosphere.ts";
@@ -26,7 +25,7 @@ const skyLight=new THREE.HemisphereLight(0xc8ddf5,0xa08c78,2);
 const bufferSize=new THREE.Vector2();
 const shadowFar=SHADOW_SPLITS.at(-1)!;
 const uniforms={
-  rays:uniform(0),ssr:uniform(0),sunScreen:uniform(new THREE.Vector2()),
+  rays:uniform(0),ssr:uniform(0),sunScreen:uniform(new THREE.Vector2()),worldUp:uniform(new THREE.Vector3()),
   shimmerTime:uniform(0),speederHeat:[uniform(new THREE.Vector4()),uniform(new THREE.Vector4())],
 };
 const kernel=uniformArray(Array.from({length:AO_SAMPLES},(_,index)=>{
@@ -37,15 +36,41 @@ const kernel=uniformArray(Array.from({length:AO_SAMPLES},(_,index)=>{
   return new THREE.Vector3(Math.cos(azimuth)*planar,Math.sin(azimuth)*planar,progress).multiplyScalar(radius);
 }));
 
+const shadowOffsets=[[-.62,-.62],[.62,-.62],[-.62,.62],[.62,.62]] as const;
+function filterShadow(size: number){
+  return ({depthTexture,shadowCoord}: {depthTexture:THREE.DepthTexture;shadowCoord:ShaderNodeObject<Node>})=>{
+    const comparison=float(0);
+    return shadowOffsets.reduce((sum,[x,y])=>sum.add(
+      texture(depthTexture,shadowCoord.xy.add(vec2(x/size,y/size))).compare(shadowCoord.z)
+    ),comparison).mul(.25);
+  };
+}
+
 class SunCascades extends CSMShadowNode{
   // r170 declares the public constructor, but omits the init hook called by setup().
   init(context: unknown){
     const base=CSMShadowNode.prototype as CSMShadowNode & {init(context: unknown): void};
     base.init.call(this,context);
     this.lights.forEach((light,index)=>{
-      light.shadow!.mapSize.setScalar(SHADOW_MAP_SIZES[index]);
-      light.shadow!.needsUpdate=true;
+      const size=SHADOW_MAP_SIZES[index];
+      const shadow=light.shadow!;
+      shadow.mapSize.setScalar(size);
+      shadow.autoUpdate=false;
+      shadow.needsUpdate=true;
+      Object.assign(shadow,{filterNode:filterShadow(size)});
     });
+  }
+
+  // r170 calls this on each shader build with castShadow disabled.
+  // Keep the cascades for the next outdoor frame.
+  dispose(){}
+
+  release(){
+    for(const light of this.lights){
+      light.shadow?.map?.dispose();
+      light.target.removeFromParent();
+      light.removeFromParent();
+    }
   }
 }
 
@@ -153,12 +178,12 @@ function buildPipeline(renderer: WebGPURenderer,camera: THREE.PerspectiveCamera)
     If(uniforms.ssr.greaterThan(0),()=>{
       const z=viewZ(screenUV);
       const n=normal.uv(screenUV).rgb.mul(2).sub(1).normalize();
-      If(n.y.greaterThan(.82).and(z.greaterThan(-95)),()=>{
+      If(n.dot(uniforms.worldUp).greaterThan(.82).and(z.greaterThan(-95)),()=>{
         const position=viewPosition(screenUV,z).toVar();
         const reflected=position.normalize().reflect(n).toVar();
         const picked=float(0).toVar();
-        Loop(12,({i}:{i:Value})=>{
-          const distance=float(i).add(1).mul(2.4);
+        Loop(8,({i}:{i:Value})=>{
+          const distance=float(i).add(1).mul(3.6);
           const query=position.add(reflected.mul(distance));
           const uv=getScreenPosition(query,proj);
           const delta=viewZ(uv).sub(query.z);
@@ -186,7 +211,10 @@ function buildPipeline(renderer: WebGPURenderer,camera: THREE.PerspectiveCamera)
 let pipeline: ReturnType<typeof buildPipeline> | undefined;
 let cascades: SunCascades | undefined;
 let shadowRenderer: WebGPURenderer | undefined;
-let shadowAspect=0,frames=0,shadowsEnabled=false;
+let shadowAspect=0,frames=0,shadowsEnabled=false,shadowSceneSize=0;
+const shadowPoses=SHADOW_SPLITS.map(()=>({
+  position:new THREE.Vector3(Infinity,Infinity,Infinity),rotation:new THREE.Quaternion(),dirty:true,
+}));
 const shadowOrigin=new THREE.Vector3(Infinity,Infinity,Infinity);
 const sunScreen=new THREE.Vector3();
 
@@ -196,23 +224,9 @@ function updateLighting(renderer: WebGPURenderer,scene: THREE.Scene,camera: THRE
     Object.assign(scene,{environmentNode:ambientReflection});
   }
   if(shadowRenderer!==renderer){
-    for(const light of cascades?.lights??[]) {
-      light.shadow?.map?.dispose();
-      light.removeFromParent();
-      light.target.removeFromParent();
-    }
-    const next=new SunCascades(sun,{cascades:4,maxFar:shadowFar,mode:"custom",
-      customSplitsCallback:(_count,near,far,breaks)=>breaks.push(...shadowBreaks(near,far))}) as
-      SunCascades & {init:(builder:NodeBuilder)=>void};
-    const init=next.init.bind(next);
-    next.init=builder=>{
-      init(builder);
-      next.lights.forEach((light,index)=>{
-        light.shadow!.mapSize.setScalar(SHADOW_MAP_SIZES[index]);
-        light.shadow!.needsUpdate=true;
-      });
-    };
-    cascades=next;
+    cascades?.release();
+    cascades=new SunCascades(sun,{cascades:4,maxFar:shadowFar,mode:"custom",
+      customSplitsCallback:(_count,near,far,breaks)=>breaks.push(...shadowBreaks(near,far))});
     (sun.shadow as THREE.DirectionalLightShadow & {shadowNode:SunCascades}).shadowNode=cascades;
     shadowRenderer=renderer;
     shadowAspect=0;
@@ -222,18 +236,31 @@ function updateLighting(renderer: WebGPURenderer,scene: THREE.Scene,camera: THRE
   scene.environmentIntensity=.38+daylight*.88+space*.35;
   sun.castShadow=graphics.shadows && daylight>.05;
   renderer.shadowMap.enabled=true;
-  if(cascades?.camera && shadowAspect!==camera.aspect){
+  const newAspect=shadowAspect!==camera.aspect;
+  if(cascades?.camera && newAspect){
     cascades.updateFrustums();
     shadowAspect=camera.aspect;
   }
   frames++;
-  const refresh=!shadowOrigin.equals(origin) || sun.castShadow!==shadowsEnabled;
+  const refresh=!shadowOrigin.equals(origin) || sun.castShadow!==shadowsEnabled || newAspect;
+  const change=shadowSceneSize!==scene.children.length;
   shadowOrigin.copy(origin);
   shadowsEnabled=sun.castShadow;
-  cascades?.lights.forEach((light,index)=>{
-    if(sun.castShadow && (refresh || frames%(index===0?2:6+index*3)===0)) light.shadow!.needsUpdate=true;
+  shadowSceneSize=scene.children.length;
+  if(sun.castShadow) cascades?.lights.forEach((light,index)=>{
+    const pose=shadowPoses[index],step=SHADOW_SPLITS[index]*.017;
+    const moved=camera.position.distanceToSquared(pose.position)>step*step
+      || 1-Math.abs(camera.quaternion.dot(pose.rotation))>.00035*(index+1);
+    pose.dirty ||= moved || change;
+    if(refresh || pose.dirty && frames%([2,5,9,13][index])===index){
+      light.shadow!.needsUpdate=true;
+      pose.position.copy(camera.position);
+      pose.rotation.copy(camera.quaternion);
+      pose.dirty=false;
+    }
   });
   camera.updateMatrixWorld();
+  uniforms.worldUp.value.set(0,1,0).transformDirection(camera.matrixWorldInverse);
   sunScreen.copy(camera.position).addScaledVector(sunDirection,2000).project(camera);
   uniforms.sunScreen.value.set(sunScreen.x*.5+.5,.5-sunScreen.y*.5);
   uniforms.rays.value=Number(graphics.rays && daylight>.2 && sunScreen.z<1

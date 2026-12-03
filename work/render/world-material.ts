@@ -1,6 +1,6 @@
 import type { Texture } from "three/webgpu";
 import { MeshStandardNodeMaterial } from "three/webgpu";
-import { Fn, attribute, diffuseColor, float, hash, mix, normalGeometry, normalView, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3, vec4 } from "three/tsl";
+import { Fn, If, attribute, diffuseColor, float, hash, mix, normalGeometry, normalView, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3, vec4 } from "three/tsl";
 import { Vector2,Vector3 } from "three/webgpu";
 import { MAT } from "../world/world.ts";
 import { MATERIAL_DURACRETE, MATERIAL_DURASTEEL, MATERIAL_TRANSPARISTEEL } from "./materials.ts";
@@ -43,27 +43,36 @@ function worldMaterial(textures: SurfaceTextures,glazing=false){
     const base=vec3(1).toVar();
     if(glazing) return vec4(.34,.74,1,1);
     const mapUV=planar.mul(.32).add(variation);
-    const grit=steel.select(texture(textures.metal,mapUV).r,texture(textures.concrete,mapUV).r);
-    base.mulAssign(grit.mul(.61).add(.57));
-    const tiled=planar.div(vec2(3.2,2.4)).fract().sub(.5).abs();
-    const seams=smoothstep(.468,.495,tiled.x.max(tiled.y));
-    base.mulAssign(seams.mul(-.14).add(1));
+    const dx=planar.dFdx().toVar(),dy=planar.dFdy().toVar();
     const tower=kind.equal(MAT.tower).or(kind.equal(MAT.glasswall)).or(storey.abs().greaterThan(.5));
-    const bay=vec2(planar.x.div(variation.mul(8).add(7)),coords.y.div(storey.abs().max(5.1)));
-    const cell=bay.floor();
-    const shift=bay.fract().sub(.5).abs();
-    const recess=smoothstep(.26,.36,shift.x).oneMinus();
-    const glow=hash(cell.dot(vec2(5729,613))).greaterThan(.67).select(vec3(1.05,.82,.59),vec3(.28,.44,.60));
-    const window=recess.mul(smoothstep(.055,.145,shift.y).oneMinus());
-    const facade=base.mul(texture(textures.facade,planar.mul(.04)).r.mul(.13).add(.93));
-    const paint=mix(facade.mul(recess.mul(-.45).add(1)),glow,window.mul(.82));
-    base.assign(tower.and(normal.y.lessThan(.84)).select(paint,base));
-    base.assign(kind.equal(MAT.panel).select(texture(textures.panel,planar.mul(.1)).r.mul(.60).add(.52),base));
-    base.assign(kind.equal(MAT.grating).select(texture(textures.asphalt,mapUV).r.mul(.65).add(.49),base));
+    If(tower.and(normal.y.lessThan(.84)),()=>{
+      const bay=vec2(planar.x.div(variation.mul(8).add(7)),coords.y.div(storey.abs().max(5.1)));
+      const cell=bay.floor();
+      const shift=bay.fract().sub(.5).abs();
+      const recess=smoothstep(.26,.36,shift.x).oneMinus();
+      const glow=hash(cell.dot(vec2(5729,613))).greaterThan(.67).select(vec3(1.05,.82,.59),vec3(.28,.44,.60));
+      const window=recess.mul(smoothstep(.055,.145,shift.y).oneMinus());
+      const grain=texture(textures.facade,planar.mul(.04)).grad(dx.mul(.04),dy.mul(.04)).r.mul(.13).add(.74);
+      base.assign(mix(vec3(grain.mul(recess.mul(-.45).add(1))),glow,window.mul(.82)));
+    }).ElseIf(kind.equal(MAT.panel),()=>{
+      base.assign(vec3(texture(textures.panel,planar.mul(.1)).grad(dx.mul(.1),dy.mul(.1)).r.mul(.60).add(.52)));
+    }).ElseIf(kind.equal(MAT.grating),()=>{
+      base.assign(vec3(texture(textures.asphalt,mapUV).grad(dx.mul(.32),dy.mul(.32)).r.mul(.65).add(.49)));
+    }).ElseIf(emissive.not().and(sign.not()),()=>{
+      const grit=float(0).toVar();
+      If(steel,()=>{grit.assign(texture(textures.metal,mapUV).grad(dx.mul(.32),dy.mul(.32)).r);})
+        .Else(()=>{grit.assign(texture(textures.concrete,mapUV).grad(dx.mul(.32),dy.mul(.32)).r);});
+      const tiled=planar.div(vec2(3.2,2.4)).fract().sub(.5).abs();
+      const seams=smoothstep(.468,.495,tiled.x.max(tiled.y));
+      base.mulAssign(grit.mul(.61).add(.57).mul(seams.mul(-.14).add(1)));
+    });
     const index=kind.sub(MAT.sign);
-    const uv=normalGeometry.x.abs().greaterThan(.5).select(positionGeometry.z,positionGeometry.x).add(.5);
+    const faceUV=normalGeometry.x.abs().greaterThan(.5).select(positionGeometry.z,positionGeometry.x).add(.5);
+    const uv=normalGeometry.z.lessThan(-.5).or(normalGeometry.x.greaterThan(.5)).select(faceUV.oneMinus(),faceUV);
     const signUV=vec2(uv,positionGeometry.y.add(.5)).clamp(.003,.997).add(vec2(index.mod(4),float(3).sub(index.div(4).floor()))).div(4);
-    return vec4(sign.select(texture(textures.sign,signUV).rgb.mul(1.8),emissive.select(vec3(1),base)),1);
+    const signDx=signUV.dFdx().toVar(),signDy=signUV.dFdy().toVar();
+    If(sign,()=>{base.assign(texture(textures.sign,signUV).grad(signDx,signDy).rgb.mul(1.8));});
+    return vec4(base,1);
   })();
   material.emissiveNode=emissive.select(diffuseColor.rgb.mul(3.2),sign.select(diffuseColor.rgb.mul(.6),vec3(0)));
   return material;

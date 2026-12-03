@@ -92,11 +92,6 @@ function preparePeople() {
     scene.add(batch);
     flameBatches.push(batch);
   }
-  const ambient=new THREE.HemisphereLight(0xddedf2,0x7d8490,1.8);
-  scene.add(ambient);
-  const keyLight=new THREE.DirectionalLight(0xffe6c6,1.5);
-  keyLight.position.set(-5,12,6);
-  scene.add(keyLight);
   const atlas=loader.load(walkSheet);
   atlas.colorSpace=THREE.SRGBColorSpace;
   const {width,height,pixelsPerUnit,columns,rows,phases,directions}=residentSprite;
@@ -152,6 +147,8 @@ function updateSkylanes(now: number,p: Position,band: number){
   if(!visible){skylanes.group.visible=false;return false;}
   if(!laneAnchor || laneAnchor.y!==y || Math.abs(p.x-laneAnchor.x)>SIZE*.70){
     laneAnchor={x:chunkCoord(p.x)*SIZE,y,z:chunkCoord(p.z)*SIZE};
+  }else if(Math.abs(p.z-laneAnchor.z)>SIZE*3.65){
+    laneAnchor={...laneAnchor,z:laneAnchor.z+Math.sign(p.z-laneAnchor.z)*SIZE*7};
   }
   skylanes.update(state.seed,laneAnchor,now,origin,composeMatrices);
   return true;

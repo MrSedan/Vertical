@@ -75,3 +75,24 @@ test("the WASM and JavaScript buffers remain equivalent after shifting the origi
     expect(current[offset+14]+after.z).toBeCloseTo(previous[offset+14]+before.z,3);
   }
 });
+
+test("the red ribbon starts behind each speeder and rebases with its hull",()=>{
+  const batch=createSkylanes(new BoxGeometry()),matrix=new Matrix4();
+  const before=new Vector3(anchor.x,anchor.y,anchor.z),after=before.clone().add(new Vector3(440,880,440));
+  const check=(origin: Vector3)=>{
+    batch.update("fixture",anchor,4,origin);
+    const path=batch.trail.image.data;
+    const points=[];
+    for(const index of [0,155,299]){
+      batch.traffic.getMatrixAt(index,matrix);
+      const hull=new Vector3().setFromMatrixPosition(matrix);
+      const tail=new Vector3().fromArray(path,index*13*4);
+      expect(hull.distanceTo(tail)).toBeCloseTo(2.34,1);
+      expect(tail.clone().sub(hull).dot(new Vector3(0,0,1).transformDirection(matrix))).toBeLessThan(-2.2);
+      points.push(tail.add(origin));
+    }
+    return points;
+  };
+  const initial=check(before);
+  for(const [index,point] of check(after).entries()) expect(point.distanceTo(initial[index])).toBeLessThan(.001);
+});

@@ -24,8 +24,8 @@ import { closePanel, openPanel, panelName, togglePanel } from "../ui/panels.ts";
 import { updateWaypoints } from "../ui/waypoints.ts";
 import { graphics, saveGraphics } from "../ui/preferences.ts";
 import {
-  camera, cityEdge, cityMist, color, discardSector, drawBands, enclosedCity, engine, fogTone, grade, renderSlice,
-  initializeRenderer, lightLevel, mistTime, nightSky, origin, gpuEngine, renderSector, scene,
+  camera, cityEdge, cityMist, cityRenderRadius, color, discardSector, drawBands, enclosedCity, engine, fogTone, grade, renderSlice,
+  initializeRenderer, lightLevel, mistTime, nightSky, origin, gpuEngine, removeBand, renderSector, scene,
   sky, skyAltitude, spaceMix, speeder, updateLayerAir, vehicle, view, webgl,
 } from "../render/render.ts";
 import { footprintHit, galleryAt } from "../world/shafts.ts";
@@ -166,8 +166,14 @@ function installSector(x: number,z: number,detailed: boolean,band: number) {
   if (old) discardSector(old);
   const data=buildSector(state.seed,x,z,detailed);
   const sector={...data,mesh:renderSector(data)};
-  if(webgl) drawBands(sector,band,streamSlice);
+  if(webgl) drawCitySector(sector,band);
   sectors.set(key,sector);
+}
+function drawCitySector(sector: RuntimeSector,band: number){
+  const visible=Math.max(Math.abs(sector.cx-streamX),Math.abs(sector.cz-streamZ))<cityRenderRadius;
+  sector.mesh.visible=visible;
+  if(visible) drawBands(sector,band,streamSlice);
+  else for(const node of [...sector.mesh.children]) removeBand(sector.mesh,node);
 }
 function stream(x: number,y: number,z: number) {
   const away=y>=ORBIT_EDGE;
@@ -187,10 +193,8 @@ function stream(x: number,y: number,z: number) {
   const cx=chunkCoord(x), cz=chunkCoord(z);
   const next=levelAt(y);
   const slice=renderSlice(y);
-  if(slice!==streamSlice){
-    streamSlice=slice;
-    if(webgl) for(const sector of sectors.values()) drawBands(sector,next,slice);
-  }
+  const sliceChanged=slice!==streamSlice;
+  streamSlice=slice;
   const originY=Math.round(y/880)*880;
   if (cx!==streamX || cz!==streamZ) {
     streamX=cx;
@@ -210,9 +214,13 @@ function stream(x: number,y: number,z: number) {
       if(distance>1) queue.push({x:cx+dx,z:cz+dz,priority:dx*dx+dz*dz});
     }
     queue.sort((a,b)=>a.priority-b.priority);
-    for (const sector of sectors.values()) sector.mesh.position.set(sector.ox-origin.x,-originY,sector.oz-origin.z);
-  } else if(originY!==origin.y) {
-    for(const sector of sectors.values()) sector.mesh.position.y=-originY;
+    for(const sector of sectors.values()){
+      sector.mesh.position.set(sector.ox-origin.x,-originY,sector.oz-origin.z);
+      if(webgl) drawCitySector(sector,next);
+    }
+  }else{
+    if(sliceChanged && webgl) for(const sector of sectors.values()) drawCitySector(sector,next);
+    if(originY!==origin.y) for(const sector of sectors.values()) sector.mesh.position.y=-originY;
   }
   origin.y=originY;
   const deadline=performance.now()+4;
@@ -905,7 +913,6 @@ function start(reset=false){
 $("start").addEventListener("click",()=>start());
 $("new").addEventListener("click",()=>start(true));
 $("start").textContent=previous?"Продолжить экспедицию":"Войти в город";
-$<HTMLButtonElement>("start").disabled=false;
 $("new").hidden=!previous;
 
 document.addEventListener("keydown",event=>{
@@ -1173,6 +1180,7 @@ function frame(now: number){
 
 export async function initializeGame(){
   await initializeRenderer(canvasRenderer);
+  $<HTMLButtonElement>("start").disabled=false;
   requestAnimationFrame(frame);
 }
 
