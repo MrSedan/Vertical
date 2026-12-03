@@ -52,6 +52,38 @@ function buildSurfaceRooms(add: AddRoomBox,width: number,depth: number,height: n
   }
 }
 
+function buildLiftCabin(add: AddRoomBox,lift: Pick<Position,"x"|"z">,height: number,metal: number,light: number){
+  const {x,z}=lift,h=Math.min(3.6,height-.2);
+  const shell=0x4d6370,lining=0x9cadb1;
+  add(x,-.025,z,3.76,.08,3.28,metal,MAT.grating);
+  add(x,h-.16,z,3.76,.32,3.28,shell,MAT.panel);
+  add(x,(h+height)/2,z,3.35,height-h,2.87,shell,MAT.panel);
+  if(height-h>1) for(const side of [-1,1]){
+    add(x+side*1.38,(h+height)/2,z+1.47,.20,height-h,.14,lining,MAT.steel);
+  }
+  add(x,h-.345,z,2.52,.07,1.76,0xd3eae9,MAT.light);
+  add(x,h/2,z-1.54,3.75,h,.27,shell,MAT.panel,true);
+  add(x,h*.55,z-1.38,1.77,h*.68,.09,0x59798b,MAT.panel);
+  add(x,1.02,z-1.36,3.08,.17,.14,lining,MAT.steel);
+  add(x,2.52,z-1.31,1.05,.10,.08,light,MAT.light);
+  for(const side of [-1,1]){
+    add(x+side*1.77,h/2,z,.32,h,3.28,shell,MAT.steel,true);
+    add(x+side*1.58,1.72,z,.075,2.68,2.18,lining,MAT.panel);
+    add(x+side*1.5,1.02,z,.14,.12,2.07,metal,MAT.steel);
+    add(x+side*1.58,h/2,z+1.57,.31,h,.37,metal,MAT.steel);
+    add(x+side*1.41,1.82,z+1.78,.09,2.6,.105,light,MAT.light);
+  }
+  add(x,h-.31,z+1.68,3.73,.61,.41,metal,MAT.steel);
+  add(x,h-.29,z+1.90,1.8,.40,.08,0xffffff,MAT.sign+13);
+  add(x+1.58,1.25,z+1.79,.52,.67,.20,metal,MAT.panel);
+  add(x+1.58,1.36,z+1.91,.37,.31,.06,light,MAT.light);
+  add(x,.028,z+1.57,2.72,.046,.33,light,MAT.light);
+}
+
+function liftDoorOffset(progress: number){
+  return 1.96-1.22*clamp(Math.min(progress,1-progress)/.23,0,1);
+}
+
 function buildInteriorGalleries(add: AddRoomBox,width: number,depth: number,height: number,tint: number,light: number){
   const platforms: RoomPlatform[]=[];
   if(height<10 || width<20 || depth<23) return platforms;
@@ -109,5 +141,5 @@ function interiorWorkerPhase(worker: RoomWorker,now: number){
   return time%5<3.8?Math.floor(time*5)%8:0;
 }
 
-export { blocksInterior, buildInteriorGalleries, buildSurfaceRooms, interiorFloor, interiorWorkerPhase, interiorWorkers };
+export { blocksInterior, buildInteriorGalleries, buildLiftCabin, buildSurfaceRooms, interiorFloor, interiorWorkerPhase, interiorWorkers, liftDoorOffset };
 export type { RoomObstacle, RoomPlatform, RoomWorker };

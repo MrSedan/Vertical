@@ -47,7 +47,7 @@ type HyperJourney = TimedTrip & {
 };
 type Journey = RailJourney | HyperJourney | ShuttleJourney;
 type Recall = { points: Position[]; previous: GameState["ship"]; yaw: number; started: number };
-type FloorTrip = { building: Building; floor: number; ends: number };
+type FloorTrip = { building: Building; floor: number; started: number; duration: number };
 type TrainPose = Position & { dir: number };
 type CollisionCheck = (x: number,z: number,y: number) => boolean;
 type ThemedLevel = (typeof THEMED_LEVELS)[number];
@@ -249,10 +249,13 @@ function startHyperlift(pad: GroundPad,band: number,theme: ThemedLevel | null=nu
 function startFloorTrip(floor: number){
   if(!interior) return;
   const {building,floor:currentFloor}=interior;
+  if(!Number.isInteger(floor) || floor<0 || floor>=building.floors) return;
   if(building.sections && !building.sections.some(section=>section.includes(currentFloor) && section.includes(floor))) return;
   if(floor===currentFloor){closePanel(true);return;}
-  const wait=.48+Math.min(.62,Math.abs(floor-currentFloor)*.021);
-  floorTrip={building,floor,ends:performance.now()+wait*1000};
+  const duration=850+Math.min(850,Math.abs(floor-currentFloor)*24);
+  floorTrip={building,floor,started:performance.now(),duration};
+  Object.assign(interior.p,{x:interior.lift.x,y:0,z:interior.lift.z+.45});
+  state.yaw=Math.PI;
   closePanel(false);
   resetInput();
 }
@@ -271,14 +274,15 @@ function showTransit(label: string,detail?: string,pct?: number){
 
 function updateFloorTrip(now: number){
   if(!floorTrip) return;
-  const {building,floor,ends}=floorTrip;
-  if(now>=ends){
+  const {building,floor,started,duration}=floorTrip;
+  const progress=clamp((now-started)/duration,0,1);
+  if(progress===1){
     floorTrip=null;
     showTransit("");
     openBuilding(building,floor,true);
     return;
   }
-  showTransit("Гиперлифт здания","Этаж "+(floor+1),clamp(1-(ends-now)/1100,0,1));
+  showTransit(building.stationDeck===undefined?"Лифт здания":"Лифт станции","Этаж "+(floor+1),progress);
 }
 
 type GroundRide = {

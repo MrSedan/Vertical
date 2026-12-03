@@ -3,6 +3,7 @@ import { requiredElement } from "./dom.ts";
 import { atriumHalfWidth } from "../world/geometry.ts";
 import { interior } from "../game/interiors.ts";
 import { ORBIT_EDGE, orbitCoord, orbitMapPanel, orbitalHeight } from "../game/orbit.ts";
+import { stationDecks } from "../game/station-decks.ts";
 import {
   $, CELL, activePosition, ambience, cameraMotion, dirty, found, pointerLock, recoverAtShip,
   resetInput, save, sectors, seen, soundOn, started, state, toggleCameraMotion, toggleSound,
@@ -59,6 +60,8 @@ function openPanel(name: PanelName){
     transportPanel(panelBody);
   }else if(name==="lift" && room){
     const {building,floor:currentFloor}=room;
+    const deckNames=building.stationDeck===undefined?undefined:stationDecks[building.stationDeck];
+    $("panel-title").textContent=deckNames?"Лифт станции":"Лифт здания";
     const entries=building.doors?.map(door=>door.floor)??[building.entryFloor??0];
     const available=building.sections?.filter(section=>section.includes(currentFloor)).flat();
     const floors=document.createElement("div");
@@ -66,7 +69,7 @@ function openPanel(name: PanelName){
     const addFloor=(floor: number)=>{
       const button=document.createElement("button");
       button.type="button";
-      const name=building.program?cityPrograms[building.program]?.[floor]:undefined;
+      const name=deckNames?.[floor]??(building.program?cityPrograms[building.program]?.[floor]:undefined);
       button.textContent=(floor+1)+(name?" · "+name:entries.includes(floor)?" · Вход":"");
       if(available && !available.includes(floor)) button.disabled=true;
       button.setAttribute("aria-label","Этаж "+(floor+1)+(entries.includes(floor)?", вход":""));
@@ -74,7 +77,7 @@ function openPanel(name: PanelName){
       button.addEventListener("click",()=>startFloorTrip(floor));
       floors.append(button);
     };
-    if(building.floors>100){
+    if(building.floors>30){
       const form=document.createElement("form");
       form.className="floor-navigation";
       const field=document.createElement("input");

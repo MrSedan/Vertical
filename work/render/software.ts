@@ -419,10 +419,15 @@ function canvasRenderer(): Renderer {
       if(!room){background();spaceBackground();}
       allFaces.length=0;
       if(renderScene===interiorScene && interior){
-        const {building,floor,center}=interior;
+        const {building,floor,center,lift,liftDoors}=interior;
         const c=Math.cos(building.heading),s=Math.sin(building.heading),y=floorAltitude(building,floor)-origin.y;
         for(const b of interior.boxes) box(center.x-origin.x+b.x*c+b.z*s,y+b.y,
           center.z-origin.z+b.z*c-b.x*s,b.w,b.h,b.d,b.color,b.material,b.angle+building.heading,b.shape,b.roll);
+        if(liftDoors?.visible) for(const side of [-1,1]){
+          const x=lift.x+side*liftDoors.offset,z=lift.z+1.79;
+          box(center.x-origin.x+x*c+z*s,y+liftDoors.height/2,center.z-origin.z+z*c-x*s,
+            1.48,liftDoors.height,.13,0x738b98,MAT.steel,building.heading);
+        }
         for(const worker of interior.workers){
           const yaw=worker.yaw+building.heading;
           const cos=Math.cos(yaw),sin=Math.sin(yaw);

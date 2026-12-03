@@ -1,5 +1,5 @@
 import { expect,test } from "bun:test";
-import { blocksInterior, buildSurfaceRooms, type RoomObstacle } from "./interior-layout.ts";
+import { blocksInterior, buildLiftCabin, buildSurfaceRooms, liftDoorOffset, type RoomObstacle } from "./interior-layout.ts";
 import { buildStationDeck, stationDecks, stationWalkable } from "./station-decks.ts";
 import type { AddRoomBox } from "./interiors.ts";
 
@@ -41,13 +41,18 @@ test("every ring deck has a continuous promenade and all room openings are on it
   }
 });
 
-test("surface rooms open onto the hall",()=>{
+test("surface rooms open onto the hall and the lift can be entered from its front",()=>{
   const {add,obstacles}=recordObstacles();
   buildSurfaceRooms(add,19,24,5.25,0,0,0,4);
   for(const z of [-17,-4.6,7.8]){
     for(const side of [-1,1]) expectPassage(obstacles,{x:0,z},{x:side*13,z});
   }
-
+  const lift={x:5.4,z:18};
+  buildLiftCabin(add,lift,5.25,0,0);
+  expectPassage(obstacles,{x:lift.x,z:lift.z+3},{x:lift.x,z:lift.z});
+  expect(blocksInterior(obstacles,lift.x+1.77,0,lift.z,.24)).toBe(true);
+  expect(liftDoorOffset(0)).toBeGreaterThan(liftDoorOffset(.5));
+  expect(liftDoorOffset(0)).toBe(liftDoorOffset(1));
 });
 
 test("each station deck has reachable rooms and an open lift approach",()=>{
