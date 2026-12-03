@@ -378,6 +378,8 @@ function buildOrbitSector(seed: string,cx: number,cz: number){
       {use:"market",title:"Торговая галерея",x:-50.8,z:367,cx:-82,cz:367,w:58,d:49,heading:Math.PI/2,sign:0},
     ];
     if(s.type===2){
+      const windowZ=78.58,windowSpan=170,windowBays=12,bayWidth=windowSpan/windowBays;
+      const gallerySpan=windowZ+423,galleryMid=(windowZ-423)/2;
       deck(0,152.5,32,94,12);
       deck(0,93,233,29.8,15.8);
       add(0,8.85,260.05,19.7,3.8,.4,0xffffff,MAT.sign+12);
@@ -387,21 +389,27 @@ function buildOrbitSector(seed: string,cx: number,cz: number){
         add(side*14.43,4.2,153,.22,.46,87,accent,MAT.light);
         add(side*65.6,7.9,107.5,100.8,15.8,1.3,paint,MAT.steel,"",0,true);
         deck(side*100,-163,30,515.9,15.8);
-        add(side*85.4,.75,-173,1,1.5,500,armor,MAT.steel,"",0,true);
-        add(side*84.84,1.59,-173,.32,.21,497,accent,MAT.light);
-        add(side*85.1,14.2,-173,1.45,3.8,500,paint,MAT.steel,"",0,true);
-        add(side*85.35,7.2,-173,1.04,12.6,500,0x354e60,MAT.glasswall,"",0,true);
+        add(side*85.4,.75,galleryMid,1,1.5,gallerySpan,armor,MAT.steel,"",0,true);
+        add(side*84.84,1.59,galleryMid,.32,.21,gallerySpan-3,accent,MAT.light);
+        add(side*85.1,14.2,galleryMid,1.45,3.8,gallerySpan,paint,MAT.steel,"",0,true);
+        add(side*85.35,7.2,galleryMid,1.04,12.6,gallerySpan,0x354e60,MAT.glasswall,"",0,true);
+        add(side*85.35,7.95,windowZ,1.65,15.9,1.85,armor,MAT.steel,"",0,true);
         for(const z of [-407,-345,-278,-216,-148,-75,-12,58]){
           add(side*85.2,7.8,z,1.43,15.3,2.1,armor,MAT.steel,"",0,true);
           add(side*100,12.9,z,25,.5,1.6,accent,MAT.light);
         }
         const entryZ=side>0?-127:-222;
-        sideWall(side*115,-421,78.5,15.8,1.45,[[entryZ-5.2,entryZ+5.2,6.6]]);
+        sideWall(side*115,-421,107.9,15.8,1.45,[[entryZ-5.2,entryZ+5.2,6.6]]);
         add(side*100,7.9,-420.5,30,15.8,1.2,armor,MAT.panel,"",0,true);
-        add(side*116.2,7.9,93,1.3,15.8,29.8,armor,MAT.panel,"",0,true);
       }
-      add(0,1.0,78.58,170,2,.75,armor,MAT.steel,"",0,true);
-      add(0,2.08,78.58,169,.16,.29,accent,MAT.light);
+      add(0,1,windowZ,windowSpan,2,.75,armor,MAT.steel,"",0,true);
+      add(0,2.08,windowZ+.38,windowSpan-1,.16,.29,accent,MAT.light);
+      add(0,15.45,windowZ,windowSpan,1.1,1.1,armor,MAT.steel,"",0,true);
+      for(let i=0;i<windowBays;i++){
+        const x=i*bayWidth-windowSpan/2;
+        add(x+bayWidth/2,8.52,windowZ,bayWidth,13.16,.64,0x74afc1,MAT.glazing,"",0,true);
+        if(i>0) add(x,8.52,windowZ,.55,13.16,1.04,edge,MAT.steel,"",0,true);
+      }
       rooms.push(
         {use:"work",title:"Цех сборки кораблей",x:111.2,z:-127,cx:157,cz:-127,w:80,d:78,heading:-Math.PI/2,sign:12},
         {use:"view",title:"Смотровая галерея верфи",x:-111.2,z:-222,cx:-144,cz:-222,w:52,d:54,heading:Math.PI/2,sign:6}

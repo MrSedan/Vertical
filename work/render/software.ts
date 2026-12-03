@@ -319,6 +319,12 @@ function canvasRenderer(): Renderer {
     for(let i=2;i<p.points.length;i+=2) ctx.lineTo(p.points[i],p.points[i+1]);
     ctx.closePath();
     ctx.fillStyle=p.fill;
+    if(p.kind===MAT.glazing){
+      ctx.globalAlpha=.30;
+      ctx.fill();
+      ctx.globalAlpha=1;
+      return;
+    }
     ctx.fill();
     if(p.closeSeam){
       ctx.strokeStyle=p.fill;

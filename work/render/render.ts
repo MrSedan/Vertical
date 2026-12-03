@@ -12,7 +12,7 @@ import type { WorldBox } from "../world/world-types.ts";
 import { shapes } from "../world/geometry.ts";
 import { graphics } from "../ui/preferences.ts";
 import { LEVELS, TOP } from "../world/world-constants.ts";
-import { CITY_FLOOR, SURFACE_DECK, hash, lerp, smoothstep } from "../world/world.ts";
+import { CITY_FLOOR, MAT, SURFACE_DECK, hash, lerp, smoothstep } from "../world/world.ts";
 
 type Renderer = Pick<THREE.WebGLRenderer, "domElement" | "setPixelRatio" | "setSize" | "render" | "outputColorSpace">;
 
@@ -145,6 +145,13 @@ const material = new THREE.ShaderMaterial({
       }
       vec3 n=normalize(vNormal);
       #include <logdepthbuf_fragment>
+      if(vKind==${MAT.glazing.toFixed(1)}){
+        vec3 viewNormal=mat3(viewMatrix)*n;
+        float grazing=pow(1.-clamp(dot(viewNormal,normalize(-vP)),0.,1.),2.);
+        gl_FragColor=vec4(mix(vPaint,vec3(.29,.64,.78),grazing*.64),.23+grazing*.31);
+        #include <colorspace_fragment>
+        return;
+      }
       vec3 face=abs(vFace);
       vec2 uv=face.y>.5?vLocal.xz:face.x>.5?vLocal.zy:vLocal.xy;
       float lambert=max(0.,dot(n,normalize(vec3(-.54,.73,.43))));
@@ -254,6 +261,10 @@ const material = new THREE.ShaderMaterial({
       gl_FragColor=vec4(mix(paint,atmosphere,max(clamp(haze,0.,.96),enclosedHaze)),1.-wet*uReflect);
       #include <colorspace_fragment>
     }`
+});
+const glazingMaterial=new THREE.ShaderMaterial({
+  uniforms:material.uniforms,vertexShader:material.vertexShader,fragmentShader:material.fragmentShader,
+  transparent:true,depthWrite:false
 });
 const sky = new THREE.Mesh(new THREE.SphereGeometry(6400,28,16),new THREE.ShaderMaterial({
   side:THREE.BackSide,depthWrite:false,
@@ -456,18 +467,20 @@ function drawBands(sector: RenderSector & { mesh: THREE.Group },band: number,sli
     const batches=new Map<string, WorldBox[]>();
     for(const box of group.boxes){
       const shape=renderShape(box.shape,sector.detailed);
-      let batch=batches.get(shape);
-      if(!batch) batches.set(shape,batch=[]);
+      const key=box.material===MAT.glazing?"glazing:"+shape:shape;
+      let batch=batches.get(key);
+      if(!batch) batches.set(key,batch=[]);
       batch.push(box);
     }
-    for(const [shape,boxes] of batches){
+    for(const boxes of batches.values()){
+      const shape=renderShape(boxes[0].shape,sector.detailed);
       const geometry=makeGeometry(shape).clone();
       geometry.setAttribute("aKind",new THREE.InstancedBufferAttribute(Float32Array.from(boxes,b=>b.material),1));
       geometry.setAttribute("aStorey",new THREE.InstancedBufferAttribute(Float32Array.from(boxes,b=>b.storey||0),1));
       geometry.setAttribute("aOwner",new THREE.InstancedBufferAttribute(Float32Array.from(boxes,b=>b.owner||0),1));
       geometry.setAttribute("aVariation",new THREE.InstancedBufferAttribute(Float32Array.from(boxes,b=>
         (hash([sector.cx,sector.cz,Math.round(b.x/5),Math.round(b.y/12),Math.round(b.z/5),b.material].join("/"))%251)/250),1));
-      const mesh=new THREE.InstancedMesh(geometry,material,boxes.length);
+      const mesh=new THREE.InstancedMesh(geometry,boxes[0].material===MAT.glazing?glazingMaterial:material,boxes.length);
       const baseY=sector.renderBaseY??0;
       const matrices=mesh.instanceMatrix.array;
       const compose=composeMatrices;

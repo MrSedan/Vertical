@@ -98,7 +98,7 @@ const SITES = [
   {name:"Дипломатический корпус",tag:"Верхнее жильё",note:"Выдвинутые крылья закрывают сад от ветра. Гости и персонал входят с разных галерей."}
 ] as const;
 const siteTypes: LandmarkType[][] = [[0,1],[0,1,6],[1,6],[2,1,7],[3,4],[3,4],[4,5]];
-const MAT = { panel:-1, concrete:0, steel:1, tower:2, light:3, deck:4, glass:5, foliage:6, grating:7, glasswall:8, sign:9 };
+const MAT = { glazing:-2, panel:-1, concrete:0, steel:1, tower:2, light:3, deck:4, glass:5, foliage:6, grating:7, glasswall:8, sign:9 };
 const landHeight = 2.8;
 const chunkCoord = (n: number) => Math.floor((n + SIZE / 2) / SIZE);
 const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
