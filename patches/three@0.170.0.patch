@@ -149,6 +149,19 @@ index a6d261e873298a41105ea48353569a44da41bb78..b8b1f85114565eb9ee6a8725b681d7d0
  		const cascades = reference( '_cascades', 'vec2', this ).setGroup( renderGroup ).label( 'cacades' );
  
  		const shadowFar = uniform( 'float' ).setGroup( renderGroup ).label( 'shadowFar' )
+diff --git a/examples/jsm/utils/BufferGeometryUtils.js b/examples/jsm/utils/BufferGeometryUtils.js
+index cc3e4ef8ea6f15c52e7cf132b7292632f6dcad10..5ed991c11df3b98e3e66a9d76444e00e5300aa2f 100644
+--- a/examples/jsm/utils/BufferGeometryUtils.js
++++ b/examples/jsm/utils/BufferGeometryUtils.js
+@@ -9,7 +9,7 @@ import {
+ 	TriangleStripDrawMode,
+ 	TrianglesDrawMode,
+ 	Vector3,
+-} from 'three';
++} from 'three/webgpu';
+ 
+ function computeMikkTSpaceTangents( geometry, MikkTSpace, negateSign = true ) {
+ 
 diff --git a/src/materials/nodes/SpriteNodeMaterial.js b/src/materials/nodes/SpriteNodeMaterial.js
 index f17fb97dbeaa97d8301db38d7a6edea3a44aa03a..05bf201f2bbdca4418be48ad59198c07c78d5855 100644
 --- a/src/materials/nodes/SpriteNodeMaterial.js

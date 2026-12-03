@@ -7,6 +7,7 @@ import { fogDatum } from "../render/atmosphere-nodes.ts";
 import { horizontalCandidates, solidCandidates } from "../world/collision-index.ts";
 import { TERRACE_CROWN, deckProfileContains, streetDeckHeight, streetDeckHole, streetDepth } from "../world/geometry.ts";
 import { stratumAt, updateCityVisuals } from "../render/city-visuals.ts";
+import { updateShaftPresentation } from "../render/shaft-presentation.ts";
 import { updateHorizon } from "../render/horizon.ts";
 import { inhabit, worldRadius } from "./inhabitants.ts";
 import {
@@ -1022,6 +1023,7 @@ function renderExterior(p: Position,dt: number,now: number,ride: Ride | null=nul
   fogDatum.value=canyonFogOrigin(p.y,origin.y);
   if(gpuEngine){
     updateCityVisuals(scene,sectors,p,origin,elapsed,!orbitViewActive && !interior);
+    updateShaftPresentation(state.seed,p,now,ride && journey?.kind==="hyper"?ride:null);
     updateLighting(gpuEngine,scene,camera,daylight*day,spaceMix.value,origin);
     renderLinear(gpuEngine,scene,camera,true);
     if(!interior) present(gpuEngine);

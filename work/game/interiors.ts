@@ -5,6 +5,7 @@ import {
   type RoomPlatform, type RoomWorker,
 } from "./interior-layout.ts";
 import { residentGeometry, residentParts } from "./residents.ts";
+import { buildCityInteriorVisuals, cityInteriorRole } from "./interior-visuals.ts";
 import { districtRoomHeight, furnishCityRoom } from "./city-interiors.ts";
 import { buildStationDeck, stationWalkable, type StationDeck } from "./station-decks.ts";
 import { horizontalCandidates } from "../world/collision-index.ts";
@@ -47,6 +48,7 @@ type Interior = {
   center: HorizontalPoint;
   exits: { door: Door; local: Position }[];
   deck: StationDeck | null;
+  cityVisuals: ReturnType<typeof buildCityInteriorVisuals> | null;
   p: Position;
 };
 
@@ -146,10 +148,16 @@ function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=f
       mesh.rotation.y=worker.yaw;
       return mesh;
     }):[];
-    const sector={mesh:new THREE.Group(),bands:[boxes,[],[],[],[],[],[]]};
+    const cityRole=webgl?cityInteriorRole(building,floor,h):null;
+    const cityVisuals=cityRole?buildCityInteriorVisuals(cityRole,{width:w,depth:d,height:h}):null;
+    const renderBoxes=cityRole==="hangar" || cityRole==="concourse"
+      ?boxes.filter(box=>box.z!==-depth || box.material!==MAT.concrete && box.material!==MAT.steel)
+      :boxes;
+    const sector={mesh:new THREE.Group(),bands:[renderBoxes,[],[],[],[],[],[]]};
     const liftDoors=building.floors>1?{height:Math.min(3.14,h-.49),offset:0,visible:false,meshes:[] as THREE.Mesh[]}:null;
     if(webgl){
       drawBands(sector,0);
+      if(cityVisuals) sector.mesh.add(cityVisuals.group);
       for(const mesh of workerMeshes) sector.mesh.add(mesh);
       if(liftDoors) for(let i=0;i<2;i++){
         const mesh=new THREE.Mesh(hullMesh,cabinDoorPaint);
@@ -166,7 +174,7 @@ function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=f
       (deck?stationWalkable(deck,saved.x,saved.z):Math.abs(saved.x)<width && Math.abs(saved.z)<depth) &&
       interiorFloor(platforms,saved.x,saved.z,saved.y+.43)===saved.y &&
       !blocksInterior(obstacles,saved.x,saved.y,saved.z,.24)?{...saved}:spawn;
-    interior={building,floor,sector,boxes,obstacles,platforms,workers,workerMeshes,activityTime:0,lift,liftDoors,width,height:h,depth,center,exits,deck,p};
+    interior={building,floor,sector,boxes,obstacles,platforms,workers,workerMeshes,activityTime:0,lift,liftDoors,width,height:h,depth,center,exits,deck,cityVisuals,p};
     state.inside={id:building.id,cx:building.cx,cz:building.cz,band:building.band,floor,orbit:building.orbit};
     resetInput();
     state.yaw=p===spawn?fromLift?Math.PI:0:savedYaw;
@@ -484,6 +492,8 @@ function furnishOrbitRoom(add: AddRoomBox,w: number,d: number,h: number,use: Bui
 function discardRoom(){
   if(!interior) return;
   if(webgl){
+    interior.cityVisuals?.group.removeFromParent();
+    interior.cityVisuals?.dispose();
     for(const node of [...interior.sector.mesh.children]) if(node instanceof THREE.Group) removeBand(interior.sector.mesh,node);
     interiorScene.remove(interior.sector.mesh);
   }
@@ -594,6 +604,7 @@ function renderInterior(now: number){
   fogTone.setHex(0x26373e);
   cityMist.value.z=0;
   interior.activityTime=now;
+  interior.cityVisuals?.update(now);
   const {building,floor,sector,workers,workerMeshes,center,lift,liftDoors}=interior;
   if(liftDoors){
     liftDoors.visible=floorTrip!==null;
