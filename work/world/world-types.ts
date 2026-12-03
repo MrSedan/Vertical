@@ -45,9 +45,10 @@ type Building = LandingPad & {
   floorHeight?: number;
   floorHeights?: number[];
   large?: boolean;
-  section?: { until: number; w: number; d: number }[];
+  section?: { until: number; w: number; d: number; x?: number; z?: number }[];
   sections?: number[][] | null;
   orbit?: boolean;
+  stationDeck?: 0 | 1 | 2;
   galleryExit?: boolean;
   use?: string;
 };

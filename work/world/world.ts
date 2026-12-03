@@ -2,7 +2,7 @@ import { buildPublicSquare, publicSquareRamp } from "./city-districts.ts";
 import { addTerrace, buildComplex, buildComplexRoof, buildConcourse } from "./concourses.ts";
 import {
   buildCamp, buildIndustrialBlock, buildIndustrialLinks, buildJoinedPodiums, buildShack, buildTower,
-  districtBuilding, storeyHeight, towerStyles,
+  districtBuilding, storeyHeight, surfaceTowerSections, towerStyles,
 } from "./districts.ts";
 import type { DistrictLot, LandmarkLot, LandmarkType } from "./districts.ts";
 import { TERRACE_CROWN } from "./geometry.ts";
@@ -320,7 +320,8 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
           const face=b.x-sx*b.w*(roof?.62:1)/2;
           const pad={x:face-sx*22,y,z:b.z,w:45,d:27};
           attach({...b,x:face-sx*2.7,y,centerX:b.x,centerZ:b.z,heading:-sx*Math.PI/2,
-            entryFloor,floorHeight:storeyHeight,w:b.d*.69,d:b.w*.62,pad},build=>{
+            entryFloor,floorHeight:storeyHeight,w:b.d*.69,d:b.w*.62,pad,
+            section:top?surfaceTowerSections(b):undefined},build=>{
             buildTower(build,band,b,detailed);
             if(detailed) buildTowerLanding(build,pad,face,sx,level.metal,towerStyles[band].trim,roof);
           });
@@ -341,7 +342,8 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
           add(b.x,(b.raise-40)/2,b.z,b.w*.69,h,b.d*.66,level.metal,MAT.panel,true,false,0,"deckHaunch");
         }
         owner=buildingKey(b.id);
-        register(b,b.edge-side*1.6,b.z);
+        const building=top?{...b,w:b.d,d:b.w,section:b.type===-1?surfaceTowerSections(b):undefined}:b;
+        register(building,b.edge-side*1.6,b.z);
         const raised: AddBox=(x,y,z,...args)=>add(x,y+b.raise,z,...args);
         if(b.type!==-1){
           buildLandmark(raised,b.type,b,side,level.wall,level.metal,detailed);

@@ -12,7 +12,7 @@ test("builds the same starting sector from a saved seed", () => {
 
   expect(sector.shaft).toEqual({ x: 0, z: -122, r: 76 });
   expect(sector.shuttleDock?.id).toBe("port:0:0");
-  expect(sector.bands.map(band => band.length)).toEqual([2105, 3257, 4653, 4587, 4403, 4743, 1422]);
+  expect(sector.bands.map(band => band.length)).toEqual([2105, 3257, 4653, 4587, 4403, 4743, 1423]);
   expect(world.buildSector("vertical-regression", 0, 0, true)).toEqual(sector);
 });
 
