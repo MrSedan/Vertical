@@ -54,7 +54,7 @@ type GameState = {
   log: Place[];
   cameraMotion?: boolean;
   orbitPort?: { cx: number; cz: number };
-  inside?: { id: string; cx: number; cz: number; band: number; floor: number; orbit?: boolean; outsideYaw?: number } | null;
+  inside?: { id: string; cx: number; cz: number; band: number; floor: number; orbit?: boolean; position?: Position } | null;
 };
 
 type SavedGame = Omit<Partial<GameState>, "ship" | "yaw" | "pitch" | "flying"> & {
@@ -305,7 +305,8 @@ function districtBand(p: Position){
 function save(){
   if(!started || saveError) return;
   try {
-    localStorage.setItem(storageKey,JSON.stringify({...state,ship:recall?.previous??state.ship,player:!state.flying && !onGround && safeWalk?safeWalk:state.player,cameraMotion,cells:[...seen],log:[...found.values()]}));
+    const inside=interior && state.inside?{...state.inside,position:interior.p}:state.inside;
+    localStorage.setItem(storageKey,JSON.stringify({...state,inside,ship:recall?.previous??state.ship,player:!state.flying && !onGround && safeWalk?safeWalk:state.player,cameraMotion,cells:[...seen],log:[...found.values()]}));
     dirty=false;
   } catch {
     saveError=true;
@@ -382,8 +383,8 @@ function use(){
   if(!canMove()) return;
   if(interior){
     const action=roomAction();
-    if(action==="exit") leaveBuilding();
     if(action==="lift") openPanel("lift");
+    if(action==="exit") leaveBuilding();
     return;
   }
   if(transportAt()?.kind==="shuttle"){
@@ -629,7 +630,7 @@ function updateHUD(){
   $("direction").textContent=directions[Math.round(degree/45)%8]+" · "+String(degree).padStart(3,"0")+"°";
   if(interior){
     const {building,floor}=interior;
-    const action=roomAction(), liftWord=building.band===0 && building.type<0?"Лестница":"Лифт";
+    const action=roomAction(),liftWord="Лифт";
     $("band").textContent=building.title;
     $("coordinates").textContent=(building.orbit?"ОРБИТА · ":"")+"ЭТАЖ "+(floor+1)+" / "+building.floors+
       (building.doors?.some(door=>door.floor===floor)?" · ВЫХОД":"");
@@ -638,7 +639,7 @@ function updateHUD(){
     $("mode").textContent="ВНУТРИ";
     $("signal").hidden=true;
     $("shaft").hidden=true;
-    const exitName=building.galleryExit?"Выйти на галерею":building.orbit?"Выйти в ангар":"Выйти на улицу";
+    const exitName=building.galleryExit?"Выход на галерею":building.orbit?"Выход в ангар":"Выход на улицу";
     $("prompt").textContent=action?(touch?"":"E · ")+(action==="exit"?exitName:liftWord):
       building.floors>1?guideArrow(interior.p,interior.lift)+" "+liftWord+" · "+Math.round(distances(interior.p,interior.lift))+" м":"";
     for(const id of ["touch-up","touch-down","touch-boost"]) $(id).hidden=true;
@@ -663,14 +664,15 @@ function updateHUD(){
   $("count").textContent=String(found.size);
   $("mode").textContent=state.flying?"АЭРОКАР · "+Math.round(flySpeed*3.6)+" км/ч":"ПЕШКОМ";
   const entry=entranceNear(p);
+  const entryTitle=entry?.stationDeck===undefined?entry?.title:"Палубы станции";
   const boarding=transport?.kind==="shuttle";
   const close=canBoard(), down=state.flying&&exitHeight()!==null;
   $("prompt").textContent=state.flying?(down?(touch?"Можно выйти":"E · выйти из аэрокара"):(touch?"↑ и ↓ · высота":"Пробел / C · вверх / вниз"))
-    :boarding?(touch?"Сесть в шаттл":"E · сесть в шаттл"):entry?(touch?"Войти · ":"E · войти · ")+entry.title:
+    :boarding?(touch?"Сесть в шаттл":"E · сесть в шаттл"):entryTitle?(touch?"Войти · ":"E · войти · ")+entryTitle:
     close?(touch?"Аэрокар рядом":"E · сесть в аэрокар"):"";
   for(const id of ["touch-up","touch-down","touch-boost"]) $(id).hidden=!state.flying;
   $("touch-use").textContent=state.flying?"Выйти":boarding?"Шаттл":entry?"Войти":"Сесть";
-  $("touch-use").hidden=!state.flying&&!close&&!entry&&!boarding;
+  $("touch-use").hidden=!state.flying&&!close&&!boarding&&!entry;
 }
 function look(dx: number,dy: number){
   if(!canMove()) return;
@@ -1052,7 +1054,10 @@ function frame(now: number){
     if(canMove()){
       const steps=Math.max(1,Math.ceil(dt/.04));
       for(let i=0;i<steps;i++) move(dt/steps);
-      updateHUD();
+      simTick+=dt;
+      saveTick+=dt;
+      if(simTick>.13){simTick=0;updateHUD();}
+      if(saveTick>2 && dirty){saveTick=0;save();}
     }
     updateSteps(Math.hypot(p.x-xBefore,p.z-zBefore),dt);
     renderExteriorFromRoom(dt,now);

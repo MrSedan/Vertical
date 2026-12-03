@@ -1,0 +1,74 @@
+import { expect,test } from "bun:test";
+import { blocksInterior, buildSurfaceRooms, type RoomObstacle } from "./interior-layout.ts";
+import { buildStationDeck, stationDecks, stationWalkable } from "./station-decks.ts";
+import type { AddRoomBox } from "./interiors.ts";
+
+function recordObstacles(){
+  const obstacles: RoomObstacle[]=[];
+  const add: AddRoomBox=(x,y,z,w,h,d,_color,_material,solid=false,_shape,angle=0)=>{
+    if(solid) obstacles.push({x,y,z,w,h,d,angle});
+  };
+  return {add,obstacles};
+}
+
+function expectPassage(obstacles: RoomObstacle[],a: {x:number;z:number},b: {x:number;z:number}){
+  const count=Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)/.5);
+  for(let i=0;i<=count;i++){
+    const t=i/Math.max(1,count),x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t;
+    expect(blocksInterior(obstacles,x,0,z,.24)).toBe(false);
+  }
+}
+
+test("every ring deck has a continuous promenade and all room openings are on it",()=>{
+  for(const [floor] of stationDecks[0].entries()){
+    const {add,obstacles}=recordObstacles();
+    const deck=buildStationDeck(0,floor,add);
+    for(let i=0;i<256;i++){
+      const angle=Math.PI*2*i/256;
+      const chord=439*Math.cos(Math.PI/16)/Math.cos(angle%(Math.PI/8)-Math.PI/16);
+      const x=Math.sin(angle)*chord,z=-130+Math.cos(angle)*chord;
+      expect(stationWalkable(deck,x,z)).toBe(true);
+      expect(blocksInterior(obstacles,x,0,z,.24)).toBe(false);
+    }
+    expect(deck.rooms.length).toBe(16);
+    for(const room of deck.rooms){
+      expect(stationWalkable(deck,room.x,room.z)).toBe(true);
+      expect(stationWalkable(deck,room.door.x,room.door.z)).toBe(true);
+      expectPassage(obstacles,room.door,room);
+    }
+    expect(stationWalkable(deck,300,-70)).toBe(true);
+    expect(stationWalkable(deck,220,90)).toBe(false);
+  }
+});
+
+test("surface rooms open onto the hall",()=>{
+  const {add,obstacles}=recordObstacles();
+  buildSurfaceRooms(add,19,24,5.25,0,0,0,4);
+  for(const z of [-17,-4.6,7.8]){
+    for(const side of [-1,1]) expectPassage(obstacles,{x:0,z},{x:side*13,z});
+  }
+
+});
+
+test("each station deck has reachable rooms and an open lift approach",()=>{
+  for(const type of [0,1,2] as const) for(const [floor] of stationDecks[type].entries()){
+    const deck=buildStationDeck(type,floor,()=>{});
+    expect(deck.rooms.length).toBeGreaterThan(5);
+    expect(stationWalkable(deck,deck.lift.x,deck.lift.z)).toBe(true);
+    for(const room of deck.rooms) expect(stationWalkable(deck,room.door.x,room.door.z)).toBe(true);
+  }
+});
+
+test("station passage walls cover the edges of connecting corridors",()=>{
+  const joins=[
+    {type:0,x:8.85,z:-83},
+    {type:0,x:46,z:-111.4},
+    {type:1,x:138,z:-112},
+    {type:2,x:108.9,z:-507.5},
+  ] as const;
+  for(const {type,x,z} of joins){
+    const {add,obstacles}=recordObstacles();
+    buildStationDeck(type,0,add);
+    expect(blocksInterior(obstacles,x,0,z,.02)).toBe(true);
+  }
+});

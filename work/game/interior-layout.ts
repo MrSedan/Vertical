@@ -3,7 +3,7 @@ import type { Position, WorldBox } from "../world/world-types.ts";
 import type { AddRoomBox } from "./interiors.ts";
 import { residentProfiles } from "./residents.ts";
 
-type RoomObstacle = Pick<WorldBox,"x"|"y"|"z"|"w"|"h"|"d">;
+type RoomObstacle = Pick<WorldBox,"x"|"y"|"z"|"w"|"h"|"d"> & { angle?: number };
 type RoomPlatform = Pick<WorldBox,"x"|"z"|"w"|"d"> & { y: number; rise: number };
 type RoomWorker = Position & { yaw: number; kind: number; offset: number };
 
@@ -17,9 +17,39 @@ function interiorFloor(platforms: RoomPlatform[],x: number,z: number,reach: numb
   return floor;
 }
 
-function blocksInterior(obstacles: RoomObstacle[],x: number,y: number,z: number,padding: number){
-  return obstacles.some(o=>y+.12<o.y+o.h/2 && y+1.77>o.y-o.h/2 &&
-    Math.abs(x-o.x)<o.w/2+padding && Math.abs(z-o.z)<o.d/2+padding);
+function blocksInterior(obstacles: Iterable<RoomObstacle>,x: number,y: number,z: number,padding: number){
+  for(const o of obstacles){
+    if(y+.12>=o.y+o.h/2 || y+1.77<=o.y-o.h/2) continue;
+    const dx=x-o.x,dz=z-o.z;
+    const c=o.angle?Math.cos(o.angle):1,s=o.angle?Math.sin(o.angle):0;
+    if(Math.abs(dx*c-dz*s)<o.w/2+padding && Math.abs(dx*s+dz*c)<o.d/2+padding) return true;
+  }
+  return false;
+}
+
+function buildSurfaceRooms(add: AddRoomBox,width: number,depth: number,height: number,
+  wall: number,metal: number,light: number,floor: number){
+  const hall=Math.min(4.5,width*.32),back=-depth+.8,front=depth-10;
+  const count=Math.max(1,Math.floor((front-back)/10)),length=(front-back)/count;
+  add(0,.026,(front+back)/2,hall*1.65,.042,front-back,metal,MAT.grating);
+  for(const s of [-1,1]){
+    add(s*(hall-.42),.037,(front+back)/2,.15,.046,front-back,light,MAT.light);
+    for(let i=0;i<count;i++){
+      const z=back+(i+.5)*length,opening=Math.min(3.2,length*.46);
+      const divider=(length-opening)/2;
+      const roomWidth=width-hall;
+      for(const end of [-1,1]){
+        add(s*hall,height/2,z+end*(opening+divider)/2,.34,height,divider+.02,wall,MAT.panel,true);
+        add(s*(hall+roomWidth/2),height/2,z+end*length/2,roomWidth,height,.34,wall,MAT.panel,true);
+        add(s*hall,1.58,z+end*opening/2,.45,3.16,.22,metal,MAT.steel);
+      }
+      add(s*hall,(3.18+height)/2,z,.36,height-3.18,opening+.06,wall,MAT.panel);
+      add(s*hall,3.14,z,.46,.12,opening+.12,light,MAT.light);
+      add(s*(hall+roomWidth*.67),.53,z-length*.23,Math.min(3.8,roomWidth*.53),1.06,Math.min(2.4,length*.24),
+        [0x6d8791,0x927c62,0x627b75][(i+floor)%3],MAT.steel,true,["propBench","propPanel","propCargo"][(i+floor)%3]);
+      add(s*(hall+roomWidth*.61),height-.39,z,.34,.19,length*.48,light,MAT.light);
+    }
+  }
 }
 
 function buildInteriorGalleries(add: AddRoomBox,width: number,depth: number,height: number,tint: number,light: number){
@@ -79,5 +109,5 @@ function interiorWorkerPhase(worker: RoomWorker,now: number){
   return time%5<3.8?Math.floor(time*5)%8:0;
 }
 
-export { blocksInterior, buildInteriorGalleries, interiorFloor, interiorWorkerPhase, interiorWorkers };
+export { blocksInterior, buildInteriorGalleries, buildSurfaceRooms, interiorFloor, interiorWorkerPhase, interiorWorkers };
 export type { RoomObstacle, RoomPlatform, RoomWorker };

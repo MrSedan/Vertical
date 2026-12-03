@@ -419,15 +419,15 @@ function canvasRenderer(): Renderer {
       if(!room){background();spaceBackground();}
       allFaces.length=0;
       if(renderScene===interiorScene && interior){
-        const {building,floor}=interior;
+        const {building,floor,center}=interior;
         const c=Math.cos(building.heading),s=Math.sin(building.heading),y=floorAltitude(building,floor)-origin.y;
-        for(const b of interior.boxes) box(building.centerX-origin.x+b.x*c+b.z*s,y+b.y,
-          building.centerZ-origin.z+b.z*c-b.x*s,b.w,b.h,b.d,b.color,b.material,b.angle+building.heading,b.shape,b.roll);
+        for(const b of interior.boxes) box(center.x-origin.x+b.x*c+b.z*s,y+b.y,
+          center.z-origin.z+b.z*c-b.x*s,b.w,b.h,b.d,b.color,b.material,b.angle+building.heading,b.shape,b.roll);
         for(const worker of interior.workers){
           const yaw=worker.yaw+building.heading;
           const cos=Math.cos(yaw),sin=Math.sin(yaw);
-          const x=building.centerX-origin.x+worker.x*c+worker.z*s;
-          const z=building.centerZ-origin.z+worker.z*c-worker.x*s;
+          const x=center.x-origin.x+worker.x*c+worker.z*s;
+          const z=center.z-origin.z+worker.z*c-worker.x*s;
           const phase=interiorWorkerPhase(worker,interior.activityTime);
           for(const part of residentParts(worker.kind,phase,"work")){
             box(x+part.x*cos+part.z*sin,y+worker.y+part.y,z+part.z*cos-part.x*sin,

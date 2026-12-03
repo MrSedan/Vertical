@@ -11,6 +11,9 @@ import {
 } from "../render/render.ts";
 import { orbitGalleryWaypoint, orbitShuttleWaypoint, shuttlePier, surfaceShuttlePier } from "../world/spaceport.ts";
 import { cancelRecall, journey, setJourney } from "./transit.ts";
+import {
+  ringCenter, ringRadius, ringSegments, shipyardDeckHatchZ, stationDeckHatchZ, stationDeckHeights, stationDecks, type StationType,
+} from "./station-decks.ts";
 import type { Ride } from "./transit.ts";
 import { LEVELS, RIDGE_Y, SIZE, TOP } from "../world/world-constants.ts";
 import {
@@ -85,7 +88,7 @@ function orbitSites(seed: string,cx: number,cz: number){
     const x=cx*ORBIT_CELL+offsetX+Math.cos(angle)*spread;
     const z=cz*ORBIT_CELL+offsetZ+Math.sin(angle)*spread;
     const y=RIDGE_Y+Math.round(shelf+lerp(-740,740,r()));
-    const type=(start+3+i)%3;
+    const type=(start+3+i)%3 as StationType;
     const id="orbit-group:"+cx+":"+cz+":"+i;
     return {id,cx,cz,x,y,z,type,orbit:true,title:ORBIT_NAMES[type]+" №"+(100+hash(seed+"/"+id)%900),
       pad:{x:x+8,y:y+.08,z:z+379,w:87,d:108},shuttlePier:shuttlePier(id+":shuttle",x+109,y+.08,z+416,Math.PI,64,94)};
@@ -158,6 +161,7 @@ function buildOrbitSector(seed: string,cx: number,cz: number){
     const accent=ORBIT_COLORS[s.type],paint=[0x476878,0x646276,0x765957][s.type];
     const armor=0x354858,edge=0x8199a4;
     const areas=s.pressure;
+    const shellOwner=buildingKey(s.id+":hull");
     let owner=0;
     const add=(x: number,h: number,z: number,w: number,height: number,d: number,color: number,
       material=MAT.steel,shape="",angle=0,solid=false,walk=false)=>{
@@ -186,8 +190,9 @@ function buildOrbitSector(seed: string,cx: number,cz: number){
       }
       panel(cursor,end,0);
     };
+    owner=shellOwner;
     if(s.type===0){
-      const radius=439,center=-130,segments=16;
+      const radius=ringRadius,center=ringCenter,segments=ringSegments;
       for(let i=0;i<segments;i++){
         const a=i*Math.PI*2/segments,b=(i+1)*Math.PI*2/segments;
         const x=Math.sin(a)*radius,z=center+Math.cos(a)*radius;
@@ -269,6 +274,7 @@ function buildOrbitSector(seed: string,cx: number,cz: number){
       }
       for(const x of [-106,106]) add(x,49,-186,68,17,374,edge,MAT.panel,"stationArmor",0,true);
     }
+    owner=0;
 
     // One hull contains both flight bays and their side corridors.
     const pier=s.shuttlePier,dockX=pier.x-s.x,dockZ=pier.z-s.z;
@@ -429,7 +435,8 @@ function buildOrbitSector(seed: string,cx: number,cz: number){
     for(const room of rooms){
       const {x,z,heading,title,use,sign,w,d}=room,rx=room.cx,rz=room.cz;
       const id=s.id+":"+use;
-      owner=buildingKey(id);
+      const stationDeck=s.type!==2 && use==="view"?s.type:undefined;
+      owner=stationDeck===undefined?buildingKey(id):shellOwner;
       add(rx,9.3,rz,heading?d:w,20.6,heading?w:d,paint,MAT.glasswall,"",0,true);
       add(rx,21.4,rz,heading?d+3:w+3,4.0,heading?w+3:d+3,armor,MAT.steel,"oct",0,true);
       add(rx,-2.4,rz,heading?d:w,5.8,heading?w:d,edge,MAT.panel,"oct",0,true);
@@ -449,11 +456,27 @@ function buildOrbitSector(seed: string,cx: number,cz: number){
           3.25,4.05,.26,0x344953,MAT.panel,"bulkhead",heading);
       }
       add(x,5.03,z,9.55,.44,.49,accent,MAT.light,"",heading);
-      add(x+axisX*1.03,7.3,z+axisZ*1.03,13.4,3.35,.49,0xffffff,MAT.sign+sign,"",heading);
-      const door={x:s.x+x,y:s.y+.08,z:s.z+z,floor:0};
-      s.entries.push({...door,id,title,use,orbit:true,owner:buildingKey(id),cx,cz,band:TOP,
-        centerX:s.x+rx,centerZ:s.z+rz,heading,w,d,entryFloor:0,floors:1,doors:[door],type:22+s.type,
-        galleryExit:s.type===2 && use!=="market"});
+      add(x+axisX*1.03,7.3,z+axisZ*1.03,13.4,3.35,.49,0xffffff,MAT.sign+(stationDeck===undefined?sign:12),"",heading);
+      const door={x:s.x+hatchX+axisX*.6,y:s.y+.08,
+        z:s.z+(stationDeck===undefined?hatchZ+axisZ*.6:stationDeckHatchZ),floor:0};
+      s.entries.push({...door,id,title:stationDeck===undefined?title:s.title,use,orbit:true,
+        owner:stationDeck===undefined?buildingKey(id):shellOwner,cx,cz,band:TOP,
+        centerX:s.x+(stationDeck===undefined?rx:0),centerZ:s.z+(stationDeck===undefined?rz:0),heading,w,d,entryFloor:0,
+        floors:stationDeck===undefined?1:stationDecks[stationDeck].length,doors:[door],type:22+s.type,stationDeck,
+        floorHeights:stationDeck===undefined?undefined:stationDeckHeights,galleryExit:s.type===2 && use!=="market"});
+    }
+    if(s.type===2){
+      const doors=[-100,100].map(x=>({x:s.x+x,y:s.y+.08,z:s.z+shipyardDeckHatchZ,floor:0}));
+      for(const door of doors){
+        const x=door.x-s.x;
+        add(x,4.52,-416,8.2,.55,.72,edge,MAT.steel);
+        add(x,4.10,-415.7,6.1,.19,.3,accent,MAT.light);
+        add(x,5.61,-415.5,6.3,1.4,.31,0xffffff,MAT.sign+12);
+        for(const side of [-1,1]) add(x+side*3.93,2.38,-416,.54,4.76,.72,edge,MAT.steel);
+        s.entries.push({...door,id:s.id+":decks",title:s.title,orbit:true,owner:shellOwner,cx,cz,band:TOP,
+          centerX:s.x,centerZ:s.z,heading:0,w:550,d:590,entryFloor:0,floors:stationDecks[2].length,
+          doors,floorHeights:stationDeckHeights,type:24,stationDeck:2,galleryExit:true});
+      }
     }
     const r=randomFor(seed,cx,cz,s.id+"/walkers");
     const lanes=[[-28,295,365],[25,278,367],[36,382,438]];
@@ -702,11 +725,12 @@ function surveyOrbit(p: Position){
     const shuttle={x:station.x+waypoint.x,z:station.z+waypoint.z};
     label.textContent=toPier<10?(touch?"Посадка на шаттл":"Посадка на шаттл · E"):
       guideArrow(p,shuttle)+" Причал шаттла · "+toPier+" м";
-    let target: Pick<Building, "x" | "z" | "title">=station.entries.slice().sort((a,b)=>distances(p,a)-distances(p,b))[0];
+    const entry=station.entries.reduce((a,b)=>distances(p,a)<=distances(p,b)?a:b);
+    let target={x:entry.x,z:entry.z,title:entry.stationDeck===undefined?entry.title:"Палубы станции"};
     if(yard && z>111){
       const local=x>55 && z>390?{x:49,z:406}:z>260?{x:0,z:249}:{x:0,z:94};
       target={x:station.x+local.x,z:station.z+local.z,title:"Проход на верфь"};
-    }else if(yard){
+    }else if(yard && z> -340){
       const door=station.entries.find(entry=>entry.use===(x< -12?"view":"work"));
       if(door){
         const point=orbitGalleryWaypoint({x,z},{x:door.x-station.x,z:door.z-station.z});
