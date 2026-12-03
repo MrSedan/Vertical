@@ -8,3 +8,4 @@ work/*.mp3
 work/character_raw.json
 .DS_Store
 dist
+/.openai/
