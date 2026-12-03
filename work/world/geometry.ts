@@ -153,6 +153,13 @@ function defineStreetDeck(name: string,profile: number[][],open=false){
       paint.push([.63,.67,.67]);
     }
   }
+  for(let i=0;i<size-1;i++){
+    const east=(i+1)*size-1,south=count-1-i,west=count-(i+1)*size;
+    for(const [a,b] of [[i,i+1],[east,east+size],[south,south-1],[west,west-size]]){
+      faces.push([a,b,b+count,a+count]);
+      paint.push([.54,.59,.63]);
+    }
+  }
   defineShape(name,points,faces,paint,true);
 }
 defineStreetDeck("streetDeck",streetProfile);
@@ -214,9 +221,11 @@ function defineAtriumPanel(){
   }
   for(let i=0;i<profile.length-1;i++){
     const a=i*4,b=a+4,k=i*2;
-    decks.push([a+1,b+1,b+3,a+3],[a,a+2,b+2,b],[a,b,b+1,a+1]);
+    decks.push([a+1,b+1,b+3,a+3],[a,a+2,b+2,b],[a,b,b+1,a+1],[a+2,a+3,b+3,b+2]);
     walls.push([k,k+2,k+3,k+1]);
   }
+  const end=points.length-4;
+  decks.push([0,1,3,2],[end,end+2,end+3,end+1]);
   defineShape("atriumPanel",points,decks,null,true);
   defineShape("atriumRim",rim,walls,null,true);
 }
@@ -261,8 +270,7 @@ function defineShaftShape(name: string,inner: number,doors=false,foundation=fals
     if(doors && Math.abs(Math.sin(mid))<Math.sin(SHAFT_GATE)){
       continue;
     }
-    faces.push([a+1,b+1,b+3,a+3],[a,a+2,b+2,b],[a,b,b+1,a+1]);
-    if(!foundation) faces.push([a+2,a+3,b+3,b+2]);
+    faces.push([a+1,b+1,b+3,a+3],[a,a+2,b+2,b],[a,b,b+1,a+1],[a+2,a+3,b+3,b+2]);
     if(doors && Math.abs(Math.abs(Math.sin(angles[i]))-Math.sin(SHAFT_GATE))<1e-8) faces.push([a,a+1,a+3,a+2]);
     if(doors && Math.abs(Math.abs(Math.sin(angles[j]))-Math.sin(SHAFT_GATE))<1e-8) faces.push([b,b+2,b+3,b+1]);
   }

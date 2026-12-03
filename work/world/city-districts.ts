@@ -78,7 +78,7 @@ type BlockOptions = {
   sections?: number[][] | null; blank?: boolean; shape?: string; roof?: string;
 };
 
-function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,theme: CityTheme,shaft: Shaft | null,core: HorizontalPoint | null,y: number,gap: number,detailed: boolean,docks: ThemeDock[],places: Place[],streets: Omit<DistrictStreet, "band">[]){
+function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,theme: CityTheme,shaft: Shaft | null,core: HorizontalPoint | null,y: number,streetFloor: (x: number,z: number)=>number,gap: number,detailed: boolean,docks: ThemeDock[],places: Place[],streets: Omit<DistrictStreet, "band">[]){
   const r=randomFor(seed,cx,cz,theme.id+"/plan");
   const side=core && core.z>0?-Math.sign(core.x):r()<.5?-1:1;
   const level=LEVELS[theme.band],accent=theme.color,wall=theme.wall, metal=level.metal;
@@ -167,7 +167,10 @@ function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: n
     for(const s of [-1,1]){
       put(s*133,39,190,126,78,26,0x544e49,MAT.concrete,true,false,s*skew,"canopy");
       put(s*98,8,-14,99,16,19,0x705e53,MAT.concrete,true,false,-s*skew);
-      put(s*123,101,96,59,201,87,0x4c4947,MAT.panel,true);
+      const u=s*123,z=96,w=59,d=87,top=201.5;
+      // The outside corner nearest the pier reaches deepest into the street recess.
+      const bottom=streetFloor(side*(u+s*w/2),z-d/2)-.08;
+      put(u,(bottom+top)/2,z,w,top-bottom,d,0x4c4947,MAT.panel,true);
     }
     if(detailed) for(let j=0;j<6;j++){
       const z=80+j*9;

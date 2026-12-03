@@ -915,7 +915,9 @@ function buildIntermediateDecks(add: AddBox,attach: AttachBuilding,seed: string,
     }
     const streets: Omit<DistrictStreet, "band">[]=[];
     if(theme?.district){
-      buildCityDistrict(add,attach,seed,cx,cz,theme,shaft,core,y+8,upper,detailed,themeDocks,places,streets);
+      const districtY=y+8;
+      const streetFloor=(x: number,z: number)=>streetHeight(x,z,y,depth,shaft)-districtY;
+      buildCityDistrict(add,attach,seed,cx,cz,theme,shaft,core,districtY,streetFloor,upper,detailed,themeDocks,places,streets);
       districtStreets.push(...streets.map(s=>({...s,band})));
       if(band<=2){
         const drop=index===0?(complexAt(seed,cx,cz,band)?37:138):Math.min(338,lower*.32);
