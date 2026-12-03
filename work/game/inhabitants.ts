@@ -1,5 +1,5 @@
 import walkSheet from "../assets/RESIDENTS.webp" with { type: "file" };
-import * as THREE from "three";
+import * as THREE from "three/webgpu";
 import type { DistrictStreet, HorizontalPoint, Position, WalkerPath } from "../world/world-types.ts";
 import { interior, roomContainsWalker } from "./interiors.ts";
 import { nearbyStationDeck } from "./orbit.ts";
@@ -112,6 +112,9 @@ function preparePeople() {
   }
   for(let i=0;i<walkerLimit;i++) {
     const sprite=new THREE.Sprite(walkerMaterials[0][0]);
+    if(!sprite.geometry.hasAttribute("normal")){
+      sprite.geometry.setAttribute("normal",new THREE.Float32BufferAttribute([0,0,1,0,0,1,0,0,1,0,0,1],3));
+    }
     sprite.scale.set(width/pixelsPerUnit,height/pixelsPerUnit,1);
     sprite.visible=false;
     scene.add(sprite);
@@ -392,7 +395,7 @@ function inhabit(now: number,p: Position){
       const direction=walkerSprite(person,camera.position.x+origin.x,camera.position.z+origin.z);
       sprite.material=walkerMaterials[person.kind][Math.floor(person.phase/2)*residentSprite.directions+direction];
       sprite.position.set(person.x-origin.x,person.y-origin.y+(residentSprite.ground-residentSprite.height/2)/residentSprite.pixelsPerUnit,person.z-origin.z);
-      sprite.visible=true;
+      sprite.visible=Boolean(sprite.material.map?.image);
       continue;
     }
     const batch=runnerBatches[person.kind][person.pose==="rest"?8:person.phase];

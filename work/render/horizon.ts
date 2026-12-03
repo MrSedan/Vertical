@@ -1,10 +1,11 @@
-import * as THREE from "three";
+import * as THREE from "three/webgpu";
 import { lightDevice, worldRadius } from "../game/inhabitants.ts";
 import { ORBIT_EDGE } from "../game/orbit.ts";
 import { queue, sectors, state, streamX, streamZ } from "../game/play.ts";
 import {
-  color, discardSector, drawBands, dummy, makeGeometry, material, origin, renderSector, scene, webgl,
+  color, discardSector, drawBands, dummy, makeGeometry, material, origin, renderSector, scene, setWorldAttributes, webgl,
 } from "./render.ts";
+import { horizonSpires, type Spire } from "./spires.ts";
 import { canyonAt, deckAltitude } from "../world/structure.ts";
 import { LEVELS, SIZE, TOP } from "../world/world-constants.ts";
 import type { HorizontalPoint, Position, WorldBox } from "../world/world-types.ts";
@@ -23,6 +24,7 @@ const horizon: {
   tiles: THREE.InstancedMesh | null; plates: Plate[];
 }={x:Infinity,z:Infinity,seed:null,kind:"",boxes:[],visible:false,sector:null,pending:[],tiles:null,plates:[]};
 
+let silhouettes: ReturnType<typeof horizonSpires> | null=null;
 let pendingQueue: typeof queue | undefined;
 let pendingCount=-1,pendingY=Infinity;
 function updateHorizon(p: Position){
@@ -34,9 +36,15 @@ function updateHorizon(p: Position){
   horizon.visible=visible;
   if(horizon.sector) horizon.sector.mesh.visible=visible;
   if(horizon.tiles) horizon.tiles.visible=visible;
+  if(silhouettes) silhouettes.visible=visible;
   if(!visible) return;
   if(horizon.x!==streamX || horizon.z!==streamZ || horizon.seed!==state.seed || horizon.kind!==kind){
     if(horizon.sector) discardSector(horizon.sector);
+    if(silhouettes){
+      silhouettes.removeFromParent();
+      silhouettes.geometry.dispose();
+      silhouettes=null;
+    }
     const cx=streamX,cz=streamZ;
     const seam=(worldRadius+.5)*SIZE;
     const y=LEVELS[TOP].y+SURFACE_DECK;
@@ -52,7 +60,8 @@ function updateHorizon(p: Position){
       add(side*(range+seam)/2,altitude,0,range-seam,depth,range*2,color,MAT.concrete,"surfacePanel");
       add(0,altitude,side*(range+seam)/2,seam*2,depth,range-seam,color,MAT.concrete,"surfacePanel");
     }
-    if(surface) buildDistantSurface(add,cx,cz,y,reach);
+    const spires: Spire[]=[];
+    if(surface) buildDistantSurface(add,cx,cz,y,reach,spires);
     else buildDistantDecks(add,cx,cz,band,kind,floor,roof,tint,reach);
     horizon.x=cx;
     horizon.z=cz;
@@ -66,6 +75,10 @@ function updateHorizon(p: Position){
       const sector={...data,mesh:renderSector(data)};
       drawBands(sector,band);
       horizon.sector=sector;
+      if(spires.length){
+        silhouettes=horizonSpires(spires);
+        sector.mesh.add(silhouettes);
+      }
     }
   }
   if(pendingQueue!==queue || pendingCount!==queue.length || pendingY!==origin.y){
@@ -78,15 +91,17 @@ function updateHorizon(p: Position){
   if(horizon.sector) horizon.sector.mesh.position.set(horizon.x*SIZE-origin.x,-origin.y,horizon.z*SIZE-origin.z);
 }
 
-function buildDistantSurface(add: AddHorizonBox,cx: number,cz: number,y: number,reach: number){
+function buildDistantSurface(add: AddHorizonBox,cx: number,cz: number,y: number,reach: number,spires: Spire[]){
   for(let dz=-reach;dz<=reach;dz++) for(let dx=-reach;dx<=reach;dx++){
     const radius=Math.max(Math.abs(dx),Math.abs(dz));
     if(radius<=worldRadius) continue;
     const r=randomFor(state.seed,cx+dx,cz+dz,"distant-city");
     const number=radius<=worldRadius+2?7:5;
+    const billboard=webgl && radius>worldRadius+3;
     for(const side of [-1,1]){
       const base=lerp(15,42,r());
-      add(dx*SIZE+side*111,y+base*.5,dz*SIZE+lerp(-38,38,r()),188,base,279,
+      const offset=lerp(-38,38,r());
+      if(!billboard) add(dx*SIZE+side*111,y+base*.5,dz*SIZE+offset,188,base,279,
         side<0?0x56616a:0x706d67,MAT.panel,radius>worldRadius+2?"":"industrialShell");
     }
     for(let i=0;i<number;i++){
@@ -96,7 +111,8 @@ function buildDistantSurface(add: AddHorizonBox,cx: number,cz: number,y: number,
       const h=lerp(27,wide?165:360,r()**1.35);
       const tint=[0x69717d,0x5d7884,0x797471,0x5b6673][Math.floor(r()*4)];
       const crown=r()>.67;
-      add(px,y+h/2,pz,w,h,d,tint,MAT.tower,radius>worldRadius+3?"":crown?"civicShell":"facadePier");
+      if(billboard) spires.push([px,y+h/2,pz,Math.max(w,d),h,.68+((tint>>16)&255)/255]);
+      else add(px,y+h/2,pz,w,h,d,tint,MAT.tower,radius>worldRadius+3?"":crown?"civicShell":"facadePier");
       if(radius<=worldRadius+3 && r()>.44){
         add(px,y+h+8,pz,w*.70,20,d*.71,tint,MAT.steel,"towerShoulder");
         add(px,y+h+19,pz,w*.08,14,d*.1,0x899db0,MAT.steel,"spireCrown");
@@ -131,10 +147,9 @@ function drawPendingDecks(){
   }
   if(!horizon.tiles){
     const geometry=makeGeometry("surfacePanel").clone(),size=2*(worldRadius*2+1)**2;
-    geometry.setAttribute("aKind",new THREE.InstancedBufferAttribute(new Float32Array(size).fill(MAT.concrete),1));
-    geometry.setAttribute("aStorey",new THREE.InstancedBufferAttribute(new Float32Array(size),1));
-    geometry.setAttribute("aOwner",new THREE.InstancedBufferAttribute(new Float32Array(size),1));
-    geometry.setAttribute("aVariation",new THREE.InstancedBufferAttribute(new Float32Array(size).fill(.45),1));
+    const attributes=new Float32Array(size*7);
+    for(let i=0;i<size;i++) attributes.set([MAT.concrete,0,0,.45,SIZE,1,SIZE],i*7);
+    setWorldAttributes(geometry,attributes);
     horizon.tiles=new THREE.InstancedMesh(geometry,material,size);
     horizon.tiles.frustumCulled=false;
     scene.add(horizon.tiles);

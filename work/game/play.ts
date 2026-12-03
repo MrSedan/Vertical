@@ -1,7 +1,9 @@
 import ambienceUrl from "../assets/ambience.ogg" with { type: "file" };
-import * as THREE from "three";
+import * as THREE from "three/webgpu";
 import { requiredElement as $ } from "../ui/dom.ts";
-import { renderFrame } from "../render/effects.ts";
+import { present, renderLinear, updateLighting } from "../render/effects.ts";
+import { canyonFogOrigin } from "../render/atmosphere.ts";
+import { fogDatum } from "../render/atmosphere-nodes.ts";
 import { horizontalCandidates, solidCandidates } from "../world/collision-index.ts";
 import { TERRACE_CROWN, deckProfileContains, streetDeckHeight, streetDeckHole, streetDepth } from "../world/geometry.ts";
 import { updateHorizon } from "../render/horizon.ts";
@@ -20,8 +22,8 @@ import { closePanel, openPanel, panelName, togglePanel } from "../ui/panels.ts";
 import { graphics, saveGraphics } from "../ui/preferences.ts";
 import {
   camera, cityEdge, cityMist, color, discardSector, drawBands, enclosedCity, engine, fogTone, grade, renderSlice,
-  initializeRenderer, lightLevel, mistTime, nightSky, origin, reflectionMask, renderSector, scene,
-  shadowStrength, sky, skyAltitude, spaceMix, updateLayerAir, vehicle, view, webgl,
+  initializeRenderer, lightLevel, mistTime, nightSky, origin, gpuEngine, renderSector, scene,
+  sky, skyAltitude, spaceMix, updateLayerAir, vehicle, view, webgl,
 } from "../render/render.ts";
 import { footprintHit, galleryAt } from "../world/shafts.ts";
 import { canvasRenderer } from "../render/software.ts";
@@ -1013,11 +1015,12 @@ function renderExterior(p: Position,dt: number,now: number,ride: Ride | null=nul
   updateLayerAir(p.y,band,dt);
   inhabit(elapsed,started?p:{x:6,y:0,z:78});
   drawOrbitTraffic(p,elapsed,ride);
-  if(interior || orbitViewActive){
-    shadowStrength.value=0;
-    reflectionMask.value=0;
-    engine?.render(scene,camera);
-  }else renderFrame(now,p);
+  fogDatum.value=canyonFogOrigin(p.y,origin.y);
+  if(gpuEngine){
+    updateLighting(gpuEngine,scene,camera,daylight*day,spaceMix.value,origin);
+    renderLinear(gpuEngine,scene,camera,true);
+    if(!interior) present(gpuEngine);
+  }else engine?.render(scene,camera);
 }
 function updateSteps(distance: number,dt: number){
   stridePhase+=distance*2.7;
@@ -1135,8 +1138,8 @@ function frame(now: number){
   requestAnimationFrame(frame);
 }
 
-export function initializeGame(){
-  initializeRenderer(canvasRenderer);
+export async function initializeGame(){
+  await initializeRenderer(canvasRenderer);
   requestAnimationFrame(frame);
 }
 

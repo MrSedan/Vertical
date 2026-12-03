@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import * as THREE from "three/webgpu";
 import { deckProfileContains } from "../world/geometry.ts";
 import { concoursePlan } from "../world/layout.ts";
 import { closePanel } from "../ui/panels.ts";

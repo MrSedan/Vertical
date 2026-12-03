@@ -1,198 +1,278 @@
-import * as THREE from "three";
-import { state } from "../game/play.ts";
-import { graphics } from "../ui/preferences.ts";
+import * as THREE from "three/webgpu";
+import { NodeMaterial, QuadMesh, type WebGPURenderer } from "three/webgpu";
 import {
-  camera, engine, origin, reflectionMask, scene, shadowDepth, shadowMatrix, shadowStrength, sky,
-  webglEngine,
-} from "./render.ts";
-import { galleryAt } from "../world/shafts.ts";
-import { LEVELS, TOP } from "../world/world-constants.ts";
-import type { Position } from "../world/world-types.ts";
-import { levelAt, nearestShaft } from "../world/world.ts";
+  Fn, If, Loop, emissive, float, getScreenPosition, getViewPosition, hash, ivec2,
+  luminance, mrt, normalView, output, positionView, renderOutput, screenUV, smoothstep, texture, textureLoad, uniform,
+  uniformArray, vec2, vec3, vec4, viewZToPerspectiveDepth, type Node, type ShaderNodeObject,
+} from "three/tsl";
+import type NodeBuilder from "three/src/nodes/core/NodeBuilder.js";
+import { CSMShadowNode } from "three/addons/csm/CSMShadowNode.js";
+import { graphics } from "../ui/preferences.ts";
+import { sunColor, sunDirection } from "./atmosphere.ts";
+import {
+  AO_INTENSITY, AO_RADIUS, AO_SAMPLES, BLOOM_PASSES, BLOOM_THRESHOLD, CORNER_OFFSET,
+  SHADOW_MAP_SIZES, SHADOW_SPLITS, shadowBreaks,
+} from "./effect-settings.ts";
 
-const uColor: THREE.IUniform<THREE.Texture | null>={value:null};
-const uDepth: THREE.IUniform<THREE.DepthTexture | null>={value:null};
-const postUniforms={
-  uColor,uDepth,uProjection:{value:camera.projectionMatrix},
-  uInverseProjection:{value:camera.projectionMatrixInverse},uUp:{value:new THREE.Vector3()},
-  uLogFar:{value:Math.log2(camera.far+1)},uSsr:{value:0},uRays:{value:0},uDay:{value:0},uLight:{value:new THREE.Vector2()}
+const sun=new THREE.DirectionalLight(sunColor,3);
+sun.position.copy(sunDirection).multiplyScalar(230);
+sun.shadow.camera.far=4100;
+sun.shadow.bias=-.0002;
+sun.shadow.normalBias=.24;
+sun.shadow.mapSize.setScalar(SHADOW_MAP_SIZES[0]);
+sun.shadow.autoUpdate=false;
+const ambientReflection=uniform(new THREE.Color(0x819aba));
+const skyLight=new THREE.HemisphereLight(0xc8ddf5,0xa08c78,2);
+const bufferSize=new THREE.Vector2();
+const shadowFar=SHADOW_SPLITS.at(-1)!;
+const uniforms={
+  rays:uniform(0),ssr:uniform(0),sunScreen:uniform(new THREE.Vector2()),
 };
-let postResources: ReturnType<typeof startPost> | undefined;
-let shadowResources: {
-  shadowTarget: THREE.WebGLRenderTarget;
-  shadowCamera: THREE.OrthographicCamera;
-  depthOnly: THREE.MeshDepthMaterial;
-} | undefined;
-let lastShadow=-Infinity;
-const shadowOrigin=new THREE.Vector3(Infinity,Infinity,Infinity);
-const renderSize=new THREE.Vector2();
-const rayPoint=new THREE.Vector3();
-const sunVector=new THREE.Vector3(-.57,.10,-.81).normalize();
+const kernel=uniformArray(Array.from({length:AO_SAMPLES},(_,index)=>{
+  const progress=(index+.5)/AO_SAMPLES;
+  const azimuth=index*2.39996323;
+  const planar=Math.sqrt(1-progress*progress);
+  const radius=AO_RADIUS*(.15+.85*progress*progress);
+  return new THREE.Vector3(Math.cos(azimuth)*planar,Math.sin(azimuth)*planar,progress).multiplyScalar(radius);
+}));
 
-function depthTarget(width: number,height: number){
-  const target=new THREE.WebGLRenderTarget(width,height);
-  target.depthTexture=new THREE.DepthTexture(width,height,THREE.UnsignedIntType);
-  return target;
+class SunCascades extends CSMShadowNode{
+  // r170 declares the public constructor, but omits the init hook called by setup().
+  init(context: unknown){
+    const base=CSMShadowNode.prototype as CSMShadowNode & {init(context: unknown): void};
+    base.init.call(this,context);
+    this.lights.forEach((light,index)=>{
+      light.shadow!.mapSize.setScalar(SHADOW_MAP_SIZES[index]);
+      light.shadow!.needsUpdate=true;
+    });
+  }
 }
-function startPost(){
-  const sceneTarget=depthTarget(1,1);
-  const postScene=new THREE.Scene();
-  const postCamera=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
-  const postMaterial=new THREE.ShaderMaterial({
-    uniforms:postUniforms,depthWrite:false,depthTest:false,
-    vertexShader:`
-      varying vec2 vUV;
-      void main(){vUV=uv;gl_Position=vec4(position.xy,0.,1.);}
-    `,
-    fragmentShader:`
-      uniform sampler2D uColor,uDepth;
-      uniform mat4 uProjection,uInverseProjection;
-      uniform vec3 uUp;
-      uniform vec2 uLight;
-      uniform float uLogFar,uSsr,uRays,uDay;
-      varying vec2 vUV;
-      vec3 unproject(vec2 uv,float depth){
-        float distance=exp2(depth*uLogFar)-1.;
-        float z=-uProjection[2][2]+uProjection[3][2]/distance;
-        vec4 p=uInverseProjection*vec4(uv*2.-1.,z,1.);
-        return p.xyz/p.w;
-      }
-      vec2 onscreen(vec3 p){
-        vec4 q=uProjection*vec4(p,1.);
-        return q.xy/q.w*.5+.5;
-      }
-      void main(){
-        vec4 original=texture2D(uColor,vUV);
-        vec3 result=original.rgb;
-        float depth=texture2D(uDepth,vUV).r;
-        float reflectivity=clamp(1.-original.a,0.,.6);
-        if(uSsr>.5 && reflectivity>.02 && depth<.99999){
-          vec3 start=unproject(vUV,depth);
-          vec3 ray=reflect(normalize(start),uUp);
-          float t=1.7;
-          for(int i=0;i<27;i++){
-            t+=1.2+float(i)*.45;
-            vec3 q=start+ray*t;
-            if(q.z>-.3) break;
-            vec2 uv=onscreen(q);
-            if(any(lessThan(uv,vec2(.007)))||any(greaterThan(uv,vec2(.993)))) break;
-            float z=texture2D(uDepth,uv).r;
-            if(z>=.999995) continue;
-            float delta=unproject(uv,z).z-q.z;
-            if(delta>.05 && delta<1.6+t*.13){
-              float edge=clamp(min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y))*11.,0.,1.);
-              float weight=reflectivity*edge*(1.-smoothstep(20.,171.,t));
-              result=mix(result,texture2D(uColor,uv).rgb,weight);
-              break;
-            }
-          }
-        }
-        if(uRays>.001){
-          vec2 stride=(uLight-vUV)/17.;
-          vec2 tap=vUV;
-          float acc=0.,weight=1.;
-          for(int i=0;i<17;i++){
-            tap+=stride;
-            vec3 rgb=texture2D(uColor,clamp(tap,vec2(.0),vec2(1.))).rgb;
-            float coverage=texture2D(uDepth,clamp(tap,vec2(.0),vec2(1.))).r;
-            float energy=dot(rgb,vec3(.23,.66,.11));
-            float opening=uDay>.5?step(.999998,coverage)*.64:0.;
-            acc+=(opening+smoothstep(.42,.88,energy)*.58)*weight;
-            weight*=.94;
-          }
-          float cone=pow(1.-smoothstep(.03,.72,length((vUV-uLight)*vec2(1.,.72))),2.);
-          result+=mix(vec3(.34,.58,.66),vec3(.98,.77,.50),uDay)*acc*cone*uRays*.034;
-        }
-        gl_FragColor=vec4(result,1.);
-        #include <colorspace_fragment>
-      }`
+
+function hdrTarget(count=1,depthBuffer=false){
+  return new THREE.RenderTarget(1,1,{count,depthBuffer,type:THREE.HalfFloatType,
+    minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter});
+}
+
+function quad(fragmentNode: NodeMaterial["fragmentNode"]){
+  const material=new NodeMaterial();
+  material.fragmentNode=fragmentNode;
+  material.depthTest=material.depthWrite=false;
+  material.toneMapped=false;
+  return Object.assign(new QuadMesh(material),{material});
+}
+
+function buildPipeline(renderer: WebGPURenderer,camera: THREE.PerspectiveCamera){
+  const hdr=hdrTarget(3,true);
+  hdr.textures[0].name="output";
+  hdr.textures[1].name="emissive";
+  hdr.textures[2].name="surface";
+  hdr.depthTexture=new THREE.DepthTexture(1,1,THREE.UnsignedIntType);
+  const mrtOutput=mrt({output,emissive,surface:vec4(normalView.mul(.5).add(.5),positionView.z.negate())});
+  const color=texture(hdr.textures[0]);
+  const emission=texture(hdr.textures[1]);
+  const normal=texture(hdr.textures[2]);
+  const size=uniform(bufferSize);
+  const proj=uniform(camera.projectionMatrix);
+  const invProj=uniform(camera.projectionMatrixInverse);
+
+  // Keep view-space depth with the normal, independent of the depth-buffer encoding.
+  const near=uniform(camera.near),far=uniform(camera.far);
+  type Value=ShaderNodeObject<Node>;
+  const viewZ=Fn(([uv]:[Value])=>{
+    const point=ivec2(uv.mul(size).clamp(vec2(0),size.sub(1)));
+    return textureLoad(hdr.textures[2],point).a.negate();
   });
-  const quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),postMaterial);
-  quad.frustumCulled=false;
-  postScene.add(quad);
-  postUniforms.uColor.value=sceneTarget.texture;
-  postUniforms.uDepth.value=sceneTarget.depthTexture;
-  return {sceneTarget,postScene,postCamera};
-}
-function renderShadows(renderer: THREE.WebGLRenderer,now: number,p: Position){
-  if(!graphics.shadows){
-    shadowStrength.value=0;
-    return;
-  }
-  if(!shadowResources){
-    const shadowTarget=depthTarget(1024,1024);
-    const shadowCamera=new THREE.OrthographicCamera(-144,144,144,-144,.5,452);
-    const depthOnly=new THREE.MeshDepthMaterial();
-    shadowResources={shadowTarget,shadowCamera,depthOnly};
-    shadowDepth.value=shadowTarget.depthTexture;
-  }
-  const {shadowTarget,shadowCamera,depthOnly}=shadowResources;
-  if(now-lastShadow>195 || !origin.equals(shadowOrigin)){
-    const x=p.x-origin.x,y=p.y-origin.y,z=p.z-origin.z;
-    const day=levelAt(p.y)===TOP;
-    shadowCamera.position.set(x-85,y+(day?180:59),z-54);
-    shadowCamera.lookAt(x,y+3,z);
-    shadowCamera.updateMatrixWorld();
-    shadowMatrix.value.multiplyMatrices(shadowCamera.projectionMatrix,shadowCamera.matrixWorldInverse);
-    const previous=scene.overrideMaterial;
-    scene.overrideMaterial=depthOnly;
-    sky.visible=false;
-    renderer.setRenderTarget(shadowTarget);
-    renderer.render(scene,shadowCamera);
-    renderer.setRenderTarget(null);
-    sky.visible=true;
-    scene.overrideMaterial=previous;
-    lastShadow=now;
-    shadowOrigin.copy(origin);
-  }
-  shadowStrength.value=levelAt(p.y)===TOP?.58:.34;
-}
-function lightScreenPosition(p: Position){
-  const day=levelAt(p.y)===TOP;
-  postUniforms.uDay.value=Number(day);
-  if(day){
-    rayPoint.copy(camera.position).addScaledVector(sunVector,5000);
-  }else{
-    const shaft=nearestShaft(state.seed,p);
-    if(shaft.distance>355) return 0;
-    const gallery=galleryAt(state.seed,p);
-    const ceiling=LEVELS[levelAt(p.y)+1];
-    const y=gallery?Math.max(p.y+14,gallery.y+18):ceiling.y-ceiling.depth+8;
-    rayPoint.set(shaft.x-origin.x,y-origin.y,shaft.z-origin.z);
-  }
-  rayPoint.applyMatrix4(camera.matrixWorldInverse);
-  if(rayPoint.z>=-1) return 0;
-  rayPoint.applyMatrix4(camera.projectionMatrix);
-  if(Math.abs(rayPoint.x)>1.24 || Math.abs(rayPoint.y)>1.26) return 0;
-  postUniforms.uLight.value.set(rayPoint.x*.5+.5,rayPoint.y*.5+.5);
-  return day?.85:.56;
-}
-function renderFrame(now: number,p: Position){
-  if(!webglEngine){
-    engine?.render(scene,camera);
-    return;
-  }
-  renderShadows(webglEngine,now,p);
-  camera.updateMatrixWorld();
-  const rays=graphics.rays?lightScreenPosition(p):0;
-  const post=graphics.ssr || rays>0;
-  reflectionMask.value=Number(graphics.ssr);
-  if(!post){
-    webglEngine.render(scene,camera);
-    return;
-  }
-  const {sceneTarget,postScene,postCamera}=postResources??=startPost();
-  webglEngine.getDrawingBufferSize(renderSize);
-  if(sceneTarget.width!==renderSize.x || sceneTarget.height!==renderSize.y){
-    sceneTarget.setSize(renderSize.x,renderSize.y);
-  }
-  postUniforms.uUp.value.set(0,1,0).transformDirection(camera.matrixWorldInverse);
-  postUniforms.uSsr.value=Number(graphics.ssr);
-  postUniforms.uRays.value=rays;
-  webglEngine.setRenderTarget(sceneTarget);
-  webglEngine.render(scene,camera);
-  webglEngine.setRenderTarget(null);
-  webglEngine.render(postScene,postCamera);
+  const viewPosition=Fn(([uv,z]:[Value,Value])=>getViewPosition(uv,viewZToPerspectiveDepth(z,near,far),invProj));
+  const occlusion=hdrTarget();
+  const aoPass=quad(Fn(()=>{
+    const z=viewZ(screenUV).toVar();
+    const visibility=float(1).toVar();
+    If(z.lessThan(-.46).and(z.greaterThan(-155)),()=>{
+      const center=viewPosition(screenUV,z).toVar();
+      const direction=normal.uv(screenUV).rgb.mul(2).sub(1).normalize().toVar();
+      const angle=hash(screenUV.dot(vec2(9178,4219))).mul(Math.PI*2);
+      const axis=vec3(angle.cos(),angle.sin(),.3);
+      const tangent=axis.sub(direction.mul(axis.dot(direction))).normalize();
+      const bitangent=direction.cross(tangent);
+      const amount=float(0).toVar();
+      Loop(AO_SAMPLES,({i}:{i:Value})=>{
+        const offset=kernel.element(i);
+        const point=center.add(tangent.mul(offset.x)).add(bitangent.mul(offset.y)).add(direction.mul(offset.z));
+        const uv=getScreenPosition(point,proj);
+        const hit=viewZ(uv);
+        const weight=smoothstep(0,AO_RADIUS,hit.sub(center.z).abs()).oneMinus();
+        const valid=uv.x.greaterThan(0).and(uv.x.lessThan(1)).and(uv.y.greaterThan(0)).and(uv.y.lessThan(1));
+        amount.addAssign(valid.and(hit.greaterThan(point.z.add(.04))).select(weight,0));
+      });
+      visibility.assign(amount.div(AO_SAMPLES).mul(-AO_INTENSITY).add(1).saturate());
+    });
+    return vec4(vec3(visibility),1);
+  })());
+
+  const bloomTargets=Array.from({length:BLOOM_PASSES},()=>hdrTarget());
+  const bloomPasses=bloomTargets.map((_,index)=>{
+    const source=index===0?emission:texture(bloomTargets[index-1].texture);
+    const step=uniform(new THREE.Vector2());
+    const sample=Fn(([uv]:[Value])=>{
+      const light=source.uv(uv).rgb;
+      return index===0?light.mul(smoothstep(BLOOM_THRESHOLD,BLOOM_THRESHOLD+.1,luminance(light))):light;
+    });
+    const pass=quad(Fn(()=>{
+      const sum=sample(screenUV).mul(.20).toVar();
+      for(const x of [-1,1]) for(const y of [-1,1]){
+        sum.addAssign(sample(screenUV.add(step.mul(vec2(x,y)))).mul(.20));
+      }
+      return vec4(sum,1);
+    })());
+    return {pass,step};
+  });
+
+  const ao=texture(occlusion.texture);
+  const bloom=bloomTargets.map(target=>texture(target.texture).uv(screenUV).rgb);
+  const composite=quad(Fn(()=>{
+    const corner=screenUV.sub(.5).mul(2);
+    const aberration=corner.mul(CORNER_OFFSET/Math.SQRT2).mul(corner.dot(corner).mul(.5));
+    const base=color.uv(screenUV).rgb;
+    const final=vec3(color.uv(screenUV.add(aberration)).r,base.g,color.uv(screenUV.sub(aberration)).b)
+      .mul(ao.uv(screenUV).r).toVar();
+    for(const [index,glow] of bloom.entries()) final.addAssign(glow.mul(.26/(1+index*.47)));
+
+    If(uniforms.ssr.greaterThan(0),()=>{
+      const z=viewZ(screenUV);
+      const n=normal.uv(screenUV).rgb.mul(2).sub(1).normalize();
+      If(n.y.greaterThan(.82).and(z.greaterThan(-95)),()=>{
+        const position=viewPosition(screenUV,z).toVar();
+        const reflected=position.normalize().reflect(n).toVar();
+        const picked=float(0).toVar();
+        Loop(12,({i}:{i:Value})=>{
+          const distance=float(i).add(1).mul(2.4);
+          const query=position.add(reflected.mul(distance));
+          const uv=getScreenPosition(query,proj);
+          const delta=viewZ(uv).sub(query.z);
+          If(picked.lessThan(.5).and(delta.greaterThan(.05)).and(delta.lessThan(2))
+            .and(uv.x.greaterThan(.01)).and(uv.x.lessThan(.99)).and(uv.y.greaterThan(.01)).and(uv.y.lessThan(.99)),()=>{
+            final.assign(final.mix(color.uv(uv).rgb,smoothstep(0,29,distance).oneMinus().mul(.23)));
+            picked.assign(1);
+          });
+        });
+      });
+    });
+    If(uniforms.rays.greaterThan(0),()=>{
+      const stride=uniforms.sunScreen.sub(screenUV).div(12);
+      const weight=float(0).toVar();
+      Loop(12,({i}:{i:Value})=>{
+        weight.addAssign(smoothstep(.8,2,luminance(color.uv(screenUV.add(stride.mul(float(i).add(1)))).rgb)));
+      });
+      final.addAssign(vec3(1,.75,.49).mul(weight).mul(smoothstep(0,.65,stride.length().mul(12)).oneMinus()).mul(.025));
+    });
+    return renderOutput(vec4(final,1),THREE.ACESFilmicToneMapping,THREE.SRGBColorSpace);
+  })());
+  return {renderer,hdr,mrtOutput,occlusion,aoPass,bloomTargets,bloomPasses,composite};
 }
 
-export { renderFrame };
+let pipeline: ReturnType<typeof buildPipeline> | undefined;
+let cascades: SunCascades | undefined;
+let shadowRenderer: WebGPURenderer | undefined;
+let shadowAspect=0,frames=0,shadowsEnabled=false;
+const shadowOrigin=new THREE.Vector3(Infinity,Infinity,Infinity);
+const sunScreen=new THREE.Vector3();
+
+function updateLighting(renderer: WebGPURenderer,scene: THREE.Scene,camera: THREE.PerspectiveCamera,daylight: number,space: number,origin: THREE.Vector3){
+  if(!sun.parent) {
+    scene.add(sun,sun.target,skyLight);
+    Object.assign(scene,{environmentNode:ambientReflection});
+  }
+  if(shadowRenderer!==renderer){
+    for(const light of cascades?.lights??[]) {
+      light.shadow?.map?.dispose();
+      light.removeFromParent();
+      light.target.removeFromParent();
+    }
+    const next=new SunCascades(sun,{cascades:4,maxFar:shadowFar,mode:"custom",
+      customSplitsCallback:(_count,near,far,breaks)=>breaks.push(...shadowBreaks(near,far))}) as
+      SunCascades & {init:(builder:NodeBuilder)=>void};
+    const init=next.init.bind(next);
+    next.init=builder=>{
+      init(builder);
+      next.lights.forEach((light,index)=>{
+        light.shadow!.mapSize.setScalar(SHADOW_MAP_SIZES[index]);
+        light.shadow!.needsUpdate=true;
+      });
+    };
+    cascades=next;
+    (sun.shadow as THREE.DirectionalLightShadow & {shadowNode:SunCascades}).shadowNode=cascades;
+    shadowRenderer=renderer;
+    shadowAspect=0;
+  }
+  sun.intensity=daylight*3.4+space*1.25;
+  skyLight.intensity=.95+daylight*1.65+space*.55;
+  scene.environmentIntensity=.38+daylight*.88+space*.35;
+  sun.castShadow=graphics.shadows && daylight>.05;
+  renderer.shadowMap.enabled=true;
+  if(cascades?.camera && shadowAspect!==camera.aspect){
+    cascades.updateFrustums();
+    shadowAspect=camera.aspect;
+  }
+  frames++;
+  const refresh=!shadowOrigin.equals(origin) || sun.castShadow!==shadowsEnabled;
+  shadowOrigin.copy(origin);
+  shadowsEnabled=sun.castShadow;
+  cascades?.lights.forEach((light,index)=>{
+    if(sun.castShadow && (refresh || frames%(index===0?2:6+index*3)===0)) light.shadow!.needsUpdate=true;
+  });
+  camera.updateMatrixWorld();
+  sunScreen.copy(camera.position).addScaledVector(sunDirection,2000).project(camera);
+  uniforms.sunScreen.value.set(sunScreen.x*.5+.5,.5-sunScreen.y*.5);
+  uniforms.rays.value=Number(graphics.rays && daylight>.2 && sunScreen.z<1
+    && Math.abs(sunScreen.x)<1.2 && Math.abs(sunScreen.y)<1.2);
+  uniforms.ssr.value=Number(graphics.ssr);
+}
+
+function renderLinear(renderer: WebGPURenderer,scene: THREE.Scene,camera: THREE.PerspectiveCamera,clear: boolean){
+  if(pipeline?.renderer!==renderer){
+    pipeline?.hdr.dispose();
+    pipeline?.occlusion.dispose();
+    pipeline?.bloomTargets.forEach(target=>target.dispose());
+    pipeline?.aoPass.material.dispose();
+    pipeline?.bloomPasses.forEach(({pass})=>pass.material.dispose());
+    pipeline?.composite.material.dispose();
+    pipeline=buildPipeline(renderer,camera);
+  }
+  renderer.getDrawingBufferSize(bufferSize);
+  pipeline.hdr.setSize(bufferSize.x,bufferSize.y);
+  if(!clear){
+    Object.assign(scene,{environmentNode:ambientReflection});
+    scene.environmentIntensity=.85;
+    uniforms.ssr.value=uniforms.rays.value=0;
+  }
+  renderer.autoClear=clear;
+  renderer.setRenderTarget(pipeline.hdr);
+  renderer.setMRT(pipeline.mrtOutput);
+  renderer.render(scene,camera);
+  renderer.setMRT(null);
+  renderer.setRenderTarget(null);
+  renderer.autoClear=true;
+}
+
+function present(renderer: WebGPURenderer){
+  if(!pipeline) return;
+  const {occlusion,aoPass,bloomTargets,bloomPasses,composite}=pipeline;
+  occlusion.setSize(Math.max(1,bufferSize.x>>1),Math.max(1,bufferSize.y>>1));
+  renderer.setRenderTarget(occlusion);
+  aoPass.render(renderer);
+  for(const [index,target] of bloomTargets.entries()){
+    const width=Math.max(1,bufferSize.x>>(index+1)),height=Math.max(1,bufferSize.y>>(index+1));
+    target.setSize(width,height);
+    const {pass,step}=bloomPasses[index];
+    step.value.set(.75/width,.75/height);
+    renderer.setRenderTarget(target);
+    pass.render(renderer);
+  }
+  renderer.setRenderTarget(null);
+  const colorSpace=renderer.outputColorSpace;
+  renderer.outputColorSpace=THREE.LinearSRGBColorSpace;
+  composite.render(renderer);
+  renderer.outputColorSpace=colorSpace;
+}
+
+export { present, renderLinear, updateLighting };

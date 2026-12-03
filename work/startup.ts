@@ -13,10 +13,10 @@ function showModuleError(event: ErrorEvent) {
 
 window.addEventListener("error", showModuleError, { once: true });
 
-function runStartup(initializeGame: () => void) {
+function runStartup(initializeGame: () => Promise<void>) {
   window.removeEventListener("error", showModuleError);
   try {
-    initializeGame();
+    void initializeGame().catch(showStartupError);
   } catch (error) {
     showStartupError(error);
   }

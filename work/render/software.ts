@@ -6,7 +6,9 @@ import facadeTexture from "../assets/FACADE.webp" with { type: "file" };
 import asphaltTexture from "../assets/ASPHALT.webp" with { type: "file" };
 import signTexture from "../assets/SIGN.webp" with { type: "file" };
 import walkSheet from "../assets/RESIDENTS.webp" with { type: "file" };
-import * as THREE from "three";
+import * as THREE from "three/webgpu";
+import { canyonFogDepth } from "./atmosphere.ts";
+import { fogDatum } from "./atmosphere-nodes.ts";
 import { BOX_POINTS, shapes } from "../world/geometry.ts";
 import { horizon } from "./horizon.ts";
 import {
@@ -253,7 +255,8 @@ function canvasRenderer(): Renderer {
     const depthFog=mist.z>0?mist.z*(.61+.37*Math.sin(x*.041+z*.013+mistTime.value*.36)*Math.cos(z*.027-mistTime.value*.28))*
       (1-smoothstep(mist.x,mist.x+mist.y,y))*smoothstep(3,68,distance)*graphics.fog:0;
     const edge=enclosedCity.value*smoothstep(cityEdge.value.x,cityEdge.value.y,distance);
-    const haze=Math.max(edge,lerp(cityHaze+(1-cityHaze)*depthFog,.12*smoothstep(750,4300,distance)+.78*smoothstep(4300,6750,distance),spaceMix.value));
+    const lowerFog=canyonFogDepth(y,fogDatum.value)*(1-spaceMix.value);
+    const haze=Math.max(edge,lowerFog,lerp(cityHaze+(1-cityHaze)*depthFog,.12*smoothstep(750,4300,distance)+.78*smoothstep(4300,6750,distance),spaceMix.value));
     const airTint=lerp(1-tier*(y<layerAir.value.x?.54:.32),.68,edge);
     const r=(paint>>16)&255,g=(paint>>8)&255,b=paint&255;
     for(let side=0;side<(objects?.faces.length??6);side++){
@@ -284,9 +287,9 @@ function canvasRenderer(): Renderer {
       const light=(kind===MAT.light?1.32:(.43+lightLevel.value*.36+Math.max(0,dot)*.41))*(1-tier*.56);
       const tint=objects?.paint?.[side]??[1,1,1];
       allFaces.push({points,depth:depth*2/points.length,fill:rgb(
-        lerp(Math.min(r*light*Math.max(.17,tint[0]),255),fogRed*airTint,haze),
-        lerp(Math.min(g*light*Math.max(.17,tint[1]),255),fogGreen*airTint,haze),
-        lerp(Math.min(b*light*Math.max(.17,tint[2]),255),fogBlue*airTint,haze)
+        lerp(Math.min(r*light*Math.max(.17,tint[0]),255),lerp(fogRed*airTint,16,lowerFog),haze),
+        lerp(Math.min(g*light*Math.max(.17,tint[1]),255),lerp(fogGreen*airTint,23,lowerFog),haze),
+        lerp(Math.min(b*light*Math.max(.17,tint[2]),255),lerp(fogBlue*airTint,34,lowerFog),haze)
       ),kind, distance, minX,maxX,minY,maxY, side:objects?(Math.abs(normal[1])>.83?normal[1]>0?3:2:-1):side, fog:haze, width:side<2?d:w,height:h,
         warm:storey<0,closeSeam:roof && Math.abs(normal[1])>.8,fixedShading:shape.startsWith("shaft")});
     }

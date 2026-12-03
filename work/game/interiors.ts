@@ -1,4 +1,5 @@
-import * as THREE from "three";
+import { present, renderLinear } from "../render/effects.ts";
+import * as THREE from "three/webgpu";
 import {
   blocksInterior, buildInteriorGalleries, buildLiftCabin, buildSurfaceRooms, interiorFloor, interiorWorkerPhase, interiorWorkers, liftDoorOffset,
   type RoomPlatform, type RoomWorker,
@@ -15,8 +16,8 @@ import {
 } from "./play.ts";
 import {
   camera, cityMist, drawBands, engine, fogTone, grade, hiddenOwner, hullMesh, layerAir, lightLevel, nightSky,
-  origin, reflectionMask, removeBand, roomClipCenter, roomClipHeading, roomClipSize, shadowStrength,
-  vehicle, webgl, webglEngine,
+  origin, removeBand, roomClipCenter, roomClipHeading, roomClipSize,
+  vehicle, webgl, gpuEngine,
 } from "../render/render.ts";
 import { floorTrip, renderRail } from "./transit.ts";
 import { TOP } from "../world/world-constants.ts";
@@ -591,8 +592,6 @@ function renderInterior(now: number){
   nightSky.value=0;
   layerAir.value.set(-1e6,1e6);
   fogTone.setHex(0x26373e);
-  shadowStrength.value=0;
-  reflectionMask.value=0;
   cityMist.value.z=0;
   interior.activityTime=now;
   const {building,floor,sector,workers,workerMeshes,center,lift,liftDoors}=interior;
@@ -608,13 +607,12 @@ function renderInterior(now: number){
     const worker=workers[i];
     mesh.geometry=workerModel(worker.kind,interiorWorkerPhase(worker,now));
   }
-  if(webglEngine){
+  if(gpuEngine){
     sector.mesh.position.set(center.x-origin.x,floorAltitude(building,floor)-origin.y,center.z-origin.z);
     sector.mesh.rotation.y=building.heading;
-    webglEngine.autoClear=false;
-  }
-  engine.render(interiorScene,camera);
-  if(webglEngine) webglEngine.autoClear=true;
+    renderLinear(gpuEngine,interiorScene,camera,false);
+    present(gpuEngine);
+  }else engine.render(interiorScene,camera);
 }
 
 export {

@@ -19,5 +19,8 @@
     "@types/three": "0.170.0",
     "typescript": "5.9.3",
     "wabt": "1.0.39"
+  },
+  "patchedDependencies": {
+    "three@0.170.0": "patches/three@0.170.0.patch"
   }
 }
