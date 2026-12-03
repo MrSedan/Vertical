@@ -2,7 +2,7 @@ import ambienceUrl from "../assets/ambience.ogg" with { type: "file" };
 import * as THREE from "three";
 import { requiredElement as $ } from "../ui/dom.ts";
 import { renderFrame } from "../render/effects.ts";
-import { solidCandidates } from "../world/collision-index.ts";
+import { horizontalCandidates, solidCandidates } from "../world/collision-index.ts";
 import { TERRACE_CROWN, deckProfileContains, streetDeckHeight, streetDeckHole, streetDepth } from "../world/geometry.ts";
 import { updateHorizon } from "../render/horizon.ts";
 import { inhabit, worldRadius } from "./inhabitants.ts";
@@ -210,6 +210,7 @@ function stream(x: number,y: number,z: number) {
     for(const sector of sectors.values()) sector.mesh.position.y=-originY;
   }
   origin.y=originY;
+  const deadline=performance.now()+4;
   let budget=5;
   while(queue.length && budget>0) {
     const tile=queue.shift();
@@ -217,6 +218,7 @@ function stream(x: number,y: number,z: number) {
     if(sectors.get(chunkKey(tile.x,tile.z))?.detailed===false) continue;
     installSector(tile.x,tile.z,false,next);
     budget--;
+    if(performance.now()>=deadline) break;
   }
 }
 function spans(
@@ -227,10 +229,10 @@ function spans(
   for(let cx=chunkCoord(x-r);cx<=chunkCoord(x+r);cx++) for(let cz=chunkCoord(z-r);cz<=chunkCoord(z+r);cz++){
     const sector=sectors.get(chunkKey(cx,cz));
     if(!sector?.detailed) continue;
-    const boxes=sector[list][band];
-    for(const box of height?solidCandidates(boxes,height.bottom,height.top):boxes){
+    const boxes=sector[list][band],tx=x-sector.ox,tz=z-sector.oz;
+    const candidates=height?solidCandidates(boxes,height.bottom,height.top):boxes;
+    for(const box of horizontalCandidates(candidates,tx,tz,(r+.003)*Math.SQRT2)){
       if(!accept(box)) continue;
-      const tx=x-sector.ox,tz=z-sector.oz;
       const localX=tx-box.x,localZ=tz-box.z;
       const cos=box.angle?Math.cos(box.angle):1,sin=box.angle?Math.sin(box.angle):0;
       const forward=localX*sin+localZ*cos;
