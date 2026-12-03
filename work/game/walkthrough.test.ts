@@ -1,5 +1,6 @@
 import { expect,test } from "bun:test";
-import { blocksInterior, buildLiftCabin, buildSurfaceRooms, liftDoorOffset, type RoomObstacle } from "./interior-layout.ts";
+import { gameplayFingerprint } from "../tools/gameplay-fixture.ts";
+import { blocksInterior, buildInteriorGalleries, buildLiftCabin, buildSurfaceRooms, liftDoorOffset, type RoomObstacle } from "./interior-layout.ts";
 import { buildStationDeck, stationDecks, stationWalkable } from "./station-decks.ts";
 import type { AddRoomBox } from "./interiors.ts";
 
@@ -76,4 +77,24 @@ test("station passage walls cover the edges of connecting corridors",()=>{
     buildStationDeck(type,0,add);
     expect(blocksInterior(obstacles,x,0,z,.02)).toBe(true);
   }
+});
+
+test("keeps all station deck floors, obstacles, room entrances and lift points",()=>{
+  const geometry=([0,1,2] as const).map(type=>stationDecks[type].map((_,floor)=>{
+    const {add,obstacles}=recordObstacles();
+    return {deck:buildStationDeck(type,floor,add),obstacles};
+  }));
+  expect(gameplayFingerprint(geometry)).toBe("a1c78e2bce37c31fd3180fedb908be1c1ed2fc3188fba69bdd43d7bbdc2a1eda");
+});
+
+test("keeps the surface room and lift clearance",()=>{
+  const room=recordObstacles(),cabin=recordObstacles();
+  buildSurfaceRooms(room.add,19,24,5.25,0,0,0,4);
+  buildLiftCabin(cabin.add,{x:5.4,z:18},5.25,0,0);
+  expect(gameplayFingerprint({room:room.obstacles,cabin:cabin.obstacles})).toBe("2fb76fb0dc5a69102860a486726a8213c8789d86f68388963cdc724293aad5ab");
+});
+
+test("keeps the interior gallery and ramp floors",()=>{
+  const platforms=buildInteriorGalleries(()=>{},24,28,12,0,0);
+  expect(gameplayFingerprint(platforms)).toBe("870e8e317bf5e6de1ace90ccb1746b01cd6ef3d91caf3e2cb1fd718ecd7d5ba2");
 });

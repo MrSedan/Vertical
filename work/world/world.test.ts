@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { collisionEnvelope, gameplayFingerprint } from "../tools/gameplay-fixture.ts";
 import { Ray, Vector3 } from "three";
 import { TERRACE_CROWN, deckProfileContains, shapes, streetDeckHeight, streetDeckHole, streetDepth } from "./geometry.ts";
 import { intermediateDecks, streetHeight } from "./structure.ts";
@@ -162,4 +163,33 @@ test("the upper shaft galleries keep clearance from the dock edge to the termina
       expect(blocked).toBe(false);
     }
   }
+});
+
+const sectorBaseline = [
+  ["starting sector","vertical-regression",0,0,"b4a233dd8f7a516e634b6214874958b5d4af9207b571bb9e8b30875c341be7ad","e11805285a182f61c92c4f777b140bed69f74728d4fe0b77df3a904a7af45751"],
+  ["ridge canyon","vertical-regression",-5,-3,"dffed0ed7b79426ce79264e8e9e192abaa5ad619123c46cfc3438f3520e79418","97e603449fbf3ac5879dab1aa0fe62b220f3c51c12c6218dc60710b1ee61f5cb"],
+  ["shaft sector","vertical-regression",-3,-1,"17bd3048da2f9ce4a6d00596f105c5f4e9eb1478e246f6f5bed775d814fd32c7","4c1b9ee364d5e6ebdfe1390a2cac60ba916ff3629ab61d83cc0fdb704d161e85"],
+  ["lower decks","bridge-coverage",-1,-2,"2f855cfa47682aa66d45d27c73772616b6b1a66bde39a17c3699805face72a25","cab5ce81f1be7221cd39bf7df9aab2cc7417cb6aea636e147e192506fc687b30"],
+] as const;
+
+for (const [label,seed,cx,cz,coarse,detail] of sectorBaseline) {
+  for (const [detailed,expected] of [[false,coarse],[true,detail]] as const) {
+    test(`keeps ${label} gameplay geometry at ${detailed?"detailed":"coarse"} resolution`,()=>{
+      const {solids,surfaces,shaft,entrances,deckEntrances,themeDocks,shuttleDock,powerTerminals}=world.buildSector(seed,cx,cz,detailed);
+      expect(gameplayFingerprint({
+        solids:solids.map(band=>band.map(collisionEnvelope)),
+        surfaces:surfaces.map(band=>band.map(collisionEnvelope)),
+        shaft,entrances,deckEntrances,themeDocks,shuttleDock,powerTerminals,
+      })).toBe(expected);
+    });
+  }
+}
+
+test("keeps the original level and transport thresholds",()=>{
+  const boundaries=[3593.99,9593.99,17793.99,27793.99,38893.99,49993.99];
+  for(const [index,boundary] of boundaries.entries()){
+    expect(world.levelAt(boundary-.001)).toBe(index);
+    expect(world.levelAt(boundary)).toBe(index+1);
+  }
+  expect(LEVELS.map(level=>level.y)).toEqual([0,3600,9600,17800,27800,38900,50000]);
 });
