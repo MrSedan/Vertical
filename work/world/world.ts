@@ -198,9 +198,10 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
       for(const door of localDoors){
         const pad=door.pad??building.pad;
         const approach=!(door.walkIn??building.walkIn);
-        const pier=approach || building.type===20;
-        const x0=pier?Math.min(door.x-4,pad.x-pad.w/2-4):door.x-5;
-        const x1=pier?Math.max(door.x+4,pad.x+pad.w/2+4):door.x+5;
+        const shaftTerminal=building.type===20,pier=approach || shaftTerminal;
+        const sideClearance=shaftTerminal?8:4;
+        const x0=pier?Math.min(door.x-4,pad.x-pad.w/2-sideClearance):door.x-5;
+        const x1=pier?Math.max(door.x+4,pad.x+pad.w/2+sideClearance):door.x+5;
         const z0=pier?Math.min(door.z-5,pad.z-pad.d/2-4):door.z-6;
         const z1=pier?Math.max(door.z+5,pad.z+pad.d/2+4):door.z+6;
         const y=level.y+door.y;

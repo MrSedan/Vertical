@@ -12,7 +12,8 @@ import type { AddBox, AttachBuilding, Footprint, Level, Position, Shaft, ThemeDo
 
 function galleryOffsets(band: number){
   const depth=LEVELS[band].depth;
-  return [-depth+12,-Math.round(depth*.58),-Math.round(depth*.24),0];
+  // The recessed street slab extends below the ceiling at the first terminal approach.
+  return [-depth+12,-Math.round(depth*.58),-Math.max(band===1?43:0,Math.round(depth*.24)),0];
 }
 
 function galleryAt(seed: string,p: Position){

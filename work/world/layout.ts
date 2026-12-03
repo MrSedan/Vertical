@@ -75,6 +75,7 @@ function concoursePlan(seed: string,cx: number,cz: number,band: number,shaft: Sh
   for(const side of [-1,1]){
     const lots=buildings.filter(b=>Math.sign(b.x)===side && !b.airEntry);
     const hasLandmark=lots.some(b=>b.type>=0);
+    const industrial=band===1 || band===2;
     const near=lots.length?Math.min(...lots.map(lot=>Math.abs(lot.edge))):77;
     const split=junction(side*(hasLandmark?35:Math.min(59,near-14)),hub.z+side*6,20,25);
     path(dock,split,14);
@@ -83,9 +84,13 @@ function concoursePlan(seed: string,cx: number,cz: number,band: number,shaft: Sh
       if(hasLandmark && lots.some(b=>b.type>=0 && b.z>0)){
         const corner=junction(side*37,12,16,16);
         path(split,corner,13);
-        path(corner,elbow,13);
+        const turn=junction(side*37,-28,20,20);
+        path(corner,turn,13);
+        path(turn,elbow,13);
       }else{
-        path(split,elbow,13);
+        const turn=junction(side*43,-28,20,20);
+        path(split,turn,13);
+        path(turn,elbow,13);
       }
       path(elbow,point(side*113,shaft.z+12),14,9);
     }
@@ -93,7 +98,8 @@ function concoursePlan(seed: string,cx: number,cz: number,band: number,shaft: Sh
       const north=shaft && band>0 && b.z===shaft.z?shaft:null;
       const porch=junction(b.edge-side*8,b.z,16,b.type>=0?25:20,b.raise);
       path(north?point(side*124,north.z):split,porch,b.type>=0?15:11,3,b);
-      path(porch,point(b.edge+side*3,b.z,b.raise),11,3);
+      const end=industrial && b.type<0?b.edge-side*1.6:b.edge+side*3;
+      path(porch,point(end,b.z,b.raise),11,3);
     }
   }
   if(shaft && band===0) path(dock,point(0,shaft.z+11),12,8);

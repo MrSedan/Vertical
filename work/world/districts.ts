@@ -98,6 +98,7 @@ function buildIndustrialBlock(add: AddBox,band: number,b: DistrictLot,detailed: 
     if(detailed) add(edge-side*.7,height*.39,v,.91,height*.60,d*.07,accent,MAT.light);
   }
   add(edge-side*2.35,3.55,z,4.7,1.1,14.4,0x40525e,MAT.steel);
+  add(edge-side*.22,1.6,z,.47,3.2,8.4,0x35434b,MAT.panel);
   add(edge-side*4.74,4,z,.22,.48,12.7,accent,MAT.light);
   if(detailed) add(edge-side*4.81,5.25,z,.21,1.8,11,0xffffff,MAT.sign+12);
 }

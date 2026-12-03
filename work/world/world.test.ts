@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { Ray, Vector3 } from "three";
-import { deckProfileContains, shapes, streetDeckHeight, streetDeckHole } from "./geometry.ts";
+import { TERRACE_CROWN, deckProfileContains, shapes, streetDeckHeight, streetDeckHole, streetDepth } from "./geometry.ts";
 import { intermediateDecks, streetHeight } from "./structure.ts";
+import { footprintHit, galleryOffsets } from "./shafts.ts";
 import { LEVELS, TOP } from "./world-constants.ts";
 import * as world from "./world.ts";
 
@@ -11,7 +12,7 @@ test("builds the same starting sector from a saved seed", () => {
 
   expect(sector.shaft).toEqual({ x: 0, z: -122, r: 76 });
   expect(sector.shuttleDock?.id).toBe("port:0:0");
-  expect(sector.bands.map(band => band.length)).toEqual([2105, 3197, 4598, 4535, 4348, 4687, 1378]);
+  expect(sector.bands.map(band => band.length)).toEqual([2105, 3257, 4653, 4587, 4403, 4743, 1422]);
   expect(world.buildSector("vertical-regression", 0, 0, true)).toEqual(sector);
 });
 
@@ -20,6 +21,46 @@ test("tapered deck supports leave clearance beside their lower edges", () => {
     expect(deckProfileContains(shape, 4, 0, 10, 20, -.45, .2)).toBe(false);
     expect(deckProfileContains(shape, 4, 0, 10, 20, .43, .2)).toBe(true);
     expect(deckProfileContains(shape, 1, 0, 10, 20, -.45, .2)).toBe(true);
+  }
+});
+
+test("concourses reach entrances and avoid terraces on shaft routes", () => {
+  for(const [seed,cx,cz] of [["vertical-review",0,0],["vertical-review",-1,-1],["vertical-review",-2,0],
+    ["vertical-regression",0,0],["bridge-coverage",-1,-2]] as const){
+    const sector=world.buildSector(seed,cx,cz,true);
+    for(const [band] of LEVELS.entries()){
+      for(const {a,b,length,dx,dz} of sector.plans[band].segments){
+        const samples=Math.ceil(length);
+        for(let i=0;i<=samples;i++){
+          const t=i/samples,x=a.x+dx*length*t,z=a.z+dz*length*t;
+          const y=LEVELS[band].y+world.lerp(a.y,b.y,t)+.14;
+          const obstruction=sector.solids[band].some(box=>{
+            if(!(box.shape==="industrialShell" || box.shape==="terrace") ||
+              box.y+box.h/2<=y+.38 || box.y-box.h/2>=y+1.69) return false;
+            const padding=.34;
+            if(!footprintHit(box,x,z,padding)) return false;
+            const progress=world.clamp((y+.38-(box.y-box.h/2))/box.h,0,1);
+            const scale=box.footprint?.kind==="terrace"?world.lerp(1,TERRACE_CROWN,progress):1;
+            return Math.abs(x-box.x)<box.w/2*scale+padding && Math.abs(z-box.z)<box.d/2*scale+padding;
+          });
+          expect(obstruction).toBe(false);
+        }
+      }
+    }
+  }
+});
+
+test("imported prop triangles have area and keep their paint",()=>{
+  const normalA=new Vector3(),normalB=new Vector3();
+  for(const name of ["module","concourse","propDisplay","propBench","propConduit","propRibs"]){
+    const shape=shapes[name];
+    expect(shape.paint).toHaveLength(shape.faces.length);
+    for(const [a,b,c] of shape.faces){
+      const base=new Vector3().fromArray(shape.points[a]);
+      normalA.fromArray(shape.points[b]).sub(base);
+      normalB.fromArray(shape.points[c]).sub(base);
+      expect(normalA.cross(normalB).length()).toBeGreaterThan(1e-10);
+    }
   }
 });
 
@@ -99,4 +140,26 @@ test("shaft hall meets the dock without overlapping its panels", () => {
   expect(dock.x+dock.w/2).toBe(hall.x-hall.w/2);
   const terminal=deck.find(b=>b.z===-122 && b.x===144 && b.w===19 && b.d===29)!;
   expect(hall.x+hall.w/2).toBe(terminal.x-terminal.w/2);
+});
+
+test("the upper shaft galleries keep clearance from the dock edge to the terminal",()=>{
+  const sector=world.buildSector("vertical-review",0,0,true),z=-122;
+  for(let band=1;band<=TOP;band++){
+    const level=LEVELS[band],y=level.y+galleryOffsets(band)[2]+.18;
+    for(const side of [-1,1]) for(let steps=56;steps<=142;steps++){
+      const x=side*steps,r=.34;
+      const blocked=sector.solids[world.levelAt(y)].some(box=>{
+        if(box.y+box.h/2<=y+.38 || box.y-box.h/2>=y+1.69 || !footprintHit(box,x,z,r)) return false;
+        const dx=x-box.x,dz=z-box.z,c=Math.cos(box.angle),s=Math.sin(box.angle);
+        const across=dx*c-dz*s,forward=dx*s+dz*c;
+        if(Math.abs(across)>=box.w/2+r || Math.abs(forward)>=box.d/2+r) return false;
+        if(box.shape.startsWith("streetDeck")){
+          const ground=box.y+box.h*streetDeckHeight(across/box.w,forward/box.d);
+          return y+1.69>ground-box.h*streetDepth && y+.38<ground;
+        }
+        return deckProfileContains(box.shape,across,forward,box.w,box.d,(y+1.69-box.y)/box.h,r);
+      });
+      expect(blocked).toBe(false);
+    }
+  }
 });

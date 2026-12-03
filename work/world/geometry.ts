@@ -12,15 +12,20 @@ const BOX_FACES=[[0,3,7,4],[1,5,6,2],[0,4,5,1],[3,2,6,7],[0,1,2,3],[4,7,6,5]];
 type Shape = { points: number[][]; faces: number[][]; normals: number[][]; paint: number[][] | null; preserveWinding: boolean };
 const shapes: Record<string, Shape>={};
 function defineShape(name: string,points: number[][],faces: number[][],paint: number[][] | null=null,preserveWinding=false){
-  const normals=faces.map(face=>{
+  const keptFaces: number[][]=[],normals: number[][]=[],keptPaint: number[][] | null=paint?[]:null;
+  for(const [i,face] of faces.entries()){
     const a=points[face[0]],b=points[face[1]],c=points[face[2]];
     const u=b.map((value,i)=>value-a[i]),v=c.map((value,i)=>value-a[i]);
     let x=u[1]*v[2]-u[2]*v[1],y=u[2]*v[0]-u[0]*v[2],z=u[0]*v[1]-u[1]*v[0];
-    const d=Math.hypot(x,y,z)||1;
+    const area=Math.hypot(x,y,z);
+    if(face.length===3 && area<1e-10) continue;
     if(!paint && !preserveWinding && x*a[0]+y*a[1]+z*a[2]<0){face.reverse();x=-x;y=-y;z=-z;}
-    return [x/d,y/d,z/d];
-  });
-  shapes[name]={points,faces,normals,paint,preserveWinding};
+    const d=area||1;
+    keptFaces.push(face);
+    normals.push([x/d,y/d,z/d]);
+    if(keptPaint && paint) keptPaint.push(paint[i]);
+  }
+  shapes[name]={points,faces:keptFaces,normals,paint:keptPaint,preserveWinding};
 }
 function defineRing(name: string,rings: [number, number, number?, number?][],angles: number[]){
   const count=angles.length;
