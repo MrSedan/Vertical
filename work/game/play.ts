@@ -6,6 +6,7 @@ import { canyonFogOrigin } from "../render/atmosphere.ts";
 import { fogDatum } from "../render/atmosphere-nodes.ts";
 import { horizontalCandidates, solidCandidates } from "../world/collision-index.ts";
 import { TERRACE_CROWN, deckProfileContains, streetDeckHeight, streetDeckHole, streetDepth } from "../world/geometry.ts";
+import { stratumAt, updateCityVisuals } from "../render/city-visuals.ts";
 import { updateHorizon } from "../render/horizon.ts";
 import { inhabit, worldRadius } from "./inhabitants.ts";
 import {
@@ -997,6 +998,9 @@ function renderExterior(p: Position,dt: number,now: number,ride: Ride | null=nul
   grade.value=lerp(.025+band*.033,lerp(.64,.97,day),daylight);
   lightLevel.value=lerp(.13+band*.071,lerp(.32,.68,day),daylight);
   fogTone.copy(bandFog[band]);
+  const stratum=stratumAt(p.y);
+  if(stratum==="industrial") fogTone.lerp(color.setHex(0x68706a),.37);
+  if(stratum==="underworld") fogTone.lerp(color.setHex(0x244348),.55);
   if(theme) fogTone.lerp(color.setHex(theme.air?.[0]??theme.color),theme.air?.[0]?.72:.09);
   if(gallery && gallery.band!==TOP) fogTone.lerp(bandFog[gallery.band],.34);
   fogTone.lerp(surfaceNightFog,daylight);
@@ -1017,6 +1021,7 @@ function renderExterior(p: Position,dt: number,now: number,ride: Ride | null=nul
   drawOrbitTraffic(p,elapsed,ride);
   fogDatum.value=canyonFogOrigin(p.y,origin.y);
   if(gpuEngine){
+    updateCityVisuals(scene,sectors,p,origin,elapsed,!orbitViewActive && !interior);
     updateLighting(gpuEngine,scene,camera,daylight*day,spaceMix.value,origin);
     renderLinear(gpuEngine,scene,camera,true);
     if(!interior) present(gpuEngine);

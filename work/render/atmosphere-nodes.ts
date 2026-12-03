@@ -42,7 +42,11 @@ function installAtmosphere(scene: Scene,orbitTexture: Texture){
     const scattered=vec3(.30,.53,1).mul(rayleigh).mul(exp(above.mul(-.65)))
       .add(warmSolar.mul(mie).mul(opticalLength)).add(vec3(.045,.09,.19));
     const haze=exp(above.mul(-6.5));
+    const cirrusBand=smoothstep(.12,.25,above).mul(smoothstep(.25,.52,above).oneMinus());
+    const cirrus=smoothstep(.26,.64,sin(ray.x.mul(41).add(ray.z.mul(19))).mul(.41)
+      .add(sin(above.mul(103).add(ray.x.mul(7))).mul(.32))).mul(cirrusBand);
     const day=mix(scattered,upperFog, haze.mul(.66))
+      .add(warmSolar.mul(cirrus).mul(.125))
       .add(warmSolar.mul(smoothstep(.99965,.99979,cosTheta)).mul(8));
     const azimuth=atan2(ray.x,ray.z);
     const cells=vec2(azimuth,ray.y).mul(135);
