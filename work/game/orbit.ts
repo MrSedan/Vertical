@@ -1,4 +1,6 @@
 import * as THREE from "three/webgpu";
+import { buildAtmosphericStationVisual, buildOrbitalStationVisual } from "../render/station-visuals.ts";
+import { lodForBounds } from "../render/lod.ts";
 import { deckProfileContains } from "../world/geometry.ts";
 import { concoursePlan } from "../world/layout.ts";
 import { closePanel } from "../ui/panels.ts";
@@ -606,7 +608,43 @@ function scheduledShuttles(p: Position,now: number){
   }
   return ships.sort((a,b)=>orbitDistance(p,a)-orbitDistance(p,b)).slice(0,2);
 }
+type StationVisual=ReturnType<typeof buildOrbitalStationVisual>;
+const stationVisuals=new Map<string,{visual:StationVisual;position:Position;bounds:THREE.Box3}>();
+function updateStationVisuals(p: Position,now: number){
+  if(!webgl) return;
+  const keep=new Set<string>();
+  const draw=(id: string,position: Position,create: ()=>StationVisual)=>{
+    if(orbitDistance(p,position)>STATION_VIEW_RANGE) return;
+    keep.add(id);
+    let entry=stationVisuals.get(id);
+    if(!entry){
+      const visual=create();
+      const bounds=visual.bounds.clone().translate(new THREE.Vector3(position.x,position.y,position.z));
+      scene.add(visual.group);
+      stationVisuals.set(id,entry={visual,position,bounds});
+    }
+    const {x,y,z}=entry.position;
+    entry.visual.group.position.set(x-origin.x,y-origin.y,z-origin.z);
+    entry.visual.update(lodForBounds(p,entry.bounds),now);
+  };
+  if(p.y>=VACUUM_Y) for(const sector of orbitSectors.values()){
+    if(!sector.visible) continue;
+    for(const station of sector.stations) draw(station.id,station,()=>buildOrbitalStationVisual(station,HANGAR_LIP));
+  }
+  if(Math.abs(p.y-ORBIT_EDGE)<5100){
+    const port=state.orbitPort;
+    const position={x:(port?.cx??0)*SIZE+960,y:ORBIT_EDGE,z:(port?.cz??0)*SIZE-1250};
+    const id=`mooring:${port?.cx??0}:${port?.cz??0}:5127`;
+    draw(id,position,()=>buildAtmosphericStationVisual(id));
+  }
+  for(const [id,entry] of stationVisuals) if(!keep.has(id)){
+    entry.visual.dispose();
+    stationVisuals.delete(id);
+  }
+}
+
 function drawOrbitTraffic(p: Position,now: number,ride: Ride | null){
+  updateStationVisuals(p,now);
   orbitTrafficParts=[];
   const room=aboveRidge(p.y);
   const addShip=({x,y,z,heading,pitch}: ShipPose,w: number,h: number,d: number,tint: number,variant: number)=>{
@@ -829,6 +867,8 @@ function shuttleJourney(depart: ShuttlePier,arrive: ShuttlePier,path: ShuttlePat
 }
 
 function resetOrbit(){
+  for(const entry of stationVisuals.values()) entry.visual.dispose();
+  stationVisuals.clear();
   for(const sector of orbitSectors.values()) if(sector.mesh) discardSector(sector);
   orbitSectors.clear();
   orbitTarget=null;
