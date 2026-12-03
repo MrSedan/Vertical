@@ -7,6 +7,23 @@ function shuttlePier(id: string,x: number,y: number,z: number,yaw: number,w: num
   return {id,x,y,z,yaw,w,d,board:{x:x-14,y,z:z+3,yaw:-Math.PI/2}};
 }
 
+function orbitShuttleWaypoint(p: HorizontalPoint,board: HorizontalPoint,shipyard: boolean): HorizontalPoint{
+  if(shipyard && p.z<110 && Math.abs(p.x)>10){
+    return p.z<87?{x:p.x<0?-100:100,z:93}:{x:0,z:93};
+  }
+  if(p.z<258) return {x:0,z:263};
+  if(p.x<54 && (p.x<45 || Math.abs(p.z-406)>5)) return {x:48,z:406};
+  if(p.x<82) return {x:85,z:406};
+  return board;
+}
+
+function orbitGalleryWaypoint(p: HorizontalPoint,door: HorizontalPoint): HorizontalPoint{
+  const x=door.x<0?-100:100;
+  if(p.z>=87 && Math.abs(p.x)<92) return {x,z:93};
+  if(Math.abs(p.z-door.z)>6) return {x,z:door.z};
+  return door;
+}
+
 function surfaceShuttlePier(cx: number,cz: number,dock: HorizontalPoint){
   const pier=shuttlePier("port:"+cx+":"+cz,cx*SIZE+dock.x+18,RIDGE_Y+.14,cz*SIZE+dock.z+106,0,41,54);
   return {...pier,cx,cz,board:{...pier.board,x:pier.x+14,yaw:Math.PI/2}};
@@ -43,4 +60,4 @@ function buildSpaceport(add: AddBox,dock: HorizontalPoint,detailed: boolean){
   }
 }
 
-export { shuttlePier, surfaceShuttlePier, buildSpaceport };
+export { shuttlePier, orbitShuttleWaypoint, orbitGalleryWaypoint, surfaceShuttlePier, buildSpaceport };

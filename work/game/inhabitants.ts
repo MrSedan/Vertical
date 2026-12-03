@@ -2,6 +2,7 @@ import walkSheet from "../assets/RESIDENTS.webp" with { type: "file" };
 import * as THREE from "three";
 import type { DistrictStreet, HorizontalPoint, Position, WalkerPath } from "../world/world-types.ts";
 import { interior, roomContainsWalker } from "./interiors.ts";
+import { nearbyStationDeck } from "./orbit.ts";
 import { collision, orbitViewActive, sectors, state, streamX, streamZ, surface } from "./play.ts";
 import { graphics } from "../ui/preferences.ts";
 import {
@@ -152,7 +153,7 @@ function makeWalkers(sector: NonNullable<ReturnType<typeof sectors.get>>,band: n
       const start=length;
       length+=distance;
       segments.push({x:sector.ox+a.x,z:sector.oz+a.z,y:a.y===undefined?undefined:LEVELS[band].y+a.y,
-        start,dx:dx/distance,dz:dz/distance,end:length});
+        start,dx:dx/distance,dy:a.y===undefined || b.y===undefined?0:(b.y-a.y)/distance,dz:dz/distance,end:length});
     }
     const count=Math.floor(length/spacing);
     const start=r();
@@ -178,7 +179,7 @@ function makeWalkers(sector: NonNullable<ReturnType<typeof sectors.get>>,band: n
     return paths;
   }
   const plan=sector.plans[band];
-  for(const {a,b} of plan.segments) path(a.x,a.z,b.x,b.z,band<2?13:18);
+  for(const {a,b} of plan.segments) mark([a,b],band<2?13:18);
   const {dock}=plan;
   path(dock.x-13,dock.z-11,dock.x+14,dock.z-11,13);
   if(plan.complex){
@@ -198,6 +199,31 @@ function makeWalkers(sector: NonNullable<ReturnType<typeof sectors.get>>,band: n
   return paths;
 }
 function visibleWalkers(p: Position,now: number){
+  const limit=lightDevice?83:125,bodies: Pedestrian[]=[];
+  const heading=state.yaw+(interior?.building.heading??0);
+  const forwardX=-Math.sin(heading),forwardZ=-Math.cos(heading);
+  const addWalker=(route: WalkerPath,h: number)=>{
+    const time=now+route.offset;
+    const cycle=wrap(now*route.speed+route.offset,route.length*2);
+    const dir=cycle<route.length?1:-1;
+    const travel=dir===1?cycle:route.length*2-cycle;
+    const segment=route.segments.find(section=>travel<=section.end)??route.segments[route.segments.length-1];
+    const offset=travel-segment.start;
+    const x=segment.x+segment.dx*offset,z=segment.z+segment.dz*offset;
+    const height=(segment.y??h)+segment.dy*offset;
+    const dist=Math.hypot(x-p.x,z-p.z,height-p.y);
+    if(dist>limit || dist<1.6 || (x-p.x)*forwardX+(z-p.z)*forwardZ < -12) return;
+    if(interior && roomContainsWalker(x,z)) return;
+    const y=surface(x,z,height+.35);
+    if(y<height-.34 || collision(x,z,y+.12,y+.045+1.8*residentProfiles[route.kind].height,.21)) return;
+    const phase=Math.floor(wrap(time*route.speed*6.5,8));
+    bodies.push({x,y:y+.045,z,yaw:walkerYaw(dir*segment.dx,dir*segment.dz),dist,phase,kind:route.kind,pose:"walk"});
+  };
+  if(orbitViewActive){
+    const station=nearbyStationDeck(p);
+    if(station) for(const route of station.walkers) addWalker(route,station.y);
+    return bodies.sort((a,b)=>a.dist-b.dist);
+  }
   const band=levelAt(p.y);
   const gallery=galleryAt(state.seed,p);
   const theme=themedAt(p.y);
@@ -207,35 +233,16 @@ function visibleWalkers(p: Position,now: number){
     ?{id:theme.id,y:theme.bridge??themedAltitude(theme)}
     :canyon && bridge && Math.abs(bridge-p.y)<76?{id:"canyon-bridge-"+canyon.index,y:bridge}:null;
   const h=gallery?.y??localTheme?.y??LEVELS[band].y;
-  const limit=lightDevice?83:125;
   if(Math.abs(p.y-h)>(localTheme?69:46)) return [];
   const cx=chunkCoord(p.x),cz=chunkCoord(p.z);
-  const bodies: Pedestrian[]=[];
-  const heading=state.yaw+(interior?.building.heading??0);
-  const forwardX=-Math.sin(heading),forwardZ=-Math.cos(heading);
   for(let qx=cx-1;qx<=cx+1;qx++) for(let qz=cz-1;qz<=cz+1;qz++){
     if(Math.abs(p.x-qx*SIZE)>SIZE/2+limit || Math.abs(p.z-qz*SIZE)>SIZE/2+limit) continue;
     const sector=sectors.get(chunkKey(qx,qz));
     if(!sector?.detailed || (gallery && (qx!==gallery.cx || qz!==gallery.cz))) continue;
     sector.walkers??={};
-    const pathKey=localTheme?.id??(gallery?LEVELS.length+gallery.band*3+gallery.floor:band);
+    const pathKey=gallery?LEVELS.length+gallery.band*3+gallery.floor:localTheme?.id??band;
     const routes=sector.walkers[pathKey]??=makeWalkers(sector,band,state.seed,gallery,localTheme?.y);
-    for(const route of routes){
-      const time=now+route.offset;
-      const cycle=wrap(now*route.speed+route.offset,route.length*2);
-      const dir=cycle<route.length?1:-1;
-      const travel=dir===1?cycle:route.length*2-cycle;
-      const segment=route.segments.find(section=>travel<=section.end)??route.segments[route.segments.length-1];
-      const x=segment.x+segment.dx*(travel-segment.start),z=segment.z+segment.dz*(travel-segment.start);
-      const height=segment.y??h;
-      const dist=Math.hypot(x-p.x,z-p.z,height-p.y);
-      if(dist>limit || dist<1.6 || (x-p.x)*forwardX+(z-p.z)*forwardZ < -12) continue;
-      if(interior && roomContainsWalker(x,z)) continue;
-      const y=surface(x,z,height+.35);
-      if(y<height-.34 || collision(x,z,y+.12,y+.045+1.8*residentProfiles[route.kind].height,.21)) continue;
-      const phase=Math.floor(wrap(time*route.speed*6.5,8));
-      bodies.push({x,y:y+.045,z,yaw:walkerYaw(dir*segment.dx,dir*segment.dz),dist,phase,kind:route.kind,pose:"walk"});
-    }
+    for(const route of routes) addWalker(route,h);
   }
   if(band===0 && !gallery){
     for(const sector of sectors.values()) for(const [i,fire] of sector.fires.entries()){
@@ -342,7 +349,7 @@ function canyonTraffic(p: Position,now: number,{y:altitude,span,band,index}: {y:
 function inhabit(now: number,p: Position){
   const band=levelAt(p.y);
   if(now>=nextWalkUpdate || band!==walkerBand || walkerRoom!==interior || walkOriginX!==streamX || walkOriginZ!==streamZ){
-    pedestrians=orbitViewActive?[]:visibleWalkers(p,now);
+    pedestrians=visibleWalkers(p,now);
     walkerBand=band;
     walkerRoom=interior;
     walkOriginX=streamX;

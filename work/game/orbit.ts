@@ -9,7 +9,7 @@ import {
 import {
   color, discardSector, drawBands, dummy, makeGeometry, origin, renderSector, scene, webgl,
 } from "../render/render.ts";
-import { shuttlePier, surfaceShuttlePier } from "../world/spaceport.ts";
+import { orbitGalleryWaypoint, orbitShuttleWaypoint, shuttlePier, surfaceShuttlePier } from "../world/spaceport.ts";
 import { cancelRecall, journey, setJourney } from "./transit.ts";
 import type { Ride } from "./transit.ts";
 import { LEVELS, RIDGE_Y, SIZE, TOP } from "../world/world-constants.ts";
@@ -17,7 +17,7 @@ import {
   MAT, buildingKey, chunkCoord, chunkKey, distances, hash, landHeight, lerp, nearestShaft, randomFor,
   shaftIn, smoothstep,
 } from "../world/world.ts";
-import type { Building, LandingPad, Position, WorldBox } from "../world/world-types.ts";
+import type { Building, LandingPad, Position, WalkerPath, WorldBox } from "../world/world-types.ts";
 
 type OrbitSite = ReturnType<typeof orbitSites>[number];
 type OrbitStation = OrbitSite & {
@@ -25,6 +25,7 @@ type OrbitStation = OrbitSite & {
   floors: WorldBox[];
   entries: Building[];
   pressure: Pick<LandingPad, "x" | "z" | "w" | "d">[];
+  walkers: WalkerPath[];
 };
 type OrbitSector = ReturnType<typeof buildOrbitSector> & { seed: string; visible?: boolean; mesh: THREE.Group | null };
 type ShuttlePier = ReturnType<typeof shuttlePier>;
@@ -151,7 +152,7 @@ function migrateOrbit(){
   state.orbitLayout=3;
 }
 function buildOrbitSector(seed: string,cx: number,cz: number){
-  const stations=orbitSites(seed,cx,cz).map<OrbitStation>(site=>({...site,solids:[],floors:[],entries:[],pressure:[]}));
+  const stations=orbitSites(seed,cx,cz).map<OrbitStation>(site=>({...site,solids:[],floors:[],entries:[],pressure:[],walkers:[]}));
   const ox=cx*ORBIT_CELL,oz=cz*ORBIT_CELL,boxes: WorldBox[]=[];
   for(const s of stations){
     const accent=ORBIT_COLORS[s.type],paint=[0x476878,0x646276,0x765957][s.type];
@@ -392,8 +393,10 @@ function buildOrbitSector(seed: string,cx: number,cz: number){
         add(side*85.4,.75,galleryMid,1,1.5,gallerySpan,armor,MAT.steel,"",0,true);
         add(side*84.84,1.59,galleryMid,.32,.21,gallerySpan-3,accent,MAT.light);
         add(side*85.1,14.2,galleryMid,1.45,3.8,gallerySpan,paint,MAT.steel,"",0,true);
-        add(side*85.35,7.2,galleryMid,1.04,12.6,gallerySpan,0x354e60,MAT.glasswall,"",0,true);
+        add(side*85.35,7.2,galleryMid,1.04,12.6,gallerySpan,0x74afc1,MAT.glazing,"",0,true);
         add(side*85.35,7.95,windowZ,1.65,15.9,1.85,armor,MAT.steel,"",0,true);
+        add(side*103,.116,-160.5,.31,.072,507,0x91e5ff,MAT.light);
+        add(side*51,.116,93,104,.072,.31,0x91e5ff,MAT.light);
         for(const z of [-407,-345,-278,-216,-148,-75,-12,58]){
           add(side*85.2,7.8,z,1.43,15.3,2.1,armor,MAT.steel,"",0,true);
           add(side*100,12.9,z,25,.5,1.6,accent,MAT.light);
@@ -402,6 +405,7 @@ function buildOrbitSector(seed: string,cx: number,cz: number){
         sideWall(side*115,-421,107.9,15.8,1.45,[[entryZ-5.2,entryZ+5.2,6.6]]);
         add(side*100,7.9,-420.5,30,15.8,1.2,armor,MAT.panel,"",0,true);
       }
+      add(0,.116,170,.31,.072,154,0x91e5ff,MAT.light);
       add(0,1,windowZ,windowSpan,2,.75,armor,MAT.steel,"",0,true);
       add(0,2.08,windowZ+.38,windowSpan-1,.16,.29,accent,MAT.light);
       add(0,15.45,windowZ,windowSpan,1.1,1.1,armor,MAT.steel,"",0,true);
@@ -450,6 +454,14 @@ function buildOrbitSector(seed: string,cx: number,cz: number){
       s.entries.push({...door,id,title,use,orbit:true,owner:buildingKey(id),cx,cz,band:TOP,
         centerX:s.x+rx,centerZ:s.z+rz,heading,w,d,entryFloor:0,floors:1,doors:[door],type:22+s.type,
         galleryExit:s.type===2 && use!=="market"});
+    }
+    const r=randomFor(seed,cx,cz,s.id+"/walkers");
+    const lanes=[[-28,295,365],[25,278,367],[36,382,438]];
+    if(s.type===2) lanes.push([96,-112,70],[-98,-199,60]);
+    for(const [x,near,far] of lanes){
+      const length=far-near,kind=s.type===2?2+Math.floor(r()*2):2+Math.floor(r()*4);
+      s.walkers.push({segments:[{x:s.x+x,y:s.y,z:s.z+near,start:0,end:length,dx:0,dy:0,dz:1}],
+        length,kind,offset:r()*length*2,speed:1.04+r()*.62});
     }
   }
   return {cx,cz,ox,oz,renderBaseY:stations[0].y,stations,bands:LEVELS.map((_,i)=>i===TOP?boxes:[])};
@@ -686,16 +698,20 @@ function surveyOrbit(p: Position){
     const {board}=station.shuttlePier;
     const toPier=Math.round(distances(p,board)),z=p.z-station.z,x=p.x-station.x;
     const yard=station.type===2;
-    const shuttle=z<257 && yard?{x:station.x,z:station.z+(z<91?92:263)}:
-      x<54 && z<393?{x:station.x+49,z:station.z+406}:board;
+    const waypoint=orbitShuttleWaypoint({x,z},{x:board.x-station.x,z:board.z-station.z},yard);
+    const shuttle={x:station.x+waypoint.x,z:station.z+waypoint.z};
     label.textContent=toPier<10?(touch?"Посадка на шаттл":"Посадка на шаттл · E"):
       guideArrow(p,shuttle)+" Причал шаттла · "+toPier+" м";
     let target: Pick<Building, "x" | "z" | "title">=station.entries.slice().sort((a,b)=>distances(p,a)-distances(p,b))[0];
     if(yard && z>111){
       const local=x>55 && z>390?{x:49,z:406}:z>260?{x:0,z:249}:{x:0,z:94};
       target={x:station.x+local.x,z:station.z+local.z,title:"Проход на верфь"};
-    }else if(yard && z>77 && x>-18 && x<86){
-      target={x:station.x+100,z:station.z+92,title:"Цех сборки кораблей"};
+    }else if(yard){
+      const door=station.entries.find(entry=>entry.use===(x< -12?"view":"work"));
+      if(door){
+        const point=orbitGalleryWaypoint({x,z},{x:door.x-station.x,z:door.z-station.z});
+        target={x:station.x+point.x,z:station.z+point.z,title:door.title};
+      }
     }
     const distance=Math.round(distances(p,target));
     if(distance>6){

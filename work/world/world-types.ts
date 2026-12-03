@@ -100,7 +100,7 @@ type ClearanceBounds = [
 ];
 
 type WalkerPath = {
-  segments: { x: number; z: number; y?: number; start: number; dx: number; dz: number; end: number }[];
+  segments: { x: number; z: number; y?: number; start: number; dx: number; dy: number; dz: number; end: number }[];
   length: number;
   offset: number;
   speed: number;
