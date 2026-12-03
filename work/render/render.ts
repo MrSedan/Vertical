@@ -8,6 +8,7 @@ import signTexture from "../assets/SIGN.webp" with { type: "file" };
 import * as THREE from "three/webgpu";
 import { WebGPURenderer } from "three/webgpu";
 import { enclosedCity, fogStrength, fogTone, grade, installAtmosphere, nightSky, skyAltitude, spaceMix } from "./atmosphere-nodes.ts";
+import { buildSpeeder } from "./speeder.ts";
 import { hiddenOwner, roomClipCenter, roomClipHeading, roomClipSize, worldMaterial } from "./world-material.ts";
 import { requiredElement } from "../ui/dom.ts";
 import { loadMatrixComposer, type MatrixComposer } from "./instance-matrices.ts";
@@ -125,6 +126,12 @@ for(const s of [-1,1]){
     lamp.userData.emissive=true;
     vehicle.add(lamp);
   }
+}
+
+const speeder=webgl?buildSpeeder():null;
+if(speeder){
+  for(const part of vehicle.children) part.visible=false;
+  vehicle.add(speeder.group);
 }
 
 type RenderSector = { cx?: number; cz?: number; renderBaseY?: number; bands: WorldBox[][]; detailed?: boolean };
@@ -302,7 +309,7 @@ export {
   view, webgl, gpuEngine, engine, scene, camera, origin, color, hullMesh, dummy, fogTone, grade, hiddenOwner,
   lightLevel, cityMist, mistTime, cityEdge, fogStrength, layerAir, updateLayerAir, neighboringTier,
   roomClipCenter, roomClipHeading, roomClipSize, nightSky, skyAltitude, spaceMix, enclosedCity,
-  loader, material, sky, makeGeometry, vehicle, hull, renderSector, renderSlice, renderShape, visibleSlices,
+  loader, material, sky, makeGeometry, vehicle, hull, speeder, composeMatrices, renderSector, renderSlice, renderShape, visibleSlices,
   drawBands, setWorldAttributes, removeBand, discardSector, resize, initializeRenderer,
 };
 export type { Renderer };

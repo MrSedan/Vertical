@@ -4,9 +4,10 @@ import type { DistrictStreet, HorizontalPoint, Position, WalkerPath } from "../w
 import { interior, roomContainsWalker } from "./interiors.ts";
 import { nearbyStationDeck } from "./orbit.ts";
 import { collision, orbitViewActive, sectors, state, streamX, streamZ, surface } from "./play.ts";
+import { createSkylanes } from "../render/skylanes.ts";
 import { graphics } from "../ui/preferences.ts";
 import {
-  camera, fogTone, hullMesh, loader, makeGeometry, neighboringTier, origin, scene, webgl,
+  camera, composeMatrices, fogTone, hullMesh, loader, makeGeometry, neighboringTier, origin, scene, webgl,
 } from "../render/render.ts";
 import { residentGeometry, residentParts, residentProfiles, residentSprite, residentSpriteCell, type ResidentPose } from "./residents.ts";
 import { galleryAt } from "../world/shafts.ts";
@@ -138,6 +139,23 @@ function prepareTraffic(){
 }
 preparePeople();
 prepareTraffic();
+
+const skylanes=webgl?createSkylanes(makeGeometry("speeder")):null;
+if(skylanes) scene.add(skylanes.group);
+let laneAnchor: Position | undefined;
+
+function updateSkylanes(now: number,p: Position,band: number){
+  if(!skylanes) return false;
+  const canyon=canyonAt(p.y);
+  const y=band===TOP && p.y>RIDGE_Y+10 && p.y<RIDGE_Y+850?RIDGE_Y:canyon?.y;
+  const visible=!interior && !orbitViewActive && y!==undefined;
+  if(!visible){skylanes.group.visible=false;return false;}
+  if(!laneAnchor || laneAnchor.y!==y || Math.abs(p.x-laneAnchor.x)>SIZE*.70){
+    laneAnchor={x:chunkCoord(p.x)*SIZE,y,z:chunkCoord(p.z)*SIZE};
+  }
+  skylanes.update(state.seed,laneAnchor,now,origin,composeMatrices);
+  return true;
+}
 
 const districtPedestrians: Record<DistrictStreet["program"], [number, number[]]>={buried:[31,[0,1]],service:[34,[1,4]],repair:[24,[1,3,4]],closed:[19,[1,2,4]],
   market:[10,[0,2,3,5]],canyon:[14,[2,3,4]],housing:[15,[0,2,3,5]],diplomatic:[26,[2,4,5]],leisure:[10,[2,3,4,5]]};
@@ -359,7 +377,8 @@ function inhabit(now: number,p: Position){
     walkOriginZ=streamZ;
     nextWalkUpdate=now+(lightDevice?.067:.043);
   }
-  flowingTraffic=orbitViewActive?[]:visibleCars(p,now);
+  const skylanesVisible=updateSkylanes(now,p,band);
+  flowingTraffic=orbitViewActive || skylanesVisible?[]:visibleCars(p,now);
   nearbyFires=[];
   if(band===0 && p.y<63){
     for(const sector of sectors.values()) for(const fire of sector.fires){

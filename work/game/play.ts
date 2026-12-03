@@ -1,7 +1,7 @@
 import ambienceUrl from "../assets/ambience.ogg" with { type: "file" };
 import * as THREE from "three/webgpu";
 import { requiredElement as $ } from "../ui/dom.ts";
-import { present, renderLinear, updateLighting } from "../render/effects.ts";
+import { present, renderLinear, updateLighting, updateSpeederHeat } from "../render/effects.ts";
 import { canyonFogOrigin } from "../render/atmosphere.ts";
 import { fogDatum } from "../render/atmosphere-nodes.ts";
 import { horizontalCandidates, solidCandidates } from "../world/collision-index.ts";
@@ -21,11 +21,12 @@ import {
   orbitSectors, orbitSurface, orbitalFog, resetOrbit, streamOrbit, surveyOrbit, vacuumRespawn,
 } from "./orbit.ts";
 import { closePanel, openPanel, panelName, togglePanel } from "../ui/panels.ts";
+import { updateWaypoints } from "../ui/waypoints.ts";
 import { graphics, saveGraphics } from "../ui/preferences.ts";
 import {
   camera, cityEdge, cityMist, color, discardSector, drawBands, enclosedCity, engine, fogTone, grade, renderSlice,
   initializeRenderer, lightLevel, mistTime, nightSky, origin, gpuEngine, renderSector, scene,
-  sky, skyAltitude, spaceMix, updateLayerAir, vehicle, view, webgl,
+  sky, skyAltitude, spaceMix, speeder, updateLayerAir, vehicle, view, webgl,
 } from "../render/render.ts";
 import { footprintHit, galleryAt } from "../world/shafts.ts";
 import { canvasRenderer } from "../render/software.ts";
@@ -562,10 +563,14 @@ function visiblePlace(){
   }
   return closest;
 }
+let dockWaypoint: Position | null=null,shaftWaypoint: Position | null=null;
 function survey(){
   const p=activePosition();
+  dockWaypoint=shaftWaypoint=null;
   if(p.y>=ORBIT_EDGE){
     surveyOrbit(p);
+    const station=nearbyOrbit(p,0).sort((a,b)=>orbitDistance(p,a)-orbitDistance(p,b))[0];
+    if(station && orbitDistance(p,station)<2100) dockWaypoint={...station.pad,y:station.pad.y+2};
     return;
   }
   const layer=districtBand(p);
@@ -584,6 +589,13 @@ function survey(){
   const gallery=galleryAt(state.seed,p);
   const surfaceY=LEVELS[TOP].y+SURFACE_DECK;
   const band=layer,height=p.y-LEVELS[band].y;
+  if(gate.distance<1200) shaftWaypoint={x:gate.x,y:(gallery?.y??LEVELS[band].y)+4,z:gate.z};
+  let dockDistance=560;
+  for(const sector of sectors.values()) for(const dock of sector.themeDocks){
+    if(Math.abs(dock.y-p.y)>160) continue;
+    const distance=Math.hypot(dock.x-p.x,dock.y-p.y,dock.z-p.z);
+    if(distance<dockDistance){dockWaypoint={x:dock.x,y:dock.y+2,z:dock.z};dockDistance=distance;}
+  }
   const sector=sectors.get(chunkKey(chunkCoord(p.x),chunkCoord(p.z)));
   const ramp=sector?.plans[band].accessRamp;
   if(!state.flying && sector && ramp && height>=SURFACE_DECK-41 && height< -1.8){
@@ -604,11 +616,13 @@ function survey(){
     const portSector=sectors.get(chunkKey(cx,cz));
     const port=portSector?.shuttleDock??surfaceShuttlePier(cx,cz,concoursePlan(state.seed,cx,cz,TOP,gate,null,[]).dock);
     const target=port.board;
+    dockWaypoint={...target,y:target.y+2};
     const distance=Math.round(distances(p,target));
     shaft.textContent=distance<10?(touch?"Посадка на шаттл":"Посадка на шаттл · E"):guideArrow(p,target)+" Причал шаттла · "+distance+" м";
   }else if(gallery && state.flying){
     const east=p.x>=gate.x?1:-1;
     const dock={x:gallery.cx*SIZE+east*(gallery.shaft.r-7),z:gallery.cz*SIZE+gallery.shaft.z};
+    dockWaypoint={...dock,y:gallery.y+2};
     shaft.textContent=guideArrow(p,dock)+" Причал "+(gallery.floor+1)+" · "+gallery.y+" м";
   }else{
     shaft.textContent=gate.distance<gate.r*.65?"▲ Круглая шахта":guideArrow(p,gate)+" Шахта · "+Math.round(gate.distance)+" м";
@@ -631,7 +645,7 @@ function updateHUD(){
   }
   const degree=(Math.round(-state.yaw*180/Math.PI)%360+360)%360;
   const directions=["С","СВ","В","ЮВ","Ю","ЮЗ","З","СЗ"];
-  $("direction").textContent=directions[Math.round(degree/45)%8]+" · "+String(degree).padStart(3,"0")+"°";
+  $("direction").textContent=directions[Math.round(degree/45)%8]+" • "+String(degree).padStart(3,"0")+"°";
   if(interior){
     const {building,floor}=interior;
     const action=roomAction(),liftWord="Лифт";
@@ -666,7 +680,7 @@ function updateHUD(){
   $("coordinates").textContent=orbital?"Сектор "+orbitCoord(p.x)+" · "+orbitCoord(p.z):"Квартал "+chunkCoord(p.x)+" · "+chunkCoord(p.z);
   $("altitude").textContent=Math.round(orbital?aboveRidge(p.y):p.y).toLocaleString("ru-RU");
   $("count").textContent=String(found.size);
-  $("mode").textContent=state.flying?"АЭРОКАР · "+Math.round(flySpeed*3.6)+" км/ч":"ПЕШКОМ";
+  $("mode").textContent=state.flying?"АЭРОКАР • "+Math.round(flySpeed*3.6)+" км/ч":"ПЕШКОМ";
   const entry=entranceNear(p);
   const entryTitle=entry?.stationDeck===undefined?entry?.title:"Палубы станции";
   const boarding=transport?.kind==="shuttle";
@@ -981,7 +995,7 @@ window.addEventListener("blur",()=>{resetInput();if(dirty) save();});
 window.addEventListener("pagehide",save);
 document.addEventListener("visibilitychange",()=>{if(document.hidden){resetInput();save();}});
 
-let previousFrame=performance.now(), elapsed=0;
+let previousFrame=performance.now(), elapsed=0,previousSpeederSpeed=0;
 const behind=new THREE.Vector3();
 function renderExterior(p: Position,dt: number,now: number,ride: Ride | null=null){
   sky.position.copy(camera.position);
@@ -1021,10 +1035,17 @@ function renderExterior(p: Position,dt: number,now: number,ride: Ride | null=nul
   inhabit(elapsed,started?p:{x:6,y:0,z:78});
   drawOrbitTraffic(p,elapsed,ride);
   fogDatum.value=canyonFogOrigin(p.y,origin.y);
+  const showWaypoints=started && !interior && !ride;
+  updateWaypoints(camera,origin,p,showWaypoints?dockWaypoint:null,showWaypoints?shaftWaypoint:null,dt);
   if(gpuEngine){
     updateCityVisuals(scene,sectors,p,origin,elapsed,!orbitViewActive && !interior);
     updateShaftPresentation(state.seed,p,now,ride && journey?.kind==="hyper"?ride:null);
     updateLighting(gpuEngine,scene,camera,daylight*day,spaceMix.value,origin);
+    const moving=started && state.flying && !ride && !interior && vehicle.visible;
+    const acceleration=moving?clamp((flySpeed-previousSpeederSpeed)/Math.max(.001,dt)/36,0,1):0;
+    previousSpeederSpeed=flySpeed;
+    speeder?.update(elapsed,acceleration);
+    updateSpeederHeat(speeder?.emitters??[],camera,elapsed,moving?1-clamp(flySpeed/22,0,1):0);
     renderLinear(gpuEngine,scene,camera,true);
     if(!interior) present(gpuEngine);
   }else engine?.render(scene,camera);
@@ -1134,6 +1155,11 @@ function frame(now: number){
       }
       if(scale<.28) vehicle.visible=false;
       camera.position.set(p.x-origin.x,p.y-origin.y,p.z-origin.z).addScaledVector(behind,scale);
+      if(cameraMotion){
+        const vibration=clamp(flySpeed/85,0,1)*.0019;
+        camera.rotation.x+=Math.sin(elapsed*41)*vibration;
+        camera.rotation.z+=Math.cos(elapsed*36)*vibration;
+      }
     }else{
       walkingCamera(p.x-origin.x,p.y-origin.y,p.z-origin.z,state.yaw);
     }

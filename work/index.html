@@ -8,6 +8,7 @@
 <title>Вертикаль — городская экспедиция</title>
 <meta name="description" content="Исследуй многоуровневый процедурный город пешком и на аэрокаре.">
 <script defer src="https://stats.nwaifu.dev/script.js" data-website-id="37ab9309-cc0a-43db-b81d-8de1dab0c481"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@600..700&amp;family=JetBrains+Mono:wght@400..700&amp;family=Space+Grotesk:wght@600..700&amp;display=swap">
 <link rel="stylesheet" href="./ui/style.css">
 </head>
 <body>
@@ -16,18 +17,20 @@
   <div class="vignette"></div>
   <div id="hud" hidden>
     <div class="instrument">
-      <div class="small-label">ВЕРТИКАЛЬ <span></span></div>
+      <div class="small-label">ВЕРТИКАЛЬ <span aria-hidden="true">•</span></div>
       <strong id="band">Низины</strong>
       <div id="coordinates" class="mono"></div>
     </div>
-    <div class="compass"><div id="direction">С · 000°</div><div class="ruler"></div></div>
+    <div class="compass"><div id="direction">С • 000°</div><div class="ruler"></div></div>
     <div class="menu-buttons">
-      <button id="open-map" title="Карта (M)">Карта <kbd>M</kbd></button>
-      <button id="open-log" title="Журнал (J)">Журнал <span id="count">0</span> <kbd>J</kbd></button>
+      <button id="open-map" title="Карта (M)">Карта <kbd>[M]</kbd></button>
+      <button id="open-log" title="Журнал (J)">Журнал <kbd>[J]</kbd> <span id="count">0</span></button>
       <button id="transport" type="button" aria-haspopup="dialog" title="Транспорт (F)" hidden>Транспорт <kbd>F</kbd></button>
-      <button id="pause" aria-label="Пауза" title="Пауза (Escape)">Ⅱ</button>
+      <button id="pause" aria-label="Пауза" title="Пауза (Escape)">⏸</button>
     </div>
     <div class="crosshair" aria-hidden="true"></div>
+    <div id="waypoint-dock" class="world-waypoint" hidden></div>
+    <div id="waypoint-shaft" class="world-waypoint" hidden></div>
     <div id="signal" class="signal" hidden></div>
     <div id="shaft" class="shaft" hidden></div>
     <div id="prompt"></div>

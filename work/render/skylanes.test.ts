@@ -1,0 +1,77 @@
+import { expect,test } from "bun:test";
+import { BoxGeometry,Matrix4,Vector3 } from "three/webgpu";
+import { createMatrixComposer } from "./instance-matrices.ts";
+import { createSkylaneRoutes,createSkylanes,sampleSkylane } from "./skylanes.ts";
+
+const anchor={x:-2200,y:50000,z:-1320};
+
+test("four independent routes move at a constant distance through bends and closed joins",()=>{
+  const routes=createSkylaneRoutes("fixture",anchor);
+  expect(routes).toHaveLength(4);
+  expect(new Set(routes.map(route=>Math.round(sampleSkylane(route,0,new Vector3()).y))).size).toBe(4);
+  for(const route of routes){
+    const sample=(distance: number)=>sampleSkylane(route,distance,new Vector3());
+    expect(sample(0).distanceTo(sample(route.length))).toBeLessThan(1e-6);
+    expect(sample(-.5).sub(sample(-1)).normalize().dot(sample(1).sub(sample(.5)).normalize())).toBeGreaterThan(.97);
+    for(let distance=0;distance<route.length;distance+=59){
+      expect(sample(distance-.5).distanceTo(sample(distance+.5))).toBeCloseTo(1,1);
+    }
+  }
+});
+
+test("seeded speeders advance 40 to 140 km/h and use one indexed mesh",()=>{
+  const batch=createSkylanes(new BoxGeometry());
+  const origin=new Vector3(anchor.x,anchor.y,anchor.z);
+  batch.update("fixture",anchor,0,origin);
+  const traffic=batch.traffic;
+  const position=(index: number)=>{
+    const matrix=new Matrix4();
+    traffic.getMatrixAt(index,matrix);
+    return new Vector3().setFromMatrixPosition(matrix);
+  };
+  expect(traffic.count).toBe(300);
+  expect(traffic.geometry.index?.count).toBeGreaterThan(36);
+  expect(traffic.geometry.groups).toHaveLength(0);
+  const first=Array.from({length:300},(_,index)=>position(index));
+  batch.update("fixture",anchor,.06,origin);
+  const speeds=first.map((start,index)=>start.distanceTo(position(index))/.06*3.6);
+  expect(Math.min(...speeds)).toBeGreaterThan(39.8);
+  expect(Math.max(...speeds)).toBeLessThan(140.2);
+  expect(Math.max(...speeds)-Math.min(...speeds)).toBeGreaterThan(90);
+  batch.update("fixture",anchor,0,origin);
+  expect(position(0)).toEqual(first[0]);
+  batch.update("other",anchor,0,origin);
+  expect(position(0).distanceTo(first[0])).toBeGreaterThan(1);
+});
+
+test("gates occur every 250 meters along each spline",()=>{
+  const batch=createSkylanes(new BoxGeometry());
+  batch.update("fixture",anchor,0,new Vector3(anchor.x,anchor.y,anchor.z));
+  const routes=createSkylaneRoutes("fixture",anchor);
+  const matrix=new Matrix4(),actual=new Vector3();
+  let index=0;
+  for(const route of routes) for(let distance=0;distance<route.length;distance+=250){
+    batch.gates.getMatrixAt(index++,matrix);
+    actual.setFromMatrixPosition(matrix).add(new Vector3(anchor.x,anchor.y,anchor.z));
+    expect(actual.distanceTo(sampleSkylane(route,distance,new Vector3()))).toBeLessThan(.001);
+  }
+  expect(batch.gates.count).toBe(index);
+  expect(batch.gates.material.opacity).toBe(.25);
+});
+
+test("the WASM and JavaScript buffers remain equivalent after shifting the origin",async()=>{
+  const bytes=await Bun.file(new URL("./instance-matrices.wasm",import.meta.url)).arrayBuffer();
+  const {instance}=await WebAssembly.instantiate(bytes);
+  const batch=createSkylanes(new BoxGeometry());
+  const before=new Vector3(-2200,50160,-1320),after=new Vector3(-1760,51040,-880);
+  batch.update("fixture",anchor,145,before);
+  const previous=batch.traffic.instanceMatrix.array.slice();
+  batch.update("fixture",anchor,145,after,createMatrixComposer(instance));
+  const current=batch.traffic.instanceMatrix.array;
+  for(let offset=0;offset<current.length;offset+=16){
+    for(let axis=0;axis<12;axis++) expect(current[offset+axis]).toBeCloseTo(previous[offset+axis],5);
+    expect(current[offset+12]+after.x).toBeCloseTo(previous[offset+12]+before.x,3);
+    expect(current[offset+13]+after.y).toBeCloseTo(previous[offset+13]+before.y,3);
+    expect(current[offset+14]+after.z).toBeCloseTo(previous[offset+14]+before.z,3);
+  }
+});

@@ -27,6 +27,7 @@ const bufferSize=new THREE.Vector2();
 const shadowFar=SHADOW_SPLITS.at(-1)!;
 const uniforms={
   rays:uniform(0),ssr:uniform(0),sunScreen:uniform(new THREE.Vector2()),
+  shimmerTime:uniform(0),speederHeat:[uniform(new THREE.Vector4()),uniform(new THREE.Vector4())],
 };
 const kernel=uniformArray(Array.from({length:AO_SAMPLES},(_,index)=>{
   const progress=(index+.5)/AO_SAMPLES;
@@ -132,8 +133,20 @@ function buildPipeline(renderer: WebGPURenderer,camera: THREE.PerspectiveCamera)
   const composite=quad(Fn(()=>{
     const corner=screenUV.sub(.5).mul(2);
     const aberration=corner.mul(CORNER_OFFSET/Math.SQRT2).mul(corner.dot(corner).mul(.5));
-    const base=color.uv(screenUV).rgb;
-    const final=vec3(color.uv(screenUV.add(aberration)).r,base.g,color.uv(screenUV.sub(aberration)).b)
+    const distorted=screenUV.toVar();
+    for(const emitter of uniforms.speederHeat){
+      If(emitter.w.greaterThan(0),()=>{
+        const delta=screenUV.sub(emitter.xy);
+        const radius=float(.72).div(emitter.z).clamp(.015,.09);
+        const distance=delta.mul(vec2(1.7,1)).length();
+        const edge=smoothstep(radius.mul(.35),radius,distance).oneMinus();
+        const depthMask=viewZ(screenUV).negate().greaterThan(emitter.z.sub(.8)).select(1,0);
+        const ripple=distance.mul(280).sub(uniforms.shimmerTime.mul(18)).sin();
+        distorted.addAssign(delta.mul(ripple).mul(edge).mul(emitter.w).mul(depthMask).mul(.21));
+      });
+    }
+    const base=color.uv(distorted).rgb;
+    const final=vec3(color.uv(distorted.add(aberration)).r,base.g,color.uv(distorted.sub(aberration)).b)
       .mul(ao.uv(screenUV).r).toVar();
     for(const [index,glow] of bloom.entries()) final.addAssign(glow.mul(.26/(1+index*.47)));
 
@@ -275,4 +288,19 @@ function present(renderer: WebGPURenderer){
   renderer.outputColorSpace=colorSpace;
 }
 
-export { present, renderLinear, updateLighting };
+const emitterPoint=new THREE.Vector3(),emitterView=new THREE.Vector3();
+
+function updateSpeederHeat(points: readonly THREE.Object3D[],camera: THREE.PerspectiveCamera,seconds: number,strength: number){
+  uniforms.shimmerTime.value=seconds;
+  camera.updateMatrixWorld();
+  uniforms.speederHeat.forEach((uniform,index)=>{
+    const emitter=points[index];
+    if(!strength || !emitter){uniform.value.w=0;return;}
+    emitter.getWorldPosition(emitterPoint);
+    const depth=-emitterView.copy(emitterPoint).applyMatrix4(camera.matrixWorldInverse).z;
+    emitterPoint.project(camera);
+    uniform.value.set(.5+emitterPoint.x*.5,.5-emitterPoint.y*.5,depth,depth>.5?strength:0);
+  });
+}
+
+export { present, renderLinear, updateLighting, updateSpeederHeat };
