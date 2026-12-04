@@ -11,6 +11,7 @@ import { enclosedCity, fogStrength, fogTone, grade, installAtmosphere, nightSky,
 import { buildSpeeder } from "./speeder.ts";
 import { hiddenOwner, roomClipCenter, roomClipHeading, roomClipSize, worldMaterial } from "./world-material.ts";
 import { bridgeFloorBoxes } from "./bridge-floor.ts";
+import { surfaceVariation } from "./city-streaming.ts";
 import { requiredElement } from "../ui/dom.ts";
 import { loadMatrixComposer, type MatrixComposer } from "./instance-matrices.ts";
 import type { WorldBox } from "../world/world-types.ts";
@@ -19,7 +20,7 @@ import { graphics } from "../ui/preferences.ts";
 import { normalWorld, uniform, vec3, vec4 } from "three/tsl";
 import { canyonFogRange, sunDirection } from "./atmosphere.ts";
 import { LEVELS, RIDGE_Y, TOP } from "../world/world-constants.ts";
-import { CITY_FLOOR, MAT, SURFACE_DECK, hash, lerp, smoothstep } from "../world/world.ts";
+import { CITY_FLOOR, MAT, SURFACE_DECK, lerp, smoothstep } from "../world/world.ts";
 
 type Renderer = Pick<import("three").WebGLRenderer, "domElement" | "setPixelRatio" | "setSize" | "render" | "outputColorSpace">;
 
@@ -141,7 +142,7 @@ if(speeder){
   vehicle.add(speeder.group);
 }
 
-type RenderSector = { cx?: number; cz?: number; renderBaseY?: number; bands: WorldBox[][]; detailed?: boolean; horizon?: boolean };
+type RenderSector = { cx?: number; cz?: number; ox?: number; oz?: number; renderBaseY?: number; bands: WorldBox[][]; detailed?: boolean; horizon?: boolean };
 type RenderSlice = { id: number; boxes: WorldBox[]; bottom: number; top: number };
 const SLICE_HEIGHT=768;
 const cityRenderRadius=2;
@@ -227,8 +228,8 @@ function drawBands(sector: RenderSector & { mesh: THREE.Group },band: number,sli
       const geometry=makeGeometry(shape).clone();
       const attributes=new Float32Array(boxes.length*7);
       boxes.forEach((box,index)=>{
-        const {x,y,z,w,h,d,material,storey=0,owner=0}=box;
-        const variant=hash([sector.cx,sector.cz,Math.round(x/5),Math.round(y/12),Math.round(z/5),material].join("/"))%251;
+        const {w,h,d,material,storey=0,owner=0}=box;
+        const variant=surfaceVariation(box,sector.ox??0,sector.oz??0);
         attributes.set([material,storey,owner,variant/250,w,h,d],index*7);
       });
       setWorldAttributes(geometry,attributes);
