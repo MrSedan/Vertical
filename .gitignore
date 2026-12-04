@@ -9,3 +9,6 @@ work/character_raw.json
 .DS_Store
 dist
 /.openai/
+
+/docs/superpowers/
+/VISUAL_SPECIFICATION.md
