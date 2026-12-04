@@ -86,7 +86,7 @@ test("the red ribbon starts behind each speeder and rebases with its hull",()=>{
     for(const index of [0,155,299]){
       batch.traffic.getMatrixAt(index,matrix);
       const hull=new Vector3().setFromMatrixPosition(matrix);
-      const tail=new Vector3().fromArray(path,index*13*4);
+      const tail=new Vector3().fromArray(path,index*13*4).applyMatrix4(matrix);
       expect(hull.distanceTo(tail)).toBeCloseTo(2.34,1);
       expect(tail.clone().sub(hull).dot(new Vector3(0,0,1).transformDirection(matrix))).toBeLessThan(-2.2);
       points.push(tail.add(origin));

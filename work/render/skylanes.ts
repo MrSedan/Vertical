@@ -199,16 +199,18 @@ function createSkylanes(hull: BufferGeometry){
       box.x=point.x;
       box.y=point.y;
       box.z=point.z;
+      const sin=Math.sin(box.angle),cos=Math.cos(box.angle);
       let previousX=box.x,previousZ=box.z;
       for(let step=0;step<TRAIL_STEPS;step++){
         const distance=along-2.34-step*TRAIL_LENGTH/(TRAIL_STEPS-1);
         const offset=(index*TRAIL_STEPS+step)*4;
         sampleSkylane(route,distance,point).sub(origin);
-        // positionNode replaces the transformed vertex for the ribbon.
-        path[offset]=point.x;
-        path[offset+1]=point.y-.14;
-        path[offset+2]=point.z;
-        path[offset+3]=Math.atan2(previousX-point.x,previousZ-point.z);
+        const x=point.x-box.x,z=point.z-box.z;
+        // The vertex shader applies the hull's instance matrix to the ribbon.
+        path[offset]=x*cos-z*sin;
+        path[offset+1]=point.y-box.y-.14;
+        path[offset+2]=x*sin+z*cos;
+        path[offset+3]=Math.atan2(previousX-point.x,previousZ-point.z)-box.angle;
         previousX=point.x;
         previousZ=point.z;
       }
