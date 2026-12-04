@@ -4,6 +4,7 @@ import { Ray, Vector3 } from "three";
 import { TERRACE_CROWN, deckProfileContains, shapes, streetDeckHeight, streetDeckHole, streetDepth } from "./geometry.ts";
 import { intermediateDecks, streetHeight } from "./structure.ts";
 import { footprintHit, galleryOffsets } from "./shafts.ts";
+import type { WorldBox } from "./world-types.ts";
 import { LEVELS, TOP } from "./world-constants.ts";
 import * as world from "./world.ts";
 
@@ -22,6 +23,20 @@ test("tapered deck supports leave clearance beside their lower edges", () => {
     expect(deckProfileContains(shape, 4, 0, 10, 20, -.45, .2)).toBe(false);
     expect(deckProfileContains(shape, 4, 0, 10, 20, .43, .2)).toBe(true);
     expect(deckProfileContains(shape, 1, 0, 10, 20, -.45, .2)).toBe(true);
+  }
+});
+
+test("the cargo facade closes its side bays and leaves the loading entrance open",()=>{
+  for(const detailed of [true,false]){
+    const sector=world.buildSector("vertical-regression",1,0,detailed);
+    const coversFront=(box: WorldBox,z: number,y=16)=>
+      Math.abs(box.x+122.5)<box.w/2 && Math.abs(box.z-z)<box.d/2 && Math.abs(box.y-y)<box.h/2;
+    for(const z of [-86,86]){
+      expect(sector.bands[0].some(box=>coversFront(box,z))).toBe(true);
+      expect(sector.bands[0].some(box=>coversFront(box,z,27.75))).toBe(true);
+      expect(sector.solids[0].some(box=>coversFront(box,z))).toBe(false);
+    }
+    expect(sector.bands[0].some(box=>coversFront(box,0))).toBe(false);
   }
 });
 

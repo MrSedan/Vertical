@@ -175,9 +175,16 @@ function buildComplex(add: AddBox,band: number,complex: Complex,height: number,d
   for(const u of [outer+5,-20,74,148]){
     for(const v of [-half+9,half-9]) parts(u,beam/2,v,9,beam,12,rib,MAT.concrete,true);
   }
-  for(const v of [-48,48]){
-    parts(outer-1,15,v,7,30,5,rib,MAT.steel,true);
+  const postOffset=48,postWidth=5,postHeight=30;
+  for(const v of [-postOffset,postOffset]){
+    parts(outer-1,postHeight/2,v,7,postHeight,postWidth,rib,MAT.steel,true);
     parts(outer-5,16,v,.55,26,1.6,level.light,MAT.light);
+  }
+  if(band<3){
+    const portalEdge=postOffset+postWidth/2,panelWidth=half-portalEdge;
+    for(const side of [-1,1]){
+      parts(outer-.6,postHeight/2,side*(portalEdge+panelWidth/2),1.2,postHeight,panelWidth,rib,MAT.steel);
+    }
   }
   parts(outer-8,28,0,19,4.6,92,rib,MAT.steel,true);
   parts(outer-18,25.9,0,1.3,.65,88,level.light,MAT.light);
