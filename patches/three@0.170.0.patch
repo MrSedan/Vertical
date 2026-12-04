@@ -1,8 +1,53 @@
 diff --git a/build/three.webgpu.js b/build/three.webgpu.js
-index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781ebe4dc54f9 100644
+index 188b36cd12ce00624a4e045a533311d5ac7b381e..9a20612b89b69087dd0b5ffb66c6df65a751cb77 100644
 --- a/build/three.webgpu.js
 +++ b/build/three.webgpu.js
-@@ -43923,38 +43923,37 @@ class InstanceNode extends Node {
+@@ -36817,7 +36817,7 @@ class NodeMaterialObserver {
+ 
+ 		if ( data === undefined ) {
+ 
+-			const { geometry, material } = renderObject;
++			const { geometry, material, object } = renderObject;
+ 
+ 			data = {
+ 				material: this.getMaterialData( material ),
+@@ -36826,7 +36826,9 @@ class NodeMaterialObserver {
+ 					indexVersion: geometry.index ? geometry.index.version : null,
+ 					drawRange: { start: geometry.drawRange.start, count: geometry.drawRange.count }
+ 				},
+-				worldMatrix: renderObject.object.matrixWorld.clone()
++				worldMatrix: object.matrixWorld.clone(),
++				instanceMatrixVersion: object.instanceMatrix?.version,
++				instanceColorVersion: object.instanceColor?.version
+ 			};
+ 
+ 			if ( renderObject.object.center ) {
+@@ -36950,6 +36952,24 @@ class NodeMaterialObserver {
+ 
+ 		}
+ 
++		// Each instanced mesh can change independently of its shared shader layout.
++
++		if ( object.isInstancedMesh ) {
++
++			const instanceMatrixVersion = object.instanceMatrix.version;
++			const instanceColorVersion = object.instanceColor?.version;
++
++			if ( renderObjectData.instanceMatrixVersion !== instanceMatrixVersion || renderObjectData.instanceColorVersion !== instanceColorVersion ) {
++
++				renderObjectData.instanceMatrixVersion = instanceMatrixVersion;
++				renderObjectData.instanceColorVersion = instanceColorVersion;
++
++				return false;
++
++			}
++
++		}
++
+ 		// material
+ 
+ 		const materialData = renderObjectData.material;
+@@ -43923,38 +43943,37 @@ class InstanceNode extends Node {
  		let instanceMatrixNode = this.instanceMatrixNode;
  		let instanceColorNode = this.instanceColorNode;
  
@@ -58,7 +103,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781eb
  			this.instanceMatrixNode = instanceMatrixNode;
  
  		}
-@@ -43963,18 +43962,28 @@ class InstanceNode extends Node {
+@@ -43963,18 +43982,28 @@ class InstanceNode extends Node {
  
  		if ( instanceColorAttribute && instanceColorNode === null ) {
  
@@ -89,7 +134,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781eb
  		// POSITION
  
  		const instancePosition = instanceMatrixNode.mul( positionLocal ).xyz;
-@@ -44004,6 +44013,8 @@ class InstanceNode extends Node {
+@@ -44004,6 +44033,8 @@ class InstanceNode extends Node {
  
  	update( /*frame*/ ) {
  
@@ -98,7 +143,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781eb
  		if ( this.instanceMesh.instanceMatrix.usage !== DynamicDrawUsage && this.buffer != null && this.instanceMesh.instanceMatrix.version !== this.buffer.version ) {
  
  			this.buffer.version = this.instanceMesh.instanceMatrix.version;
-@@ -49924,6 +49935,7 @@ class SpriteNodeMaterial extends NodeMaterial {
+@@ -49924,6 +49955,7 @@ class SpriteNodeMaterial extends NodeMaterial {
  		const modelViewProjection = cameraProjectionMatrix.mul( mvPosition );
  
  		context.vertex = vertex;
@@ -106,7 +151,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781eb
  
  		return modelViewProjection;
  
-@@ -50527,6 +50539,31 @@ function getKeys( obj ) {
+@@ -50527,6 +50559,31 @@ function getKeys( obj ) {
  
  }
  
@@ -138,7 +183,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781eb
  class RenderObject {
  
  	constructor( nodes, geometries, renderer, object, material, scene, camera, lightsNode, renderContext ) {
-@@ -50579,6 +50616,31 @@ class RenderObject {
+@@ -50579,6 +50636,31 @@ class RenderObject {
  
  		this.material.addEventListener( 'dispose', this.onMaterialDispose );
  
@@ -170,7 +215,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781eb
  	}
  
  	updateClipping( parent ) {
-@@ -50654,6 +50716,7 @@ class RenderObject {
+@@ -50654,6 +50736,7 @@ class RenderObject {
  
  	getAttributes() {
  
@@ -178,7 +223,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781eb
  		if ( this.attributes !== null ) return this.attributes;
  
  		const nodeAttributes = this.getNodeBuilderState().nodeAttributes;
-@@ -50664,7 +50727,9 @@ class RenderObject {
+@@ -50664,7 +50747,9 @@ class RenderObject {
  
  		for ( const nodeAttribute of nodeAttributes ) {
  
@@ -189,7 +234,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781eb
  
  			if ( attribute === undefined ) continue;
  
-@@ -50703,7 +50768,7 @@ class RenderObject {
+@@ -50703,7 +50788,7 @@ class RenderObject {
  
  		const index = this.getIndex();
  		const hasIndex = ( index !== null );
@@ -198,7 +243,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781eb
  
  		if ( instanceCount === 0 ) return null;
  
-@@ -50869,11 +50934,10 @@ class RenderObject {
+@@ -50869,11 +50954,10 @@ class RenderObject {
  
  		}
  
@@ -213,7 +258,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781eb
  
  		}
  
-@@ -50912,6 +50976,7 @@ class RenderObject {
+@@ -50912,6 +50996,7 @@ class RenderObject {
  	dispose() {
  
  		this.material.removeEventListener( 'dispose', this.onMaterialDispose );
@@ -221,7 +266,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781eb
  
  		this.onDispose();
  
-@@ -66892,7 +66957,7 @@ ${ flowData.code }
+@@ -66892,7 +66977,7 @@ ${ flowData.code }
  				const bufferCount = bufferNode.bufferCount;
  
  				const bufferCountSnippet = bufferCount > 0 ? bufferCount : '';
@@ -230,7 +275,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781eb
  
  			} else {
  
-@@ -67435,11 +67500,11 @@ void main() {
+@@ -67435,11 +67520,11 @@ void main() {
  
  			} else if ( type === 'buffer' ) {
  
@@ -245,7 +290,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781eb
  
  				bindings.push( buffer );
  
-@@ -67577,7 +67642,7 @@ class Backend {
+@@ -67577,7 +67662,7 @@ class Backend {
  
  		const { object, geometry } = renderObject;
  
@@ -254,7 +299,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781eb
  
  	}
  
-@@ -70164,6 +70229,7 @@ class WebGLBackend extends Backend {
+@@ -70164,6 +70249,7 @@ class WebGLBackend extends Backend {
  		this.utils = new WebGLUtils( this );
  
  		this.vaoCache = {};
@@ -262,7 +307,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781eb
  		this.transformFeedbackCache = {};
  		this.discard = false;
  		this.trackTimestamp = ( parameters.trackTimestamp === true );
-@@ -70763,7 +70829,7 @@ class WebGLBackend extends Backend {
+@@ -70763,7 +70849,7 @@ class WebGLBackend extends Backend {
  
  		let vaoGPU = renderObject.staticVao;
  
@@ -271,7 +316,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781eb
  
  			const vaoKey = this._getVaoKey( renderObject.getIndex(), renderObject.getAttributes() );
  
-@@ -71370,6 +71436,20 @@ class WebGLBackend extends Backend {
+@@ -71370,6 +71456,20 @@ class WebGLBackend extends Backend {
  
  	destroyAttribute( attribute ) {
  
@@ -292,7 +337,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781eb
  		this.attributeUtils.destroyAttribute( attribute );
  
  	}
-@@ -71670,6 +71750,17 @@ class WebGLBackend extends Backend {
+@@ -71670,6 +71770,17 @@ class WebGLBackend extends Backend {
  
  		this.vaoCache[ key ] = vaoGPU;
  
@@ -310,7 +355,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781eb
  		return { vaoGPU, staticVao };
  
  	}
-@@ -73927,7 +74018,7 @@ class WGSLNodeBuilder extends NodeBuilder {
+@@ -73927,7 +74038,7 @@ class WGSLNodeBuilder extends NodeBuilder {
  
  			} else if ( type === 'buffer' || type === 'storageBuffer' || type === 'indirectStorageBuffer' ) {
  
@@ -319,7 +364,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781eb
  
  			} else {
  
-@@ -74618,7 +74709,7 @@ ${ flowData.code }
+@@ -74618,7 +74729,7 @@ ${ flowData.code }
  				const bufferSnippet = `\t${ uniform.name } : array< ${ bufferTypeSnippet }${ bufferCountSnippet } >\n`;
  				const bufferAccessMode = bufferNode.isStorageBufferNode ? `storage, ${ this.getStorageAccess( bufferNode ) }` : 'uniform';
  
@@ -394,6 +439,55 @@ index f17fb97dbeaa97d8301db38d7a6edea3a44aa03a..05bf201f2bbdca4418be48ad59198c07
  
  		return modelViewProjection;
  
+diff --git a/src/materials/nodes/manager/NodeMaterialObserver.js b/src/materials/nodes/manager/NodeMaterialObserver.js
+index 7a227cee0cb0315a740ec99f95d1e0beca08e586..407f95cfef321b82fd6aaa527a578a09cbee9b39 100644
+--- a/src/materials/nodes/manager/NodeMaterialObserver.js
++++ b/src/materials/nodes/manager/NodeMaterialObserver.js
+@@ -85,7 +85,7 @@ class NodeMaterialObserver {
+ 
+ 		if ( data === undefined ) {
+ 
+-			const { geometry, material } = renderObject;
++			const { geometry, material, object } = renderObject;
+ 
+ 			data = {
+ 				material: this.getMaterialData( material ),
+@@ -94,7 +94,9 @@ class NodeMaterialObserver {
+ 					indexVersion: geometry.index ? geometry.index.version : null,
+ 					drawRange: { start: geometry.drawRange.start, count: geometry.drawRange.count }
+ 				},
+-				worldMatrix: renderObject.object.matrixWorld.clone()
++				worldMatrix: object.matrixWorld.clone(),
++				instanceMatrixVersion: object.instanceMatrix?.version,
++				instanceColorVersion: object.instanceColor?.version
+ 			};
+ 
+ 			if ( renderObject.object.center ) {
+@@ -218,6 +220,24 @@ class NodeMaterialObserver {
+ 
+ 		}
+ 
++		// Each instanced mesh can change independently of its shared shader layout.
++
++		if ( object.isInstancedMesh ) {
++
++			const instanceMatrixVersion = object.instanceMatrix.version;
++			const instanceColorVersion = object.instanceColor?.version;
++
++			if ( renderObjectData.instanceMatrixVersion !== instanceMatrixVersion || renderObjectData.instanceColorVersion !== instanceColorVersion ) {
++
++				renderObjectData.instanceMatrixVersion = instanceMatrixVersion;
++				renderObjectData.instanceColorVersion = instanceColorVersion;
++
++				return false;
++
++			}
++
++		}
++
+ 		// material
+ 
+ 		const materialData = renderObjectData.material;
 diff --git a/src/nodes/accessors/InstanceNode.js b/src/nodes/accessors/InstanceNode.js
 index e338027b2bd7929c548a0a171932cf64e2761045..83f274cf7b485630277efab47879b38a2f446e0b 100644
 --- a/src/nodes/accessors/InstanceNode.js
