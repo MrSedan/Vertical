@@ -10,7 +10,7 @@ import { graphics } from "../ui/preferences.ts";
 import { sunColor, sunDirection } from "./atmosphere.ts";
 import {
   AO_INTENSITY, AO_RADIUS, AO_SAMPLES, BLOOM_PASSES, BLOOM_THRESHOLD, CORNER_OFFSET,
-  SHADOW_MAP_SIZES, SHADOW_SPLITS, shadowBreaks,
+  SHADOW_MAP_SIZES, SHADOW_SPLITS, rebaseShadowMatrix, shadowBreaks,
 } from "./effect-settings.ts";
 
 const sun=new THREE.DirectionalLight(sunColor,3);
@@ -55,6 +55,7 @@ class SunCascades extends CSMShadowNode{
       const size=SHADOW_MAP_SIZES[index];
       const shadow=light.shadow!;
       shadow.mapSize.setScalar(size);
+      shadow.normalBias=sun.shadow.normalBias;
       shadow.autoUpdate=false;
       shadow.needsUpdate=true;
       Object.assign(shadow,{filterNode:filterShadow(size)});
@@ -216,6 +217,8 @@ const shadowPoses=SHADOW_SPLITS.map(()=>({
   position:new THREE.Vector3(Infinity,Infinity,Infinity),rotation:new THREE.Quaternion(),dirty:true,
 }));
 const shadowOrigin=new THREE.Vector3(Infinity,Infinity,Infinity);
+const shadowShift=new THREE.Vector3();
+const shadowIntervals=[2,5,9,13];
 const sunScreen=new THREE.Vector3();
 
 function updateLighting(renderer: WebGPURenderer,scene: THREE.Scene,camera: THREE.PerspectiveCamera,daylight: number,space: number,origin: THREE.Vector3){
@@ -242,18 +245,25 @@ function updateLighting(renderer: WebGPURenderer,scene: THREE.Scene,camera: THRE
     shadowAspect=camera.aspect;
   }
   frames++;
-  const refresh=!shadowOrigin.equals(origin) || sun.castShadow!==shadowsEnabled || newAspect;
+  const rebased=!shadowOrigin.equals(origin);
+  const refresh=sun.castShadow!==shadowsEnabled || newAspect;
   const change=shadowSceneSize!==scene.children.length;
+  shadowShift.subVectors(origin,shadowOrigin);
   shadowOrigin.copy(origin);
   shadowsEnabled=sun.castShadow;
   shadowSceneSize=scene.children.length;
   if(sun.castShadow) cascades?.lights.forEach((light,index)=>{
+    const shadow=light.shadow!;
     const pose=shadowPoses[index],step=SHADOW_SPLITS[index]*.017;
+    if(rebased && !refresh && shadow.map){
+      rebaseShadowMatrix(shadow.matrix,shadowShift);
+      pose.position.sub(shadowShift);
+    }
     const moved=camera.position.distanceToSquared(pose.position)>step*step
       || 1-Math.abs(camera.quaternion.dot(pose.rotation))>.00035*(index+1);
-    pose.dirty ||= moved || change;
-    if(refresh || pose.dirty && frames%([2,5,9,13][index])===index){
-      light.shadow!.needsUpdate=true;
+    pose.dirty ||= moved || change || rebased;
+    if(refresh || pose.dirty && frames%shadowIntervals[index]===index){
+      shadow.needsUpdate=true;
       pose.position.copy(camera.position);
       pose.rotation.copy(camera.quaternion);
       pose.dirty=false;

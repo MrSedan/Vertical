@@ -1,5 +1,6 @@
 import { expect,test } from "bun:test";
-import { shadowBreaks } from "./effect-settings.ts";
+import { Matrix4,Vector3 } from "three/webgpu";
+import { rebaseShadowMatrix,shadowBreaks } from "./effect-settings.ts";
 import { canyonFogDepth, canyonFogOrigin, sunDirection } from "./atmosphere.ts";
 import { MATERIAL_DURACRETE, MATERIAL_DURASTEEL, MATERIAL_TRANSPARISTEEL } from "./materials.ts";
 
@@ -28,4 +29,14 @@ test("sets the specified material properties",()=>{
 
 test("keeps all four shadow split boundaries in view meters",()=>{
   expect(shadowBreaks(.46,2500).map(split=>Math.round(split*(2500-.46)+.46))).toEqual([50,200,800,2500]);
+});
+
+test("the cached shadow map samples the same texel after an origin shift",()=>{
+  const matrix=new Matrix4().makeOrthographic(-25,25,25,-25,.46,100);
+  matrix.multiply(new Matrix4().makeRotationY(.52));
+  const point=new Vector3(14,32,-18),shift=new Vector3(440,880,-440);
+  const before=point.clone().applyMatrix4(matrix);
+  rebaseShadowMatrix(matrix,shift);
+  const after=point.sub(shift).applyMatrix4(matrix);
+  expect(after.distanceTo(before)).toBeLessThan(1e-12);
 });
