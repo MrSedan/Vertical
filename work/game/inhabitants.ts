@@ -9,7 +9,7 @@ import { graphics } from "../ui/preferences.ts";
 import {
   camera, composeMatrices, fogTone, hullMesh, loader, makeGeometry, neighboringTier, origin, scene, webgl,
 } from "../render/render.ts";
-import { residentGeometry, residentParts, residentProfiles, residentSprite, residentSpriteCell, type ResidentPose } from "./residents.ts";
+import { residentGeometry, residentParts, residentProfiles, residentSprite, residentSpriteCell, residentWalkSurface, type ResidentPose } from "./residents.ts";
 import { galleryAt } from "../world/shafts.ts";
 import { atriumCell, canyonAt } from "../world/structure.ts";
 import { activePowerBolts } from "../world/themed-districts.ts";
@@ -232,8 +232,8 @@ function visibleWalkers(p: Position,now: number){
     const dist=Math.hypot(x-p.x,z-p.z,height-p.y);
     if(dist>limit || dist<1.6 || (x-p.x)*forwardX+(z-p.z)*forwardZ < -12) return;
     if(interior && roomContainsWalker(x,z)) return;
-    const y=surface(x,z,height+.35);
-    if(y<height-.34 || collision(x,z,y+.12,y+.045+1.8*residentProfiles[route.kind].height,.21)) return;
+    const y=residentWalkSurface(x,z,height,route.kind,surface,collision);
+    if(y===null) return;
     const phase=Math.floor(wrap(time*route.speed*6.5,8));
     bodies.push({x,y:y+.045,z,yaw:walkerYaw(dir*segment.dx,dir*segment.dz),dist,phase,kind:route.kind,pose:"walk"});
   };

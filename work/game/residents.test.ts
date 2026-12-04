@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test";
-import { residentGeometry, residentParts, residentProfiles, residentSprite, residentSpriteCell } from "./residents.ts";
+import { residentGeometry, residentParts, residentProfiles, residentSprite, residentSpriteCell, residentWalkSurface } from "./residents.ts";
+
+test("residents keep walking across the seam between a bridge and a raised platform",()=>{
+  const level=50000;
+  const platform=level+.14,bridge=level-.068;
+  const support=()=>bridge;
+  const stepBlocks=(_x: number,_z: number,bottom: number)=>bottom<platform-.012;
+  expect(residentWalkSurface(-37,3.86,level,2,support,stepBlocks)).toBe(bridge);
+  expect(residentWalkSurface(-37,3.86,level,2,support,()=>true)).toBeNull();
+  expect(residentWalkSurface(-37,3.86,level,2,()=>level-18,()=>false)).toBeNull();
+});
 
 test("residents keep a foot on the ground through the walk cycle", () => {
   for(const kind of residentProfiles.keys()){

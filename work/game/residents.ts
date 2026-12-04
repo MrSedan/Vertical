@@ -14,6 +14,14 @@ const residentProfiles=[
   {skin:0xdfb393,coat:0x587679,legs:0x6a6d64,height:1.06,width:1.03,head:"pack"}
 ];
 
+function residentWalkSurface(x: number,z: number,routeHeight: number,kind: number,
+    surface: (x: number,z: number,maxY: number)=>number,
+    collision: (x: number,z: number,bottom: number,top: number,radius: number)=>boolean){
+  const y=surface(x,z,routeHeight+.35);
+  if(y<routeHeight-.34 || collision(x,z,y+.38,y+.045+1.8*residentProfiles[kind].height,.21)) return null;
+  return y;
+}
+
 const residentSprite = {
   width: 68, height: 96, pixelsPerUnit: 46, ground: 92, directions: 8, phases: 8, columns: 3, rows: 2,
 };
@@ -131,5 +139,5 @@ function residentGeometry(parts: ResidentPart[]){
   return geometry;
 }
 
-export { residentProfiles, residentParts, residentGeometry, residentSprite, residentSpriteCell };
+export { residentProfiles, residentParts, residentGeometry, residentSprite, residentSpriteCell, residentWalkSurface };
 export type { ResidentPose };
