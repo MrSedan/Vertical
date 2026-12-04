@@ -1,7 +1,7 @@
 import * as THREE from "three/webgpu";
 import { NodeMaterial, QuadMesh, type WebGPURenderer } from "three/webgpu";
 import {
-  Fn, If, Loop, emissive, float, getScreenPosition, getViewPosition, hash, ivec2,
+  Break, Fn, If, Loop, emissive, float, getScreenPosition, getViewPosition, hash, ivec2,
   luminance, mrt, normalView, output, positionView, renderOutput, screenUV, smoothstep, texture, textureLoad, uniform,
   uniformArray, vec2, vec3, vec4, viewZToPerspectiveDepth, type Node, type ShaderNodeObject,
 } from "three/tsl";
@@ -110,6 +110,10 @@ function buildPipeline(renderer: WebGPURenderer,camera: THREE.PerspectiveCamera)
     return textureLoad(hdr.textures[2],point).a.negate();
   });
   const viewPosition=Fn(([uv,z]:[Value,Value])=>getViewPosition(uv,viewZToPerspectiveDepth(z,near,far),invProj));
+  const screenMargin=(uv: Value)=>{
+    const edge=uv.min(uv.oneMinus());
+    return edge.x.min(edge.y);
+  };
   const occlusion=hdrTarget();
   const aoPass=quad(Fn(()=>{
     const z=viewZ(screenUV).toVar();
@@ -181,20 +185,41 @@ function buildPipeline(renderer: WebGPURenderer,camera: THREE.PerspectiveCamera)
     If(uniforms.ssr.greaterThan(0),()=>{
       const z=viewZ(screenUV);
       const n=normal.uv(screenUV).rgb.mul(2).sub(1).normalize();
-      If(n.dot(uniforms.worldUp).greaterThan(.82).and(z.greaterThan(-95)),()=>{
+      If(n.dot(uniforms.worldUp).greaterThan(.82).and(z.lessThan(near.negate())).and(z.greaterThan(-95)),()=>{
         const position=viewPosition(screenUV,z).toVar();
-        const reflected=position.normalize().reflect(n).toVar();
-        const picked=float(0).toVar();
+        const direction=position.normalize().reflect(n).toVar();
+        const start=position.add(n.mul(.06)).toVar();
+        const previous=float(.18).toVar();
+        const first=start.add(direction.mul(previous)).toVar();
+        const previousDelta=viewZ(getScreenPosition(first,proj)).sub(first.z).toVar();
         Loop(8,({i}:{i:Value})=>{
-          const distance=float(i).add(1).mul(3.6);
-          const query=position.add(reflected.mul(distance));
-          const uv=getScreenPosition(query,proj);
+          const distance=float(i).add(1).mul(3.6).toVar();
+          const query=start.add(direction.mul(distance)).toVar();
+          const uv=getScreenPosition(query,proj).toVar();
+          If(query.z.greaterThan(near.negate()).or(screenMargin(uv).lessThanEqual(0)),()=>{Break();});
           const delta=viewZ(uv).sub(query.z);
-          If(picked.lessThan(.5).and(delta.greaterThan(.05)).and(delta.lessThan(2))
-            .and(uv.x.greaterThan(.01)).and(uv.x.lessThan(.99)).and(uv.y.greaterThan(.01)).and(uv.y.lessThan(.99)),()=>{
-            final.assign(final.mix(texture(hdr.textures[0],uv,0).rgb,smoothstep(0,29,distance).oneMinus().mul(.23)));
-            picked.assign(1);
+          If(previousDelta.lessThan(0).and(delta.greaterThanEqual(0)),()=>{
+            // Refine the crossing before reading color to avoid bands at each coarse step.
+            const front=previous.toVar(),back=distance.toVar();
+            Loop(5,()=>{
+              const mid=front.add(back).mul(.5).toVar();
+              const point=start.add(direction.mul(mid)).toVar();
+              const depth=viewZ(getScreenPosition(point,proj));
+              If(depth.greaterThanEqual(point.z),()=>{back.assign(mid);}).Else(()=>{front.assign(mid);});
+            });
+            const hit=start.add(direction.mul(back)).toVar();
+            const hitUV=getScreenPosition(hit,proj).toVar();
+            const error=viewZ(hitUV).sub(hit.z).abs().toVar();
+            If(error.lessThan(.25),()=>{
+              const strength=smoothstep(0,29,back).oneMinus().mul(.23)
+                .mul(smoothstep(0,.06,screenMargin(hitUV)))
+                .mul(smoothstep(.08,.25,error).oneMinus());
+              final.assign(final.mix(texture(hdr.textures[0],hitUV,0).rgb,strength));
+              Break();
+            });
           });
+          previous.assign(distance);
+          previousDelta.assign(delta);
         });
       });
     });
