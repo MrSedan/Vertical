@@ -1,6 +1,6 @@
 import * as THREE from "three/webgpu";
 import { materialColor, mrt } from "three/tsl";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import type { AssetLod } from "./lod.ts";
 import { MATERIAL_DURASTEEL } from "./materials.ts";
 import { ringCenter } from "../game/station-decks.ts";
@@ -8,7 +8,7 @@ import type { Position } from "../world/world-types.ts";
 
 type Point = [number, number, number];
 type Dock = Position & { w: number; d: number };
-type OrbitalStation = Position & { id: string; type: 0 | 1 | 2; title: string; pad: Dock; shuttlePier: Dock };
+type OrbitalStation = Position & { id: string; type: 0 | 1 | 2; title: string; shuttlePier: Dock };
 type Animated = (now: number) => void;
 type Material = THREE.MeshStandardNodeMaterial | THREE.MeshBasicNodeMaterial;
 
@@ -263,11 +263,24 @@ function atmosphereMooring(kit: StationKit,group: THREE.Group,lod: AssetLod){
   parts.finish(group);
 }
 
-function docking(kit: StationKit,parent: THREE.Group,name: string,x: number,z: number,w: number,height: number,lod: AssetLod){
+function docking(kit: StationKit,parent: THREE.Group,name: string,x: number,z: number,w: number,height: number,exitSide: number,lod: AssetLod){
   const radius=w*.51,half=height/2,flatten=half/radius;
   const dock=kit.groupAt(name,parent,[x,half,z]);
   const parts=new StationBatch(),hull=kit.paint(armor),edge=kit.paint(ribs),seal=kit.paint(navy);
   const safety=kit.paint(yellow),guide=kit.light(amber,1.8);
+  // Tie the octagonal seal into the surrounding rectangular hangar structure.
+  const outer=w/2+3,bottom=-half-1,top=56-half;
+  const bulkhead=new THREE.Shape([
+    new THREE.Vector2(-outer,bottom),new THREE.Vector2(outer,bottom),
+    new THREE.Vector2(outer,top),new THREE.Vector2(-outer,top),
+  ]);
+  bulkhead.holes.push(new THREE.Path(Array.from({length:8},(_,index)=>{
+    const angle=Math.PI/8+index*tau/8;
+    return new THREE.Vector2(Math.cos(angle)*(radius+1),Math.sin(angle)*(radius+1)*flatten);
+  })));
+  const casing=new THREE.ExtrudeGeometry(bulkhead,{depth:5,bevelEnabled:false});
+  parts.add(mergeVertices(casing),hull,[0,0,-3]);
+  casing.dispose();
   parts.ring(hull,[0,0,.8],radius+2,2.4,8,false,flatten);
   parts.ring(guide,[0,0,3.8],radius+2,.28,8,false,flatten);
   for(const z of lod===0?[2,3.7,5.4,7.1]:lod===1?[2,6]:[]){
@@ -310,15 +323,15 @@ function docking(kit: StationKit,parent: THREE.Group,name: string,x: number,z: n
   if(lod===2) return;
   for(const route of [-1,1]){
     const exit=route===1;
-    const corridor=kit.groupAt(exit?"exit-corridor":"entry-corridor",dock,[exit?radius*1.35:0,4,0]);
+    const corridor=kit.groupAt(exit?"exit-corridor":"entry-corridor",dock,[route*exitSide*w*.23,0,0]);
     const projection=new StationBatch(),light=kit.light(exit?red:green,1.5);
-    const r=radius*(exit?.26:.48);
-    for(const [i,distance] of [86,138,196].entries()){
+    const spanX=w*.16,spanY=height*.23;
+    for(const [i,distance] of [28,76,144].entries()){
       for(let j=0;j<4;j++){
         const a=(j+.5)*tau/4;
         const [u,v]=[Math.cos(a),Math.sin(a)];
-        projection.beam(light,[u*r,v*r*.55,distance],[(u-Math.sign(u)*.21)*r,v*r*.55,distance],.55-i*.09);
-        projection.beam(light,[u*r,v*r*.55,distance],[u*r,(v-Math.sign(v)*.21)*r*.55,distance],.55-i*.09);
+        projection.beam(light,[u*spanX,v*spanY,distance],[(u-Math.sign(u)*.21)*spanX,v*spanY,distance],.55-i*.09);
+        projection.beam(light,[u*spanX,v*spanY,distance],[u*spanX,(v-Math.sign(v)*.21)*spanY,distance],.55-i*.09);
       }
     }
     projection.finish(corridor);
@@ -381,8 +394,8 @@ function buildOrbitalStationVisual(site: OrbitalStation,hangarLip: number){
     const tier=kit.groupAt(`lod-${lod}`,kit.group,[0,0,0]);
     if(custom) customRing(kit,tier,lod);
     else cargoFrame(kit,tier,lod);
-    docking(kit,tier,"flight-collar",site.pad.x-site.x,hangarLip,107,45,lod);
-    docking(kit,tier,"shuttle-collar",site.shuttlePier.x-site.x,hangarLip,61,36,lod);
+    docking(kit,tier,"flight-collar",0,hangarLip,107,45,-1,lod);
+    docking(kit,tier,"shuttle-collar",site.shuttlePier.x-site.x,hangarLip,61,36,1,lod);
     tiers.push(tier);
   }
   const number=site.title.match(/\d+$/)?.[0]??"000";

@@ -1,5 +1,5 @@
 import { expect,test } from "bun:test";
-import { Box3, Material, Mesh, Vector3 } from "three/webgpu";
+import { Box3, Material, Mesh, Raycaster, Vector3 } from "three/webgpu";
 import { buildAtmosphericStationVisual, buildOrbitalStationVisual, buildStationRoomVisual } from "./station-visuals.ts";
 
 const site={id:"orbit-group:3:7:1",type:0 as const,title:"Кольцевая станция №147",x:200,z:350,y:550000,
@@ -28,14 +28,59 @@ test("keeps the Class-A torus 1200 m wide and reduces geometry with each LOD",()
   visual.dispose();
 });
 
-test("holds docking collars on saved landing axes when the origin changes",()=>{
+test("holds docking collars on hangar openings when the origin changes",()=>{
   const visual=buildOrbitalStationVisual(site,464);
   for(const origin of [new Vector3(150,549950,281),new Vector3(210,550020,400)]){
     visual.group.position.set(site.x-origin.x,site.y-origin.y,site.z-origin.z);
-    for(const [name,pad] of [["flight-collar",site.pad],["shuttle-collar",site.shuttlePier]] as const){
+    for(const [name,x] of [["flight-collar",site.x],["shuttle-collar",site.shuttlePier.x]] as const){
       const center=visual.group.getObjectByName(name)!.getWorldPosition(new Vector3()).add(origin);
-      expect(center.x).toBe(pad.x);
+      expect(center.x).toBe(x);
       expect(center.z).toBe(814);
+    }
+  }
+  visual.dispose();
+});
+
+test("collar panels close the corners and the shuttle header while leaving both entrances clear",()=>{
+  const visual=buildOrbitalStationVisual(site,464);
+  const ray=new Raycaster(new Vector3(),new Vector3(0,0,-1));
+  for(const lod of [0,1,2] as const){
+    visual.update(lod,0);
+    visual.group.updateMatrixWorld(true);
+    const tier=visual.group.getObjectByName(`lod-${lod}`)!;
+    for(const [name,x,width,height] of [["flight-collar",0,107,45],["shuttle-collar",109,61,36]] as const){
+      const collar=tier.getObjectByName(name)!;
+      const covered=(dx:number,y:number)=>{
+        ray.ray.origin.set(x+dx,y,480);
+        return ray.intersectObject(collar,true).length>0;
+      };
+      for(const side of [-1,1]){
+        expect(covered(side*width*.44,3)).toBe(true);
+        expect(covered(side*width*.44,height-3)).toBe(true);
+      }
+      expect(covered(0,4)).toBe(false);
+      expect(covered(0,height/2)).toBe(false);
+      expect(covered(0,48)).toBe(true);
+    }
+  }
+  visual.dispose();
+});
+
+test("entry and exit markers stay in separate lanes in front of each hangar",()=>{
+  const visual=buildOrbitalStationVisual(site,464);
+  for(const now of [0,2,6]){
+    visual.update(0,now);
+    for(const [name,width,height] of [["flight-collar",107,45],["shuttle-collar",61,36]] as const){
+      const dock=visual.group.getObjectByName(name)!;
+      const entry=new Box3().setFromObject(dock.getObjectByName("entry-corridor")!);
+      const exit=new Box3().setFromObject(dock.getObjectByName("exit-corridor")!);
+      for(const box of [entry,exit]){
+        expect(box.min.x).toBeGreaterThan(dock.position.x-width/2);
+        expect(box.max.x).toBeLessThan(dock.position.x+width/2);
+        expect(box.min.y).toBeGreaterThan(0);
+        expect(box.max.y).toBeLessThan(height);
+      }
+      expect(entry.intersectsBox(exit)).toBe(false);
     }
   }
   visual.dispose();
