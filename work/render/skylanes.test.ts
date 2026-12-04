@@ -1,5 +1,5 @@
 import { expect,test } from "bun:test";
-import { BoxGeometry,Matrix4,Vector3 } from "three/webgpu";
+import { BoxGeometry,InstancedMesh,Matrix4,Vector3 } from "three/webgpu";
 import { createMatrixComposer } from "./instance-matrices.ts";
 import { createSkylaneRoutes,createSkylanes,sampleSkylane } from "./skylanes.ts";
 
@@ -62,6 +62,19 @@ test("speeders keep clearance as they travel around the skylanes",()=>{
     }
     expect(Math.sqrt(closest)).toBeGreaterThan(8);
   }
+});
+
+test("headlight beams follow the hull batch without writing depth",()=>{
+  const batch=createSkylanes(new BoxGeometry());
+  batch.update("fixture",anchor,4,new Vector3(anchor.x,anchor.y,anchor.z));
+  const beams=batch.group.getObjectByName("Skylane headlights");
+  expect(beams).toBeInstanceOf(InstancedMesh);
+  if(!(beams instanceof InstancedMesh)) return;
+  expect(beams.count).toBe(batch.traffic.count);
+  expect(beams.instanceMatrix).toBe(batch.traffic.instanceMatrix);
+  expect(beams.material.transparent).toBe(true);
+  expect(beams.material.depthTest).toBe(true);
+  expect(beams.material.depthWrite).toBe(false);
 });
 
 test("gates occur every 250 meters along each spline",()=>{

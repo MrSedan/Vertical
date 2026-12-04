@@ -1,9 +1,12 @@
 import {
-  BufferGeometry,CatmullRomCurve3,Color,DataTexture,DoubleSide,DynamicDrawUsage,Float32BufferAttribute,
+  AdditiveBlending,BufferGeometry,CatmullRomCurve3,Color,DataTexture,DoubleSide,DynamicDrawUsage,Float32BufferAttribute,
   FloatType,Group,InstancedBufferAttribute,InstancedMesh,MeshBasicNodeMaterial,Object3D,PlaneGeometry,
   RGBAFormat,Vector3,
 } from "three/webgpu";
-import { Fn,If,attribute,hash,instanceIndex,ivec2,positionGeometry,positionLocal,screenCoordinate,textureLoad,vec2,vec3,vec4 } from "three/tsl";
+import {
+  Fn,If,attribute,instanceIndex,ivec2,materialColor,mrt,normalView,output,positionGeometry,
+  positionLocal,positionViewDirection,smoothstep,textureLoad,vec3,vec4,
+} from "three/tsl";
 import { randomFor } from "../world/world.ts";
 import { SIZE } from "../world/world-constants.ts";
 import type { Position } from "../world/world-types.ts";
@@ -57,12 +60,12 @@ function sampleSkylane(route: Skylane,distance: number,target: Vector3){
 function trafficGeometry(hull: BufferGeometry){
   const positions: number[]=[],normals: number[]=[],colors: number[]=[],parts: number[]=[],indices: number[]=[];
   const vertex=(x: number,y: number,z: number,nx: number,ny: number,nz: number,color: Color,
-    power: number,coverage: number,step=-1,width=0)=>{
+    power: number,step=-1,width=0)=>{
     const index=positions.length/3;
     positions.push(x,y,z);
     normals.push(nx,ny,nz);
     colors.push(color.r,color.g,color.b);
-    parts.push(power,coverage,step,width);
+    parts.push(power,step,width);
     return index;
   };
   const position=hull.getAttribute("position"),normal=hull.getAttribute("normal"),tint=hull.getAttribute("color");
@@ -70,31 +73,17 @@ function trafficGeometry(hull: BufferGeometry){
   for(let index=0;index<position.count;index++){
     if(tint) color.setRGB(tint.getX(index),tint.getY(index),tint.getZ(index));
     vertex(position.getX(index)*2.85,position.getY(index)*1.38,position.getZ(index)*4.7,
-      normal.getX(index),normal.getY(index),normal.getZ(index),color,0,1);
+      normal.getX(index),normal.getY(index),normal.getZ(index),color,0);
   }
   if(hull.index) indices.push(...hull.index.array);
   else for(let index=0;index<position.count;index++) indices.push(index);
 
   const strip=(a: number,b: number,c: number,d: number)=>indices.push(a,b,c,b,d,c);
-  for(const lightX of [-.54,.54]){
-    const start=positions.length/3;
-    for(const [z,radius,power,coverage] of [[2.34,.10,4,1],[4,.3,2.6,.48],[13.2,1.35,0,0]]){
-      for(let side=0;side<6;side++){
-        const angle=side*Math.PI/3,nx=Math.cos(angle),ny=Math.sin(angle);
-        vertex(lightX+radius*nx,-.14+radius*ny,z,nx,ny,0,amber,power,coverage);
-      }
-    }
-    for(let ring=0;ring<2;ring++) for(let side=0;side<6;side++){
-      const a=start+ring*6+side,b=start+ring*6+(side+1)%6;
-      strip(a,b,a+6,b+6);
-    }
-  }
-
   for(const vertical of [0,1]){
     const ribbon=positions.length/3;
     for(let step=0;step<TRAIL_STEPS;step++){
       const fade=1-step/(TRAIL_STEPS-1);
-      for(const side of [-1,1]) vertex(0,vertical,0,0,1,0,red,8*fade,1,step,side*.42*fade);
+      for(const side of [-1,1]) vertex(0,vertical,0,0,1,0,red,8*fade,step,side*.42*fade);
       if(step>0) strip(ribbon+step*2-2,ribbon+step*2-1,ribbon+step*2,ribbon+step*2+1);
     }
   }
@@ -104,7 +93,33 @@ function trafficGeometry(hull: BufferGeometry){
   geometry.setAttribute("position",new Float32BufferAttribute(positions,3));
   geometry.setAttribute("normal",new Float32BufferAttribute(normals,3));
   geometry.setAttribute("aColor",new Float32BufferAttribute(colors,3));
-  geometry.setAttribute("aPart",new Float32BufferAttribute(parts,4));
+  geometry.setAttribute("aPart",new Float32BufferAttribute(parts,3));
+  return geometry;
+}
+
+function headlightGeometry(){
+  const positions: number[]=[],normals: number[]=[],falloff: number[]=[],indices: number[]=[];
+  const sides=12,rings=[[2.34,.10,1],[4,.3,.48],[13.2,1.35,0]];
+  for(const lightX of [-.54,.54]){
+    const start=positions.length/3;
+    for(const [z,radius,intensity] of rings){
+      for(let side=0;side<sides;side++){
+        const angle=side*LAP_ANGLE/sides,nx=Math.cos(angle),ny=Math.sin(angle);
+        positions.push(lightX+radius*nx,-.14+radius*ny,z);
+        normals.push(nx,ny,0);
+        falloff.push(intensity);
+      }
+    }
+    for(let ring=0;ring<rings.length-1;ring++) for(let side=0;side<sides;side++){
+      const a=start+ring*sides+side,b=start+ring*sides+(side+1)%sides;
+      indices.push(a,b,a+sides,b,b+sides,a+sides);
+    }
+  }
+  const geometry=new BufferGeometry();
+  geometry.setIndex(indices);
+  geometry.setAttribute("position",new Float32BufferAttribute(positions,3));
+  geometry.setAttribute("normal",new Float32BufferAttribute(normals,3));
+  geometry.setAttribute("aFalloff",new Float32BufferAttribute(falloff,1));
   return geometry;
 }
 
@@ -118,8 +133,8 @@ function createSkylanes(hull: BufferGeometry){
   const path=new Float32Array(SPEEDERS*TRAIL_STEPS*4);
   const pathTexture=new DataTexture(path,TRAIL_STEPS,SPEEDERS,RGBAFormat,FloatType);
   const material=new MeshBasicNodeMaterial({side:DoubleSide});
-  const part=attribute("aPart","vec4"),base=attribute("aColor","vec3");
-  const power=part.x,coverage=part.y,step=part.z,width=part.w;
+  const part=attribute("aPart","vec3"),base=attribute("aColor","vec3");
+  const power=part.x,step=part.y,width=part.z;
   material.positionNode=Fn(()=>{
     const center=positionLocal.toVar();
     If(step.greaterThanEqual(0),()=>{
@@ -132,16 +147,25 @@ function createSkylanes(hull: BufferGeometry){
   })();
   material.colorNode=vec4(step.lessThan(0).and(power.equal(0)).select(base.mul(attribute("aPaint","vec3")),vec3(0)),1);
   Object.assign(material,{emissiveNode:base.mul(power)});
-  material.opacityNode=Fn(()=>{
-    const dither=hash(screenCoordinate.xy.floor().dot(vec2(9178,4219)));
-    coverage.lessThan(dither).discard();
-    return coverage;
-  })();
   const traffic=new InstancedMesh(geometry,material,SPEEDERS);
   traffic.name="Skylane speeders";
   traffic.frustumCulled=false;
   traffic.instanceMatrix.setUsage(DynamicDrawUsage);
   group.add(traffic);
+
+  const headlightMaterial=new MeshBasicNodeMaterial({color:amber,blending:AdditiveBlending,
+    transparent:true,depthWrite:false,side:DoubleSide});
+  headlightMaterial.forceSinglePass=true;
+  const edge=smoothstep(.04,.65,normalView.dot(positionViewDirection).abs());
+  const falloff=attribute("aFalloff","float");
+  headlightMaterial.opacityNode=falloff.mul(falloff).mul(edge).mul(.42);
+  // Add light to the HDR buffers without changing the surface data used by AO and SSR.
+  headlightMaterial.mrtNode=mrt({emissive:vec4(materialColor.mul(falloff).mul(4),output.a),surface:vec4(0)});
+  const headlights=new InstancedMesh(headlightGeometry(),headlightMaterial,SPEEDERS);
+  headlights.name="Skylane headlights";
+  headlights.frustumCulled=false;
+  headlights.instanceMatrix=traffic.instanceMatrix;
+  group.add(headlights);
 
   const gateGeometry=new PlaneGeometry(16,6);
   const gateMaterial=new MeshBasicNodeMaterial({color:0x00e1ff,transparent:true,opacity:.25,depthWrite:false,side:DoubleSide});
