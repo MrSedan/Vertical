@@ -14,7 +14,8 @@ type SurfaceTextures={concrete:Texture;metal:Texture;panel:Texture;asphalt:Textu
 function worldMaterial(textures: SurfaceTextures,glazing=false){
   const material=new MeshStandardNodeMaterial({vertexColors:true,transparent:glazing,depthWrite:!glazing});
   const surface=attribute("aSurface","vec4");
-  const kind=surface.x;
+  // Interpolation can perturb integer material IDs before fragment comparisons.
+  const kind=surface.x.round();
   const storey=surface.y;
   const variation=surface.w;
   const steel=kind.equal(MAT.steel).or(kind.equal(MAT.panel)).or(kind.equal(MAT.tower));
