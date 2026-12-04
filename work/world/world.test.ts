@@ -8,6 +8,44 @@ import type { WorldBox } from "./world-types.ts";
 import { LEVELS, TOP } from "./world-constants.ts";
 import * as world from "./world.ts";
 
+test("Forma models fit their render boxes and triangle budgets",()=>{
+  const budgets={speeder:270,shuttle:330,orbitalCourier:260,orbitalFreighter:390,speederChassis:220,speederNacelle:240,
+    courier:184,liner:340,freighter:272,scrapHeap:160,scrapPlating:84,scrapEngine:144,scrapTank:96,scrapCrate:88,
+    bulkheadDoor:224,dockActuator:208,ringArmor:180,cargoPod:212,towerIntake:352};
+  for(const [name,budget] of Object.entries(budgets)){
+    const shape=shapes[name];
+    expect(shape?.preserveWinding).toBe(true);
+    for(let axis=0;axis<3;axis++){
+      const positions=shape.points.map(point=>point[axis]);
+      expect(Math.min(...positions)).toBeCloseTo(-.5,5);
+      expect(Math.max(...positions)).toBeCloseTo(.5,5);
+    }
+    expect(shape.faces.reduce((total,face)=>total+face.length-2,0)).toBeLessThanOrEqual(budget);
+    expect(shape.paint).toHaveLength(shape.faces.length);
+    for(const [index,[a,b,c,...rest]] of shape.faces.entries()){
+      const start=new Vector3().fromArray(shape.points[a]);
+      const edge=new Vector3().fromArray(shape.points[b]).sub(start);
+      const cross=edge.cross(new Vector3().fromArray(shape.points[c]).sub(start));
+      expect(cross.length()).toBeGreaterThan(1e-10);
+      const normal=new Vector3().fromArray(shape.normals[index]);
+      for(const point of rest){
+        const distance=new Vector3().fromArray(shape.points[point]).sub(start).dot(normal);
+        expect(Math.abs(distance)).toBeLessThan(1e-4);
+      }
+    }
+  }
+});
+
+test("scrapyard detail adds Forma meshes without adding solid obstacles",()=>{
+  const {bands,solids}=world.buildSector("vertical-regression",0,0,true);
+  const scrap=bands[0].filter(box=>box.shape.startsWith("scrap"));
+  expect(new Set(scrap.map(box=>box.shape)).size).toBe(5);
+  expect(scrap).toHaveLength(126);
+  expect(solids[0].some(box=>box.shape.startsWith("scrap"))).toBe(false);
+  expect(world.buildSector("vertical-regression",0,0,false).bands[0]
+    .some(box=>box.shape.startsWith("scrap"))).toBe(false);
+});
+
 test("builds the same starting sector from a saved seed", () => {
   expect(typeof world.buildSector).toBe("function");
   const sector = world.buildSector("vertical-regression", 0, 0, true);

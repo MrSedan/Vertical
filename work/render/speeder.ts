@@ -1,9 +1,11 @@
 import * as THREE from "three/webgpu";
 import { materialColor, mrt } from "three/tsl";
+import { makeGeometry } from "./shape-geometry.ts";
 
 function buildSpeeder(){
   const group=new THREE.Group();
-  const hull=new THREE.MeshStandardMaterial({color:0x9ca5ae,metalness:.71,roughness:.27});
+  const hull=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.71,roughness:.27});
+  const nacelle=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.53,roughness:.38});
   const ceramic=new THREE.MeshStandardMaterial({color:0xd9cdb6,metalness:.38,roughness:.33});
   const steel=new THREE.MeshStandardMaterial({color:0x303d50,metalness:.86,roughness:.30});
   const glass=new THREE.MeshPhysicalMaterial({
@@ -12,21 +14,9 @@ function buildSpeeder(){
   const lamp=(color: number,strength: number)=>new THREE.MeshStandardMaterial({
     color,emissive:color,emissiveIntensity:strength,roughness:.39,
   });
-  const body=new THREE.Shape();
-  body.moveTo(-.62,2.4);
-  body.lineTo(.62,2.4);
-  body.lineTo(1.38,1.10);
-  body.lineTo(1.56,-.56);
-  body.lineTo(1.11,-2.16);
-  body.lineTo(-1.11,-2.16);
-  body.lineTo(-1.56,-.56);
-  body.lineTo(-1.38,1.10);
-  body.closePath();
-  const geometry=new THREE.ExtrudeGeometry(body,{depth:.38,bevelEnabled:true,bevelSize:.108,bevelThickness:.13,bevelSegments:2});
-  geometry.rotateX(-Math.PI/2);
-  geometry.rotateY(Math.PI);
-  const chassis=new THREE.Mesh(geometry,hull);
-  chassis.position.y=-.28;
+  const chassis=new THREE.Mesh(makeGeometry("speederChassis"),hull);
+  chassis.position.y=-.14;
+  chassis.scale.set(3.24,.67,4.76);
   group.add(chassis);
   const box=new THREE.BoxGeometry(),sphere=new THREE.SphereGeometry(1,28,12,0,Math.PI*2,0,Math.PI/2);
   function put(shape: THREE.BufferGeometry,material: THREE.Material,x: number,y: number,z: number,w: number,h: number,d: number){
@@ -50,11 +40,8 @@ function buildSpeeder(){
   const beams: THREE.Mesh[]=[],emitters: THREE.Mesh[]=[];
   for(const side of [-1,1]){
     const x=side*1.04;
-    const fin=put(box,ceramic,side*1.37,.15,-1.03,.72,.11,1.56);
-    fin.rotation.y=side*.19;
-    const wing=put(box,steel,side*1.48,.29,.03,.69,.085,1.63);
-    wing.rotation.y=side*-.15;
-    put(box,steel,side*1.37,.52,.65,.31,.071,.42);
+    const housing=put(makeGeometry("speederNacelle"),nacelle,side*1.35,.20,-.44,side*.95,.36,2.60);
+    housing.rotation.y=side*.09;
     put(box,lamp(0xffedcd,3),side*.67,.03,2.21,.55,.09,.13);
     put(box,lamp(0xff2731,3),side*.94,.01,-2.13,.37,.11,.11);
     put(engine,steel,x,-.40,-.66,1,1,1);

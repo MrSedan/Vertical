@@ -38,6 +38,8 @@ type CanvasFace = CanvasPolygon | {
   sprite: { column: number; row: number; sx: number; sy: number; w: number; h: number };
 };
 
+const coarseScrap: Record<string,string>={scrapHeap:"flare",scrapPlating:"canopy",scrapEngine:"oct",scrapTank:"tank"};
+
 function canvasRenderer(): Renderer {
   const canvas=document.createElement("canvas");
   const context=canvas.getContext("2d",{alpha:false});
@@ -233,6 +235,7 @@ function canvasRenderer(): Renderer {
     const localX=dx*ca-dz*sa,localZ=dx*sa+dz*ca;
     const up=dy*cp+localZ*sp,forward=localZ*cp-dy*sp;
     const eyeX=-(localX*cr+up*sr)/w,eyeY=(localX*sr-up*cr)/h,eyeZ=-forward/d;
+    if(shape.startsWith("scrap") && distance>240) shape=coarseScrap[shape]??"";
     const model=shape && shapes[shape];
     const roof=shape==="shaftFoundation" || shape.startsWith("streetDeck") || shape==="surfacePanel" || shape==="atriumPanel";
     const objects=model && (roof || shape==="atriumRim" || skylineShapes.has(shape) || distance<820 || model.paint || (model.preserveWinding && distance<1900)) ? model:null;
@@ -429,7 +432,7 @@ function canvasRenderer(): Renderer {
         if(liftDoors?.visible) for(const side of [-1,1]){
           const x=lift.x+side*liftDoors.offset,z=lift.z+1.79;
           box(center.x-origin.x+x*c+z*s,y+liftDoors.height/2,center.z-origin.z+z*c-x*s,
-            1.48,liftDoors.height,.13,0x738b98,MAT.steel,building.heading);
+            1.48,liftDoors.height,.13,0xffffff,MAT.steel,building.heading,"bulkheadDoor");
         }
         for(const worker of interior.workers){
           const yaw=worker.yaw+building.heading;
@@ -513,7 +516,7 @@ function canvasRenderer(): Renderer {
         const a=vehicle.rotation.y;
         const x=vehicle.position.x+part.position.x*Math.cos(a)+part.position.z*Math.sin(a);
         const z=vehicle.position.z+part.position.z*Math.cos(a)-part.position.x*Math.sin(a);
-        box(x,vehicle.position.y+part.position.y,z,part.scale.x,part.scale.y,part.scale.z,part.material.color.getHex(),part.userData.emissive?MAT.light:MAT.steel,a+part.rotation.y,part===hull?"pilot":part.userData.shape||"");
+        box(x,vehicle.position.y+part.position.y,z,part.scale.x,part.scale.y,part.scale.z,part.material.color.getHex(),part.userData.emissive?MAT.light:MAT.steel,a+part.rotation.y,part===hull?"speeder":part.userData.shape||"");
       }
       allFaces.sort((a,b)=>b.depth-a.depth);
       for(const p of allFaces) face(p);

@@ -141,7 +141,9 @@ function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: n
       volume(u+v*w*.07,base+h+3.4,z-3,w*.77,8.3,d*.81,colors[2],MAT.steel,true,false,0,options.roof??"spireCrown");
       for(const door of doors){
         const doorH=door.y-y;
-        volume(face-v*.13,doorH+2.52,door.z,.24,5.04,10.6,0x344653,MAT.steel);
+        if(detailed) volume(face-v*.13,doorH+2.52,door.z,10.6,5.04,.24,0x9aaab0,MAT.steel,
+          false,false,-side*v*Math.PI/2,"bulkheadDoor");
+        else volume(face-v*.13,doorH+2.52,door.z,.24,5.04,10.6,0x344653,MAT.steel);
         volume(face-v*1.86,doorH+5.33,door.z,3.8,.66,13.1,metal,MAT.steel);
         volume(face-v*3.79,doorH+5.33,door.z,.28,.31,12.4,accent,MAT.light);
         if(detailed) volume(face-v*.32,doorH+6.84,door.z,.20,1.72,9.3,0xffffff,MAT.sign+12);

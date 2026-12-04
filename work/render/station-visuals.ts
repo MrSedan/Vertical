@@ -3,6 +3,7 @@ import { materialColor, mrt } from "three/tsl";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import type { AssetLod } from "./lod.ts";
 import { MATERIAL_DURASTEEL } from "./materials.ts";
+import { makeGeometry } from "./shape-geometry.ts";
 import { ringCenter } from "../game/station-decks.ts";
 import type { Position } from "../world/world-types.ts";
 
@@ -13,6 +14,7 @@ type Animated = (now: number) => void;
 type Material = THREE.MeshStandardNodeMaterial | THREE.MeshBasicNodeMaterial;
 
 const tau=Math.PI*2;
+const alongY=new THREE.Vector3(0,1,0);
 const alongZ=new THREE.Vector3(0,0,1);
 const ribs=0x78949d,armor=0x42596a,navy=0x1a2838,white=0xf0f4f8,amber=0xffac43;
 const blue=0x60ccff,green=0x64ffe1,red=0xff5646,yellow=0xeaba4b;
@@ -25,9 +27,9 @@ class StationKit {
 
   constructor(id: string){this.group.name=id;}
 
-  paint(color: number){
-    const key=`paint:${color}`;
-    if(!this.materials.has(key)) this.materials.set(key,new THREE.MeshStandardNodeMaterial({...MATERIAL_DURASTEEL,color}));
+  paint(color: number,vertexColors=false){
+    const key=`paint:${color}:${vertexColors}`;
+    if(!this.materials.has(key)) this.materials.set(key,new THREE.MeshStandardNodeMaterial({...MATERIAL_DURASTEEL,color,vertexColors}));
     return this.materials.get(key)!;
   }
 
@@ -79,6 +81,10 @@ class StationBatch {
 
   box(material: Material,position: Point,[w,h,d]: Point,rotation=0){
     this.add(new THREE.BoxGeometry(w,h,d),material,position,rotation);
+  }
+
+  model(name: string,material: Material,position: Point,[w,h,d]: Point,rotation=0){
+    this.add(makeGeometry(name).clone().scale(w,h,d),material,position,rotation);
   }
 
   cylinder(material: Material,position: Point,top: number,bottom: number,height: number,segments=12){
@@ -154,8 +160,7 @@ function customRing(kit: StationKit,group: THREE.Group,lod: AssetLod){
   }
   if(detail) for(let i=0;i<24;i++){
     const angle=i*tau/24;
-    parts.box(edge,radial(angle,575,183,ringCenter),[38,13,51],angle);
-    parts.box(dark,radial(angle,590,194,ringCenter),[21,13,19],angle);
+    parts.model("ringArmor",kit.paint(0xe0e9ed,true),radial(angle,580,188,ringCenter),[38,23,55],angle);
   }
   parts.finish(group);
 }
@@ -179,11 +184,12 @@ function cargoFrame(kit: StationKit,group: THREE.Group,lod: AssetLod){
       if(i<4) parts.beam(edge,[outer,31,z],[outer,134,z+192],5.5);
       for(const row of [-1,1]){
         const offset=row*38;
-        parts.box(containerPaint[(i+(row+1)/2)%4],[side*417,50,z+offset],[47,34,64]);
+        const tint=(i+(row+1)/2)%4;
         if(detail){
-          for(const rib of [-26,-15,-4,7,18,29]) parts.box(edge,[side*442,50,z+offset+rib],[2,34,2]);
+          const color=containerPaint[tint].color.getHex();
+          parts.model("cargoPod",kit.paint(color,true),[side*417,50,z+offset],[64,34,47],side*Math.PI/2);
           parts.box(containerPaint[(i+2)%4],[side*417,82,z+offset],[47,26,64]);
-        }
+        }else parts.box(containerPaint[tint],[side*417,50,z+offset],[47,34,64]);
       }
     }
     for(const lane of [-1,1]) parts.box(track,[side*416+lane*31,140,-199],[4,4,794]);
@@ -250,7 +256,8 @@ function atmosphereMooring(kit: StationKit,group: THREE.Group,lod: AssetLod){
       parts.box(approach,radial(angle,158,y+4.4),[25,1.2,3],angle);
       if(lod===2) continue;
       parts.beam(edge,radial(angle,110,y+38),radial(angle,179,y+14),6);
-      parts.box(hull,radial(angle,176,y+14),[15,9,31],angle);
+      if(lod===0) parts.model("ringArmor",kit.paint(0xc3d0db,true),radial(angle,176,y+14),[15,9,31],angle);
+      else parts.box(hull,radial(angle,176,y+14),[15,9,31],angle);
       parts.box(approach,radial(angle,189,y+16),[9,2,2],angle);
       if(lod===0) for(const side of [-1,1]){
         const a=angle+side*.12;
@@ -290,8 +297,14 @@ function docking(kit: StationKit,parent: THREE.Group,name: string,x: number,z: n
     const dx=Math.cos(angle),dy=Math.sin(angle);
     const anchor: Point=[dx*(radius+6),dy*(half+5),4];
     const tip: Point=[dx*(radius+1.5),dy*(half+1.5),14];
-    parts.beam(edge,anchor,tip,3.1);
-    if(lod===0) parts.beam(seal,tip,[tip[0]-.9*dx,tip[1]-.9*dy,17.5],2.2);
+    if(lod===0){
+      const start=new THREE.Vector3(...anchor),end=new THREE.Vector3(...tip);
+      const axis=end.clone().sub(start);
+      const geometry=makeGeometry("dockActuator").clone().scale(3.9,axis.length(),3.9);
+      geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(alongY,axis.normalize()));
+      parts.add(geometry,kit.paint(0xe0e9ed,true),start.lerp(end,.5).toArray());
+      parts.beam(seal,tip,[tip[0]-.9*dx,tip[1]-.9*dy,17.5],2.2);
+    }else parts.beam(edge,anchor,tip,3.1);
   }
   for(const sign of [-1,1]){
     const axis=sign*radius*.7;
@@ -481,7 +494,7 @@ function customs(kit: StationKit,w: number,d: number,h: number,isExit: boolean){
     if(isExit){
       parts.box(frame,[sign*1.73,1.63,d/2-.34],[.24,3.26,.3]);
       parts.box(sign<0?clear:hold,[sign*1.66,1.7,d/2-.51],[.085,2.68,.046]);
-      parts.box(door,[sign*.81,1.55,d/2-.36],[1.58,2.96,.21]);
+      parts.model("bulkheadDoor",kit.paint(0xb7c9d6,true),[sign*.81,1.55,d/2-.36],[1.58,2.96,.21]);
     }
   }
   if(isExit){

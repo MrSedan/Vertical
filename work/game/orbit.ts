@@ -455,7 +455,7 @@ function buildOrbitSector(seed: string,cx: number,cz: number){
       add(hatchX,2.4,hatchZ,8.9,4.8,.53,0x526a75,MAT.steel,"bulkhead",heading);
       for(const side of [-1,1]){
         add(hatchX+axisZ*side*1.72+axisX*.27,2.18,hatchZ-axisX*side*1.72+axisZ*.27,
-          3.25,4.05,.26,0x344953,MAT.panel,"bulkhead",heading);
+          3.25,4.05,.26,0x9aaab0,MAT.panel,"bulkheadDoor",heading);
       }
       add(x,5.03,z,9.55,.44,.49,accent,MAT.light,"",heading);
       add(x+axisX*1.03,7.3,z+axisZ*1.03,13.4,3.35,.49,0xffffff,MAT.sign+(stationDeck===undefined?sign:12),"",heading);

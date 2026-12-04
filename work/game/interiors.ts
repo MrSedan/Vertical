@@ -17,7 +17,7 @@ import {
   walkingCamera,
 } from "./play.ts";
 import {
-  camera, cityMist, drawBands, engine, fogTone, grade, hiddenOwner, hullMesh, layerAir, lightLevel, nightSky,
+  camera, cityMist, drawBands, engine, fogTone, grade, hiddenOwner, layerAir, lightLevel, makeGeometry, nightSky,
   origin, removeBand, roomClipCenter, roomClipHeading, roomClipSize,
   vehicle, webgl, gpuEngine,
 } from "../render/render.ts";
@@ -59,7 +59,7 @@ interiorScene.add(new THREE.HemisphereLight(0xebf0f3,0x69717d,1.65));
 const roomLight=new THREE.DirectionalLight(0xffe6bf,1.2);
 roomLight.position.set(-5,12,6);
 interiorScene.add(roomLight);
-const cabinDoorPaint=new THREE.MeshLambertMaterial({color:0x738b98});
+const cabinDoorPaint=new THREE.MeshLambertMaterial({vertexColors:true});
 let interior: Interior | null=null;
 
 function entranceNear(p: Position){
@@ -151,7 +151,7 @@ function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=f
       if(stationVisuals) sector.mesh.add(stationVisuals.group);
       for(const model of workerModels) sector.mesh.add(model.group);
       if(liftDoors) for(let i=0;i<2;i++){
-        const mesh=new THREE.Mesh(hullMesh,cabinDoorPaint);
+        const mesh=new THREE.Mesh(makeGeometry("bulkheadDoor"),cabinDoorPaint);
         mesh.scale.set(1.48,liftDoors.height,.13);
         mesh.visible=false;
         sector.mesh.add(mesh);

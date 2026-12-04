@@ -75,20 +75,21 @@ function buildSupport(add: AddBox,attach: AttachBuilding,seed: string,cx: number
 function buildScrapyard(add: AddBox,seed: string,cx: number,cz: number,detailed: boolean){
   const r=randomFor(seed,cx,cz,"scrapyard");
   const colors=[0x554340,0x685044,0x5d5c51,0x474f4c,0x704d41,0x4e4541];
+  const scrapColors=[0xa18879,0xb19a84,0xada895,0x879995,0xc1917d,0x97857c];
   for(let ix=-1;ix<=1;ix++) for(let iz=-1;iz<=1;iz++){
     const x=ix*143+lerp(-17,17,r()),z=iz*143+lerp(-17,17,r());
     const height=lerp(16,32,r()),width=lerp(121,175,r()),depth=lerp(119,168,r());
     const floor=streetHeight(x,z,CITY_FLOOR,16,null);
     add(x,floor+height/2-2,z,width,height,depth,colors[Math.floor(r()*colors.length)],MAT.concrete,
-      false,false,(r()-.5)*.51,"flare");
+      false,false,(r()-.5)*.51,detailed?"scrapHeap":"flare");
     if(!detailed) continue;
     for(let i=0;i<13;i++){
       const dx=lerp(-.46,.46,r()),dz=lerp(-.46,.46,r());
       const base=height*(.84-Math.max(Math.abs(dx),Math.abs(dz))*.95);
       const h=lerp(1,8,r()),w=lerp(3,19,r()),d=lerp(3,20,r());
-      const shape=["canopy","oct","tank",""][i%4];
+      const shape=["scrapPlating","scrapEngine","scrapTank","scrapCrate"][i%4];
       add(x+width*dx,Math.min(WASTE_LIMIT-2,floor+base+h*.3),z+depth*dz,w,h,d,
-        colors[Math.floor(r()*colors.length)],MAT.steel,false,false,r()*6.28,shape,lerp(-.25,.25,r()));
+        scrapColors[Math.floor(r()*scrapColors.length)],MAT.steel,false,false,r()*6.28,shape,lerp(-.25,.25,r()));
     }
   }
 }

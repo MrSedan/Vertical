@@ -1,0 +1,146 @@
+# Forma uses Z up. Vehicle noses point along -Y (game +Z).
+def oct(w,d,c) = [(-w/2+c,-d/2),(w/2-c,-d/2),(w/2,-d/2+c),(w/2,d/2-c),(w/2-c,d/2),(-w/2+c,d/2),(-w/2,d/2-c),(-w/2,-d/2+c)]
+def chamfered(w,d,h,c) = box(w,d,h) | bevel(all,c)
+def doorSlab(w,h,c,a,b) = extrude2d(oct(w,h,c),a,b) | rot(90,0,0)
+
+# model: speeder
+hull = extrude2d(oct(2.42,4.85,.74),-.32,.15) | bevel(bottom_rim,.18) | bevel(top_rim,.11) | mat("silver", color=(.78,.85,.85))
+hood = extrude2d(oct(1.70,2.1,.37),.12,.28) | bevel(top_rim,.11) | move(0,-1.03,0) | mat("ivory", color=(.94,.92,.79))
+canopy = extrude2d(oct(1.62,2.04,.43),.15,.50) | bevel(top_rim,.21) | move(0,.35,0) | mat("glass", color=(.20,.41,.53))
+sills = box(.23,2.34,.22,at=[(-.95,.36,-.09),(.95,.36,-.09)]) | mat("sill", color=(.35,.49,.56))
+rear = extrude2d(oct(1.49,.55,.13),.04,.29) | move(0,1.5,0) | mat("brass", color=(.82,.50,.23))
+vents = box(.15,.43,.09,at=[(.29*i,1.53,.29) for i in range(-2,3)]) | mat("vents", color=(.23,.29,.34))
+
+# model: shuttle
+keel = extrude2d([(-.38,-2.865),(.38,-2.865),(1.24,-1.46),(1.24,2.26),(.77,2.865),(-.77,2.865),(-1.24,2.26),(-1.24,-1.46)],-.47,.38) | bevel(bottom_rim,.31) | bevel(top_rim,.17) | mat("shell", color=(.83,.87,.88))
+nose = extrude2d([(-.38,-2.62),(.38,-2.62),(.80,-1.83),(.71,-.99),(-.71,-.99),(-.80,-1.83)],.28,.45) | mat("nose", color=(.60,.72,.77))
+bridge = extrude2d(oct(1.41,1.40,.26),.36,.62) | bevel(top_rim,.13) | move(0,-1.45,0) | mat("bridge", color=(.19,.41,.55))
+backbone = chamfered(1.23,1.81,.32,.11) | move(0,.88,.40) | mat("service housing", color=(.64,.72,.77))
+windowStrips = box(.09,2.43,.17,at=[(-1.06,.02,.22),(1.06,.02,.22)]) | mat("window channels", color=(.26,.48,.60))
+_windows = box(.08,.14,.12,at=[(-1.105,-.93+.47*i,.22) for i in range(5)]) | mat("cabin lights", color=(.67,.88,.94))
+starboardWindows = _windows | mirror(x) | mat("cabin lights", color=(.67,.88,.94))
+dockingBand = box(.74,.50,.069,at=(0,-.8,-.35)) | mat("safety orange", color=(.89,.57,.30))
+
+# model: orbitalCourier
+hull = extrude2d([(-.18,-2.785),(.18,-2.785),(1.085,-.25),(.98,2.15),(.47,2.785),(-.47,2.785),(-.98,2.15),(-1.085,-.25)],-.26,.17) | bevel(bottom_rim,.16) | bevel(top_rim,.09) | mat("fuselage", color=(.65,.77,.81))
+_fins = extrude2d([(.57,-.56),(1.46,1.41),(1.33,2.34),(.57,2.06)],-.12,.04) | mat("fin", color=(.69,.75,.80))
+portFin = _fins | mirror(x) | mat("fin", color=(.69,.75,.80))
+bridge = extrude2d(oct(1.30,2.38,.38),.15,.50) | bevel(top_rim,.20) | move(0,-.58,0) | mat("bridge glazing", color=(.19,.40,.52))
+spine = chamfered(.78,1.92,.37,.09) | move(0,1.34,.24) | mat("equipment bay", color=(.45,.57,.65))
+stripe = box(.81,.26,.08,at=(0,1.03,.41)) | mat("identification stripe", color=(.91,.56,.25))
+vents = box(.094,.48,.075,at=[(.16*i,1.55,.425) for i in range(-2,3)]) | mat("vents", color=(.25,.33,.41))
+
+# model: orbitalFreighter
+keel = extrude2d(oct(2.75,6.51,.68),-.64,.22) | bevel(bottom_rim,.30) | bevel(top_rim,.09) | mat("freight keel", color=(.49,.64,.69))
+cargo = chamfered(1.92,2.89,.93,.12) | move(0,.85,.30) | mat("cargo shell", color=(.78,.74,.62))
+collars = box(2.03,.18,1.03,at=[(0,-.20,.30),(0,.80,.30),(0,1.89,.30)]) | bevel(vertical,.075) | mat("load collars", color=(.55,.59,.56))
+bridge = extrude2d(oct(1.62,1.72,.34),.16,.53) | bevel(top_rim,.22) | move(0,-1.98,0) | mat("bridge glazing", color=(.18,.34,.44))
+plates = box(.18,1.60,.53,at=[(-1.30,.98,.12),(1.30,.98,.12)]) | bevel(vertical,.07) | mat("boarding bays", color=(.66,.51,.34))
+_braces = box(.18,.16,.34,at=[(1.40,.5+.28*i,.10) for i in range(4)]) | mat("runners", color=(.36,.42,.42))
+portBraces = _braces | mirror(x) | mat("runners", color=(.36,.42,.42))
+
+# model: speederChassis
+hull = extrude2d([(-.63,-2.38),(.63,-2.38),(1.605,-.98),(1.53,1.36),(.94,2.38),(-.94,2.38),(-1.53,1.36),(-1.605,-.98)],-.42,.25) | bevel(bottom_rim,.22) | bevel(top_rim,.17) | mat("brushed alloy", color=(.67,.76,.81))
+_shoulders = extrude2d([(.91,-1.29),(1.30,-1.26),(1.62,-.51),(1.51,1.29),(1.04,1.88)],-.18,.10) | mat("shoulder", color=(.29,.40,.49))
+portShoulder = _shoulders | mirror(x) | mat("shoulder", color=(.29,.40,.49))
+keel = chamfered(1.30,3.94,.27,.094) | move(0,.06,-.30) | mat("keel", color=(.31,.38,.43))
+nose = extrude2d([(-.54,-2.31),(.54,-2.31),(.80,-1.59),(-.80,-1.59)],.095,.23) | mat("nose trim", color=(.81,.72,.57))
+_fasteners = cyl(.058,.075,segs=5,at=[(1.35,-.73+.30*i,.065) for i in range(2)]) | mat("fasteners", color=(.60,.68,.70))
+portFasteners = _fasteners | mirror(x) | mat("fasteners", color=(.60,.68,.70))
+
+# model: scrapPlating
+fold = loft([(-.49,[(-1.3,-.88),(1.02,-.64),(1.31,.34),(.55,.78),(-.77,1.05),(-1.31,.26)]),(.13,[(-1.28,-.96),(.48,-.80),(1.32,-.02),(.78,.89),(-.70,.96),(-1.33,.16)]),(.39,[(-1.10,-.83),(.60,-.70),(1.07,-.38),(.77,.57),(-.51,.68),(-1.02,.08)])],segs=8) | mat("oxidized plating", color=(.79,.58,.41))
+seam = box(1.42,.15,.13,at=(-.10,.10,.39),rot=(0,-8,-14)) | mat("steel undercoat", color=(.52,.62,.63))
+brackets = box(.29,.83,.31,at=[(-.40,.39,-.07),(.33,.29,-.03)],rot=(8,-4,-15)) | mat("brackets", color=(.41,.45,.43))
+
+# model: scrapEngine
+casing = pipe(.94,.70,2.26,segs=6) | rot(82,12,-14) | mat("torn nacelle", color=(.60,.65,.67))
+flange = pipe(1.04,.78,.22,segs=6) | move(0,0,1.06) | rot(82,12,-14) | mat("hot flange", color=(.95,.68,.41))
+mount = box(.46,.79,1.08,at=(.69,.22,-.58),rot=(8,0,-13)) | mat("engine mount", color=(.45,.50,.52))
+hose = tube([(-.45,-.08,.46),(-.61,-.87,.67),(-.48,-1.21,.33)],r=.10,segs=6) | mat("damaged feed line", color=(.74,.45,.26))
+
+# model: scrapTank
+bottle = revolve([(0,-1.23),(.40,-1.23),(.79,-.61),(.79,.66),(.28,1.17),(0,1.17)],segs=6) | rot(70,-7,11) | mat("weathered tank", color=(.58,.73,.68))
+strap = cyl(.815,.20,segs=6) | move(0,0,-.45) | rot(70,-7,11) | mat("tank strap", color=(.38,.46,.44))
+cap = cyl(.30,.24,segs=6) | move(0,0,1.21) | rot(70,-7,11) | mat("valve cap", color=(.94,.62,.33))
+
+# model: scrapCrate
+body = loft([(-.48,oct(1.71,1.36,.23)),(-.29,oct(2.05,1.53,.28)),(.39,oct(1.68,1.47,.36))],segs=8) | mat("dented case", color=(.78,.62,.43))
+lid = extrude2d([(-.89,-.63),(.65,-.79),(.95,-.30),(.55,.63),(-.64,.71)],.29,.49) | rot(7,-7,13) | mat("twisted lid", color=(.66,.69,.66))
+stiffeners = box(.15,1.05,.20,at=[(-.38,-.03,.49),(.35,.03,.43)],rot=(7,-7,13)) | mat("stiffeners", color=(.44,.47,.42))
+
+# model: bulkheadDoor
+core = doorSlab(1.47,3.15,.07,-.071,.071) | mat("seal", color=(.43,.57,.63))
+_panels = doorSlab(1.34,2.99,.18,.064,.108) | mat("door skin", color=(.83,.91,.94))
+rear = _panels | mirror(y) | mat("door skin", color=(.83,.91,.94))
+_face = extrude2d([(-.52,-.96),(.30,-.96),(.55,-.66),(.55,.82),(.31,1.06),(-.52,1.06)],.105,.123) | rot(90,0,0) | mat("inset", color=(.57,.70,.77))
+rearInset = _face | mirror(y) | mat("inset", color=(.57,.70,.77))
+brace = box(1.17,.029,.21,at=[(0,-.123,-.87),(0,.123,-.87),(0,-.123,1.02),(0,.123,1.02)]) | mat("cross members", color=(.71,.83,.89))
+latches = box(.23,.05,.22,at=[(.38,-.134,.03),(.38,.134,.03)]) | mat("catch", color=(.35,.46,.54))
+indicators = box(.09,.025,.077,at=[(.38,-.164,.03),(.38,.164,.03)]) | mat("amber indicator", color=(1,.69,.28))
+
+# model: dockActuator
+body = revolve([(0,-.49),(.30,-.49),(.43,-.39),(.43,.11),(.34,.22),(.26,.26),(0,.26)],segs=8) | mat("actuator case", color=(.64,.74,.80))
+piston = cyl(.18,.35,segs=8,at=(0,0,.29)) | mat("ram", color=(.86,.91,.93))
+catch = chamfered(.74,.63,.26,.08) | move(0,0,.43) | mat("clamp pad", color=(.47,.58,.66))
+band = cyl(.49,.15,segs=8,at=(0,0,-.34)) | mat("hazard collar", color=(.97,.64,.23))
+guides = box(.15,.18,.60,at=[(-.37,0,-.10),(.37,0,-.10)]) | mat("guide rail", color=(.43,.54,.61))
+
+# model: ringArmor
+base = extrude2d(oct(1.75,2.03,.32),-.50,.27) | bevel(bottom_rim,.14) | bevel(top_rim,.12) | mat("outer frame", color=(.55,.66,.72))
+cover = chamfered(1.15,1.30,.33,.115) | move(0,-.14,.28) | mat("armor cover", color=(.76,.83,.86))
+heatSink = box(.72,1.46,.11,at=(0,0,.45)) | mat("recess", color=(.30,.43,.50))
+ribs = box(.075,1.19,.10,at=[(.141*i,0,.51) for i in range(-2,3)]) | mat("cooling fins", color=(.59,.77,.82))
+
+# model: cargoPod
+shell = chamfered(1.5,2.10,.98,.12) | mat("cargo panel", color=(.92,.88,.79))
+_ends = extrude2d(oct(1.60,1.10,.14),.91,1.09) | rot(90,0,0) | mat("end frame", color=(.64,.71,.72))
+rear = _ends | mirror(y) | mat("end frame", color=(.64,.71,.72))
+ribs = box(1.56,.08,.91,at=[(0,i*.24,0) for i in range(-3,4)]) | mat("rib", color=(.65,.72,.72))
+lock = box(.27,.045,.67,at=(.035,-1.098,0)) | mat("cargo latch", color=(.42,.53,.59))
+marker = box(.36,.032,.15,at=(-.42,-1.095,.20)) | mat("shipping label", color=(1,.77,.34))
+
+# model: towerIntake
+base = revolve([(0,-.50),(.45,-.50),(.50,-.39),(.50,-.24),(.42,-.18),(.42,.34),(.33,.38),(.29,.26),(0,.26)],segs=8) | mat("fan housing", color=(.50,.63,.69))
+throat = pipe(.48,.37,.18,segs=8,at=(0,0,.43)) | mat("rolled intake rim", color=(.77,.84,.83))
+shaft = cyl(.14,.46,segs=8,at=(0,0,.10)) | mat("fan hub", color=(.60,.72,.73))
+slats = box(.069,.17,.38,at=(.41,0,.06)) | radial(8,r=0,axis=z) | mat("vent grilles", color=(.29,.39,.45))
+mounts = box(.19,.13,.31,at=[(-.36,-.32,-.27),(-.36,.32,-.27),(.36,-.32,-.27),(.36,.32,-.27)]) | mat("mounting brackets", color=(.62,.66,.63))
+
+# model: scrapHeap
+mound = loft([(-.50,oct(1.0,1.0,.13)),(-.12,[(-.39,-.47),(.31,-.45),(.48,-.25),(.44,.33),(.19,.46),(-.32,.40),(-.49,.18),(-.46,-.21)]),(.16,[(-.38,-.31),(.06,-.39),(.35,-.18),(.37,.16),(.23,.36),(-.15,.38),(-.36,.22),(-.40,-.12)]),(.36,[(-.21,-.19),(.01,-.22),(.26,-.09),(.22,.13),(.11,.23),(-.12,.21),(-.25,.04),(-.28,-.09)])],segs=8) | mat("rust and slag", color=(.81,.70,.65))
+wrecks = box(.34,.26,.23,at=[(-.10,.05,.326),(.10,-.13,.26)],rot=(8,-5,18)) | mat("buried hulls", color=(.61,.66,.68))
+beams = box(.31,.043,.12,at=[(-.19,.25,.16),(.24,-.20,.23),(-.26,-.20,.12)],rot=(7,16,24)) | mat("exposed beams", color=(.73,.80,.79))
+sheets = box(.22,.17,.036,at=[(.14,.14,.302),(-.16,-.25,.227)],rot=(8,-17,-22)) | mat("bent sheet metal", color=(.90,.73,.60))
+
+# model: courier
+hull = extrude2d([(-.38,-2.36),(.38,-2.36),(.87,-.82),(.92,1.81),(.55,2.36),(-.55,2.36),(-.92,1.81),(-.87,-.82)],-.30,.15) | bevel(bottom_rim,.18) | bevel(top_rim,.09) | mat("painted hull", color=(.85,.89,.86))
+canopy = extrude2d(oct(1.32,1.60,.28),.12,.47) | bevel(top_rim,.21) | move(0,-.55,0) | mat("canopy", color=(.23,.42,.49))
+_pod = extrude2d([(.68,-.10),(1.15,.17),(1.27,1.79),(.91,2.05),(.70,1.88)],-.23,.11) | bevel(top_rim,.075)
+pods = _pod | mirror(x) | mat("engine pods", color=(.48,.57,.60))
+stripes = box(.19,.13,.06,at=[(-.93,1.83,.08),(.93,1.83,.08)]) | mat("orange warning strip", color=(.98,.65,.31))
+
+# model: liner
+hull = extrude2d(oct(2.46,6.17,.72),-.44,.21) | bevel(bottom_rim,.27) | mat("lower deck", color=(.70,.78,.84))
+cabin = extrude2d(oct(2.22,5.25,.56),.15,.62) | bevel(top_rim,.17) | mat("upper deck", color=(.88,.89,.82))
+_streak = box(.10,3.98,.26,at=(1.09,-.05,.31))
+streaks = _streak | mirror(x) | mat("window bands", color=(.24,.44,.55))
+_posts = box(.069,.14,.26,at=[(1.143,-1.69+.55*i,.31) for i in range(7)])
+posts = _posts | mirror(x) | mat("window mullions", color=(.66,.79,.80))
+front = doorSlab(1.18,.32,.11,2.54,2.65) | move(0,0,.32) | mat("pilot glazing", color=(.18,.36,.48))
+service = box(.93,2.05,.132,at=(0,1.01,.625)) | bevel(vertical,.06) | mat("service cover", color=(.58,.65,.68))
+
+# model: freighter
+chassis = extrude2d(oct(2.32,5.67,.42),-.49,.02) | bevel(bottom_rim,.14) | mat("chassis", color=(.55,.65,.65))
+module = chamfered(1.99,2.68,.92,.11) | move(0,.92,.23) | mat("freight module", color=(.85,.76,.58))
+locks = box(2.13,.18,.99,at=[(0,-.25,.23),(0,1.08,.23),(0,2.16,.23)]) | bevel(vertical,.07) | mat("tie-downs", color=(.49,.56,.58))
+bridge = extrude2d(oct(1.59,1.67,.27),-.15,.37) | bevel(top_rim,.19) | move(0,-1.77,0) | mat("cab", color=(.81,.85,.77))
+screen = box(1.24,.32,.21,at=(0,-2.40,.23)) | bevel(vertical,.07) | mat("cab glazing", color=(.20,.39,.45))
+steps = box(.19,.54,.12,at=[(-1.06,-1.68,-.14),(1.06,-1.68,-.14)]) | mat("access steps", color=(.68,.63,.53))
+
+# model: speederNacelle
+housing = extrude2d([(-.35,-1.3),(.28,-1.24),(.48,-.80),(.41,.89),(.20,1.30),(-.39,1.13),(-.48,.46)],-.18,.10) | bevel(top_rim,.069) | bevel(bottom_rim,.06) | mat("nacelle alloy", color=(.52,.62,.68))
+shield = extrude2d(oct(.69,1.24,.17),.095,.19) | bevel(top_rim,.055) | move(0,-.52,0) | mat("heat shield", color=(.87,.85,.75))
+well = chamfered(.60,.95,.12,.041) | move(0,.54,.11) | mat("vent well", color=(.29,.40,.48))
+fins = box(.49,.062,.092,at=[(0,.22+.18*i,.18) for i in range(5)]) | mat("cooling fins", color=(.65,.72,.72))
+stripe = box(.12,.19,.038,at=(0,-.48,.192)) | mat("inspection stripe", color=(.91,.56,.27))

@@ -1,5 +1,6 @@
 import "../assets/street-assets.js";
 import "../assets/modular-assets.js";
+import { environmentModels } from "../assets/environment-models.js";
 import { models } from "../assets/asset-meshes.js";
 import { workwear } from "../assets/workwear.js";
 import {
@@ -289,56 +290,7 @@ defineShaftShape("shaftWall",SHAFT_RADIUS/(2*SHAFT_WALL_RADIUS));
 defineShaftShape("shaftGate",SHAFT_RADIUS/(2*SHAFT_WALL_RADIUS),true);
 defineShaftShape("shaftRail",SHAFT_RADIUS/(2*SHAFT_RAIL_RADIUS),true);
 
-function defineTrafficHull(name: string,sections: [number, number, number, number, number][],windowFaces: number[]){
-  const points=sections.flatMap(([z,w,bottom,shoulder,roof])=>[
-    [-w*.72,bottom,z],[w*.72,bottom,z],[w,shoulder,z],[w*.73,roof,z],[-w*.73,roof,z],[-w,shoulder,z]
-  ]);
-  const count=points.length;
-  const faces=[[5,4,3,2,1,0],[count-6,count-5,count-4,count-3,count-2,count-1]];
-  const paint=[[.46,.54,.56],[.19,.33,.41]];
-  for(let row=0;row<sections.length-1;row++){
-    for(let i=0;i<6;i++){
-      const a=row*6+i,b=row*6+(i+1)%6;
-      faces.push([a,b,b+6,a+6]);
-      paint.push(windowFaces.includes(row) && i>=2 && i<=4?[.18,.36,.45]:
-        i===0?[.35,.44,.49]:i===1 || i===5?[.60,.70,.72]:[1,.94,.87]);
-    }
-  }
-  defineShape(name,points,faces,paint,true);
-}
-defineTrafficHull("courier",[
-  [-.5,.32,-.26,.08,.20],[-.30,.50,-.39,.06,.29],[-.12,.43,-.42,.09,.49],
-  [.15,.34,-.34,.08,.43],[.37,.38,-.24,.02,.15],[.5,.24,-.17,.01,.09]
-],[2,3]);
-defineTrafficHull("speeder",[
-  [-.5,.43,-.32,.10,.26],[-.31,.50,-.48,.13,.42],[-.05,.43,-.47,.11,.50],
-  [.17,.39,-.34,.10,.46],[.36,.41,-.29,.06,.21],[.5,.29,-.19,.02,.12]
-],[2,3]);
-defineTrafficHull("shuttle",[
-  [-.5,.39,-.36,.17,.31],[-.31,.50,-.49,.20,.43],[-.02,.46,-.50,.19,.50],
-  [.21,.37,-.40,.12,.43],[.40,.34,-.30,.06,.28],[.5,.23,-.19,.03,.15]
-],[2,3,4]);
-defineTrafficHull("liner",[
-  [-.5,.36,-.31,.20,.32],[-.40,.47,-.44,.22,.47],[-.20,.50,-.50,.24,.50],
-  [.28,.50,-.46,.24,.49],[.42,.37,-.34,.20,.40],[.5,.29,-.24,.14,.24]
-],[1,2,3,4]);
-defineTrafficHull("freighter",[
-  [-.5,.42,-.32,.19,.27],[-.35,.50,-.50,.32,.50],[.06,.50,-.50,.32,.50],
-  [.24,.40,-.45,.11,.34],[.40,.41,-.39,.10,.31],[.5,.27,-.28,.07,.22]
-],[3]);
-
-defineTrafficHull("pilot",[
-  [-.5,.37,-.30,.11,.22],[-.31,.46,-.45,.16,.34],[-.09,.40,-.41,.20,.50],
-  [.17,.35,-.34,.12,.46],[.35,.45,-.29,.06,.27],[.5,.23,-.15,.02,.14]
-],[2,3]);
-defineTrafficHull("orbitalCourier",[
-  [-.5,.39,-.30,.12,.20],[-.29,.50,-.48,.18,.38],[-.07,.33,-.38,.19,.50],
-  [.24,.27,-.29,.12,.43],[.43,.30,-.20,.07,.25],[.5,.19,-.12,.02,.15]
-],[2,3]);
-defineTrafficHull("orbitalFreighter",[
-  [-.5,.41,-.39,.12,.23],[-.37,.50,-.50,.31,.48],[-.14,.50,-.50,.32,.50],
-  [.16,.43,-.47,.26,.45],[.32,.35,-.39,.08,.27],[.46,.37,-.31,.06,.25],[.5,.29,-.26,.05,.18]
-],[4]);
+for(const [name,[points,faces,paint]] of Object.entries(environmentModels)) defineShape(name,points,faces,paint,true);
 
 export {
   BOX_POINTS, shapes, OCT_EDGE, OCT_DIAGONAL, TERRACE_CROWN, atriumWallDistance,

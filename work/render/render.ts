@@ -15,7 +15,7 @@ import { surfaceVariation } from "./city-streaming.ts";
 import { requiredElement } from "../ui/dom.ts";
 import { loadMatrixComposer, type MatrixComposer } from "./instance-matrices.ts";
 import type { WorldBox } from "../world/world-types.ts";
-import { shapes } from "../world/geometry.ts";
+import { hullMesh, makeGeometry } from "./shape-geometry.ts";
 import { graphics } from "../ui/preferences.ts";
 import { normalWorld, uniform, vec3, vec4 } from "three/tsl";
 import { canyonFogRange, sunDirection } from "./atmosphere.ts";
@@ -37,7 +37,6 @@ const camera = new THREE.PerspectiveCamera(73,1,.46,6800);
 camera.rotation.order = "YXZ";
 const origin = new THREE.Vector3();
 const color = new THREE.Color();
-const hullMesh = new THREE.BoxGeometry(1,1,1);
 const dummy = new THREE.Object3D();
 let composeMatrices: MatrixComposer | undefined;
 const lightLevel={value:0};
@@ -78,37 +77,9 @@ const horizonLight=normalWorld.dot(uniform(sunDirection)).max(0);
 horizonMaterial.colorNode=vec4(vec3(.30,.36,.42).add(horizonLight.mul(vec3(.14,.12,.11))),1);
 const sky=installAtmosphere(scene,texture(orbitTexture,true));
 
-const shapeCache=new Map<string, THREE.BufferGeometry>();
-function makeGeometry(name: string){
-  if(!name) return hullMesh;
-  const cached=shapeCache.get(name);
-  if(cached) return cached;
-  const model=shapes[name], points: number[]=[],normals: number[]=[],tints: number[]=[];
-  model.faces.forEach((face,i)=>{
-    const normal=model.normals[i];
-    const paint=model.paint?.[i]??[1,1,1];
-    const shade=model.paint?.[i] ? .64+Math.max(0,normal[1])*.34+Math.max(0,normal[2])*.14:1;
-    for(let j=1;j<face.length-1;j++){
-      for(const index of [face[0],face[j],face[j+1]]){
-        points.push(...model.points[index]);
-        normals.push(...normal);
-        tints.push(...paint.map(v=>Math.max(.14,v)*shade));
-      }
-    }
-  });
-  const result=new THREE.BufferGeometry();
-  result.setAttribute("position",new THREE.Float32BufferAttribute(points,3));
-  result.setAttribute("normal",new THREE.Float32BufferAttribute(normals,3));
-  result.setAttribute("aTint",new THREE.Float32BufferAttribute(tints,3));
-  result.setAttribute("color",result.attributes.aTint);
-  shapeCache.set(name,result);
-  return result;
-}
-const solidTint=new Float32Array(hullMesh.attributes.position.count*3).fill(1);
-hullMesh.setAttribute("aTint",new THREE.Float32BufferAttribute(solidTint,3));
 const vehicle = new THREE.Group();
 scene.add(vehicle);
-const hull=new THREE.Mesh(makeGeometry("pilot"),new THREE.MeshBasicMaterial({color:0x9caab2,vertexColors:true}));
+const hull=new THREE.Mesh(makeGeometry("speeder"),new THREE.MeshBasicMaterial({color:0x9caab2,vertexColors:true}));
 hull.scale.set(3.1,1.58,4.92);
 vehicle.add(hull);
 for(const s of [-1,1]){

@@ -8,6 +8,7 @@ import { TOP } from "../world/world-constants.ts";
 import { MAT, levelAt, type Sector } from "../world/world.ts";
 import type { Position, WorldBox } from "../world/world-types.ts";
 import { lodForBounds, type AssetLod } from "./lod.ts";
+import { makeGeometry } from "./shape-geometry.ts";
 import { MATERIAL_DURACRETE, MATERIAL_DURASTEEL, MATERIAL_TRANSPARISTEEL } from "./materials.ts";
 
 function stratumAt(y: number){
@@ -180,7 +181,9 @@ function tower(position: Position,box: WorldBox,tone: Finish){
     put(parent,pipeGeometry,rim,-5,h*.5+10,-5,.6,20,.6);
     put(parent,cube,red,0,h*.5+22,0,1.9,1.4,1.9);
   }
-  put(detail,pipeGeometry,brace,10,h*.5+4,0,7.2,8,7.2);
+  const intake=paint(tone.frame);
+  intake.vertexColors=true;
+  put(detail,makeGeometry("towerIntake"),intake,10,h*.5+4,0,7.2,8,7.2);
   put(detail,octagon,rim,-10,h*.5+3,0,7.2,6,7.2);
   const radar=put(detail,dishGeometry,rim,-10,h*.5+9,0,4.7,3.8,4.7);
   const turbine=put(detail,rotorGeometry,rim,10,h*.5+8.1,0,6.3,1,6.3);
