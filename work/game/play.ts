@@ -7,6 +7,7 @@ import { fogDatum } from "../render/atmosphere-nodes.ts";
 import { horizontalCandidates, solidCandidates } from "../world/collision-index.ts";
 import { TERRACE_CROWN, deckProfileContains, streetDeckHeight, streetDeckHole, streetDepth } from "../world/geometry.ts";
 import { stratumAt, updateCityVisuals } from "../render/city-visuals.ts";
+import { sectorsAhead } from "../render/city-streaming.ts";
 import { updateShaftPresentation } from "../render/shaft-presentation.ts";
 import { updateHorizon } from "../render/horizon.ts";
 import { inhabit, worldRadius } from "./inhabitants.ts";
@@ -95,6 +96,7 @@ const storageKey = "vertical-survey-v2";
 let cameraMotion=!matchMedia("(prefers-reduced-motion: reduce)").matches;
 const CELL = 55;
 const sectors = new Map<string, RuntimeSector>();
+const preparedSectors=new Map<string,ReturnType<typeof buildSector>>();
 const keys = new Set<string>();
 let touch = matchMedia("(pointer:coarse)").matches || navigator.maxTouchPoints>0;
 document.documentElement.classList.toggle("touch",touch);
@@ -164,7 +166,8 @@ function installSector(x: number,z: number,detailed: boolean,band: number) {
   const old=sectors.get(key);
   if (old?.detailed===detailed) return;
   if (old) discardSector(old);
-  const data=buildSector(state.seed,x,z,detailed);
+  const data=(detailed?preparedSectors.get(key):undefined)??buildSector(state.seed,x,z,detailed);
+  if(detailed) preparedSectors.delete(key);
   const sector={...data,mesh:renderSector(data)};
   if(webgl) drawCitySector(sector,band);
   sectors.set(key,sector);
@@ -196,12 +199,16 @@ function stream(x: number,y: number,z: number) {
   const sliceChanged=slice!==streamSlice;
   streamSlice=slice;
   const originY=Math.round(y/880)*880;
-  if (cx!==streamX || cz!==streamZ) {
+  const chunkChanged=cx!==streamX || cz!==streamZ;
+  if (chunkChanged) {
     streamX=cx;
     streamZ=cz;
     origin.x=cx*SIZE;
     origin.z=cz*SIZE;
     queue=[];
+    for(const [key,sector] of preparedSectors){
+      if(Math.max(Math.abs(sector.cx-cx),Math.abs(sector.cz-cz))>cityRenderRadius) preparedSectors.delete(key);
+    }
     for (const [key,sector] of sectors) {
       if (Math.max(Math.abs(sector.cx-cx),Math.abs(sector.cz-cz))>worldRadius) {
         discardSector(sector);
@@ -232,6 +239,15 @@ function stream(x: number,y: number,z: number) {
     installSector(tile.x,tile.z,false,next);
     budget--;
     if(performance.now()>=deadline) break;
+  }
+  if(webgl && started && state.flying && !journey && !chunkChanged && !sliceChanged && !queue.length && budget===5){
+    for(const tile of sectorsAhead(x,z,cx,cz)){
+      const key=chunkKey(tile.x,tile.z);
+      if(sectors.get(key)?.detailed || preparedSectors.has(key)) continue;
+      if(preparedSectors.size>=6) preparedSectors.delete(preparedSectors.keys().next().value!);
+      preparedSectors.set(key,buildSector(state.seed,tile.x,tile.z,true));
+      break;
+    }
   }
 }
 function spans(
@@ -871,6 +887,7 @@ function start(reset=false){
     if(previous && !confirm("Начать новый город? Текущая карта и журнал будут заменены.")) return;
     for(const sector of sectors.values()) discardSector(sector);
     sectors.clear();
+    preparedSectors.clear();
     resetOrbit();
     discardRoom();
     resetTransit();

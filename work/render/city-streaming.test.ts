@@ -1,5 +1,5 @@
 import { expect,test } from "bun:test";
-import { moveRenderBoxes, surfaceVariation } from "./city-streaming.ts";
+import { moveRenderBoxes, sectorsAhead, surfaceVariation } from "./city-streaming.ts";
 import type { WorldBox } from "../world/world-types.ts";
 
 test("rebases city render boxes without changing their gameplay records",()=>{
@@ -10,6 +10,13 @@ test("rebases city render boxes without changing their gameplay records",()=>{
   expect(moveRenderBoxes([shell],440,-880)[0]).toEqual({...shell,x:448,z:-868});
   expect(shell.x).toBe(8);
   expect(shell.z).toBe(12);
+});
+
+test("prefetches only the three detailed sectors that enter at the next edge",()=>{
+  expect(sectorsAhead(0,0,0,0)).toEqual([]);
+  expect(sectorsAhead(175,-56,0,0)).toEqual([{x:2,z:0},{x:2,z:-1},{x:2,z:1}]);
+  expect(sectorsAhead(175,-205,0,0)).toEqual([{x:0,z:-2},{x:-1,z:-2},{x:1,z:-2}]);
+  expect(sectorsAhead(-620,907,-1,2)).toEqual([{x:-3,z:2},{x:-3,z:1},{x:-3,z:3}]);
 });
 
 test("the surface texture phase survives a change of city batch origin",()=>{
