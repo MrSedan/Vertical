@@ -209,9 +209,9 @@ function buildCityInteriorVisuals(role: CityInteriorRole,{width,depth,height}: R
   if(role==="concourse") concourse();
   return {group,update(now: number){animation?.update(now);},dispose(){
     animation?.dispose();
+    for(const object of group.children) if(object instanceof THREE.InstancedMesh) object.dispose();
     for(const geometry of geometries) geometry.dispose();
     for(const material of materials) material.dispose();
-    for(const object of group.children) if(object instanceof THREE.InstancedMesh) object.dispose();
   }};
 }
 

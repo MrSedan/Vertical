@@ -126,9 +126,9 @@ function buildShaftVisuals(radius: number,bottom: number,top: number,decks: read
   }
   update(0,false);
   return {group,update,dispose(){
+    for(const object of group.children) if(object instanceof THREE.InstancedMesh) object.dispose();
     for(const geometry of geometries) geometry.dispose();
     for(const material of materials) material.dispose();
-    for(const object of group.children) if(object instanceof THREE.InstancedMesh) object.dispose();
     vapor.dispose();
   }};
 }

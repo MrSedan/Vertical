@@ -1,8 +1,16 @@
 diff --git a/build/three.webgpu.js b/build/three.webgpu.js
-index 188b36cd12ce00624a4e045a533311d5ac7b381e..32cc19ba04bab4607631f9c420d868d00ea7f63b 100644
+index 188b36cd12ce00624a4e045a533311d5ac7b381e..875ebc66c220e241bf7e876f5ac781ebe4dc54f9 100644
 --- a/build/three.webgpu.js
 +++ b/build/three.webgpu.js
-@@ -43929,31 +43929,23 @@ class InstanceNode extends Node {
+@@ -43923,38 +43923,37 @@ class InstanceNode extends Node {
+ 		let instanceMatrixNode = this.instanceMatrixNode;
+ 		let instanceColorNode = this.instanceColorNode;
+ 
+-		const instanceMesh = this.instanceMesh;
++		const instanceMesh = this.instanceMesh || builder.object;
++		const sharedLayout = builder.object === instanceMesh;
+ 
+ 		if ( instanceMatrixNode === null ) {
  
  			const instanceAttribute = instanceMesh.instanceMatrix;
  
@@ -10,7 +18,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..32cc19ba04bab4607631f9c420d868d0
 +			// Use instanced vertex attributes on devices with 16 KB uniform blocks.
  
 -			if ( instanceMesh.count <= 1000 ) {
-+			const buffer = new InstancedInterleavedBuffer( instanceAttribute.array, 16, 1 );
++			const buffer = new InstancedInterleavedBuffer( sharedLayout ? new Float32Array( 16 ) : instanceAttribute.array, 16, 1 );
  
 -				instanceMatrixNode = buffer( instanceAttribute.array, 'mat4', Math.max( instanceMesh.count, 1 ) ).element( instanceIndex );
 +			this.buffer = buffer;
@@ -18,21 +26,11 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..32cc19ba04bab4607631f9c420d868d0
 -			} else {
 -
 -				const buffer = new InstancedInterleavedBuffer( instanceAttribute.array, 16, 1 );
--
++			const bufferFn = instanceAttribute.usage === DynamicDrawUsage ? instancedDynamicBufferAttribute : instancedBufferAttribute;
+ 
 -				this.buffer = buffer;
 -
 -				const bufferFn = instanceAttribute.usage === DynamicDrawUsage ? instancedDynamicBufferAttribute : instancedBufferAttribute;
-+			const bufferFn = instanceAttribute.usage === DynamicDrawUsage ? instancedDynamicBufferAttribute : instancedBufferAttribute;
- 
--				const instanceBuffers = [
--					// F.Signature -> bufferAttribute( array, type, stride, offset )
--					bufferFn( buffer, 'vec4', 16, 0 ),
--					bufferFn( buffer, 'vec4', 16, 4 ),
--					bufferFn( buffer, 'vec4', 16, 8 ),
--					bufferFn( buffer, 'vec4', 16, 12 )
--				];
--
--				instanceMatrixNode = mat4( ...instanceBuffers );
 +			const instanceBuffers = [
 +				// F.Signature -> bufferAttribute( array, type, stride, offset )
 +				bufferFn( buffer, 'vec4', 16, 0 ),
@@ -41,12 +39,66 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..32cc19ba04bab4607631f9c420d868d0
 +				bufferFn( buffer, 'vec4', 16, 12 )
 +			];
  
--			}
-+			instanceMatrixNode = mat4( ...instanceBuffers );
+-				const instanceBuffers = [
+-					// F.Signature -> bufferAttribute( array, type, stride, offset )
+-					bufferFn( buffer, 'vec4', 16, 0 ),
+-					bufferFn( buffer, 'vec4', 16, 4 ),
+-					bufferFn( buffer, 'vec4', 16, 8 ),
+-					bufferFn( buffer, 'vec4', 16, 12 )
+-				];
++			if ( sharedLayout ) {
  
+-				instanceMatrixNode = mat4( ...instanceBuffers );
++				instanceBuffers.forEach( ( node, index ) => { node.instanceAttributeIndex = index; } );
+ 
+ 			}
+ 
++			instanceMatrixNode = mat4( ...instanceBuffers );
++
  			this.instanceMatrixNode = instanceMatrixNode;
  
-@@ -49924,6 +49916,7 @@ class SpriteNodeMaterial extends NodeMaterial {
+ 		}
+@@ -43963,18 +43962,28 @@ class InstanceNode extends Node {
+ 
+ 		if ( instanceColorAttribute && instanceColorNode === null ) {
+ 
+-			const buffer = new InstancedBufferAttribute( instanceColorAttribute.array, 3 );
++			const buffer = new InstancedBufferAttribute( sharedLayout ? new Float32Array( 3 ) : instanceColorAttribute.array, 3 );
+ 
+ 			const bufferFn = instanceColorAttribute.usage === DynamicDrawUsage ? instancedDynamicBufferAttribute : instancedBufferAttribute;
+ 
+ 			this.bufferColor = buffer;
+ 
+-			instanceColorNode = vec3( bufferFn( buffer, 'vec3', 3, 0 ) );
++			const colorAttribute = bufferFn( buffer, 'vec3', 3, 0 );
++			if ( sharedLayout ) colorAttribute.instanceAttributeIndex = 4;
++			instanceColorNode = vec3( colorAttribute );
+ 
+ 			this.instanceColorNode = instanceColorNode;
+ 
+ 		}
+ 
++		if ( sharedLayout ) {
++
++			// A cached layout must not retain its first mesh or update its buffers.
++			this.instanceMesh = null;
++			this.updateType = NodeUpdateType.NONE;
++
++		}
++
+ 		// POSITION
+ 
+ 		const instancePosition = instanceMatrixNode.mul( positionLocal ).xyz;
+@@ -44004,6 +44013,8 @@ class InstanceNode extends Node {
+ 
+ 	update( /*frame*/ ) {
+ 
++		if ( this.instanceMesh === null ) return;
++
+ 		if ( this.instanceMesh.instanceMatrix.usage !== DynamicDrawUsage && this.buffer != null && this.instanceMesh.instanceMatrix.version !== this.buffer.version ) {
+ 
+ 			this.buffer.version = this.instanceMesh.instanceMatrix.version;
+@@ -49924,6 +49935,7 @@ class SpriteNodeMaterial extends NodeMaterial {
  		const modelViewProjection = cameraProjectionMatrix.mul( mvPosition );
  
  		context.vertex = vertex;
@@ -54,7 +106,90 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..32cc19ba04bab4607631f9c420d868d0
  
  		return modelViewProjection;
  
-@@ -50703,7 +50696,7 @@ class RenderObject {
+@@ -50527,6 +50539,31 @@ function getKeys( obj ) {
+ 
+ }
+ 
++const instanceAttributesCache = new WeakMap();
++
++function getRenderInstanceAttributes( object ) {
++
++	const matrix = object.instanceMatrix;
++	let entry = instanceAttributesCache.get( object );
++
++	if ( entry === undefined ) {
++
++		const buffer = new InstancedInterleavedBuffer( matrix.array, 16, 1 );
++		buffer.setUsage( matrix.usage );
++		const attributes = [ 0, 4, 8, 12 ].map( offset => new InterleavedBufferAttribute( buffer, 4, offset ) );
++
++		entry = { buffer, attributes };
++		instanceAttributesCache.set( object, entry );
++
++	}
++
++	entry.buffer.version = matrix.version;
++	entry.buffer.updateRanges = matrix.updateRanges;
++	entry.attributes[ 4 ] = object.instanceColor;
++	return entry.attributes;
++
++}
++
+ class RenderObject {
+ 
+ 	constructor( nodes, geometries, renderer, object, material, scene, camera, lightsNode, renderContext ) {
+@@ -50579,6 +50616,31 @@ class RenderObject {
+ 
+ 		this.material.addEventListener( 'dispose', this.onMaterialDispose );
+ 
++		if ( object.isInstancedMesh ) {
++
++			this.onInstanceDispose = () => {
++
++				const entry = instanceAttributesCache.get( object );
++
++				if ( entry !== undefined ) {
++
++					const attributes = this._geometries.attributes;
++					for ( const attribute of entry.attributes ) {
++
++						if ( attribute ) attributes.delete( attribute );
++
++					}
++
++				}
++
++				this.dispose();
++
++			};
++
++			object.addEventListener( 'dispose', this.onInstanceDispose );
++
++		}
++
+ 	}
+ 
+ 	updateClipping( parent ) {
+@@ -50654,6 +50716,7 @@ class RenderObject {
+ 
+ 	getAttributes() {
+ 
++		const instanceAttributes = this.object.isInstancedMesh ? getRenderInstanceAttributes( this.object ) : null;
+ 		if ( this.attributes !== null ) return this.attributes;
+ 
+ 		const nodeAttributes = this.getNodeBuilderState().nodeAttributes;
+@@ -50664,7 +50727,9 @@ class RenderObject {
+ 
+ 		for ( const nodeAttribute of nodeAttributes ) {
+ 
+-			const attribute = nodeAttribute.node && nodeAttribute.node.attribute ? nodeAttribute.node.attribute : geometry.getAttribute( nodeAttribute.name );
++			const node = nodeAttribute.node;
++			const instanceIndex = node?.instanceAttributeIndex;
++			const attribute = instanceIndex !== undefined ? instanceAttributes[ instanceIndex ] : node?.attribute || geometry.getAttribute( nodeAttribute.name );
+ 
+ 			if ( attribute === undefined ) continue;
+ 
+@@ -50703,7 +50768,7 @@ class RenderObject {
  
  		const index = this.getIndex();
  		const hasIndex = ( index !== null );
@@ -63,19 +198,30 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..32cc19ba04bab4607631f9c420d868d0
  
  		if ( instanceCount === 0 ) return null;
  
-@@ -50869,9 +50862,9 @@ class RenderObject {
+@@ -50869,11 +50934,10 @@ class RenderObject {
  
  		}
  
 -		if ( object.count > 1 ) {
+-
+-			// TODO: https://github.com/mrdoob/three.js/pull/29066#issuecomment-2269400850
 +		if ( object.isInstancedMesh ) {
  
--			// TODO: https://github.com/mrdoob/three.js/pull/29066#issuecomment-2269400850
-+			// Instance node attributes belong to this mesh.
+-			cacheKey += object.uuid + ',';
++			// Cache the shader layout. getAttributes() binds each mesh's own data.
++			cacheKey += object.instanceColor === null ? 'instances,' : 'coloredInstances,';
  
- 			cacheKey += object.uuid + ',';
+ 		}
  
-@@ -66892,7 +66885,7 @@ ${ flowData.code }
+@@ -50912,6 +50976,7 @@ class RenderObject {
+ 	dispose() {
+ 
+ 		this.material.removeEventListener( 'dispose', this.onMaterialDispose );
++		if ( this.onInstanceDispose ) this.object.removeEventListener( 'dispose', this.onInstanceDispose );
+ 
+ 		this.onDispose();
+ 
+@@ -66892,7 +66957,7 @@ ${ flowData.code }
  				const bufferCount = bufferNode.bufferCount;
  
  				const bufferCountSnippet = bufferCount > 0 ? bufferCount : '';
@@ -84,7 +230,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..32cc19ba04bab4607631f9c420d868d0
  
  			} else {
  
-@@ -67435,11 +67428,11 @@ void main() {
+@@ -67435,11 +67500,11 @@ void main() {
  
  			} else if ( type === 'buffer' ) {
  
@@ -99,7 +245,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..32cc19ba04bab4607631f9c420d868d0
  
  				bindings.push( buffer );
  
-@@ -67577,7 +67570,7 @@ class Backend {
+@@ -67577,7 +67642,7 @@ class Backend {
  
  		const { object, geometry } = renderObject;
  
@@ -107,6 +253,80 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..32cc19ba04bab4607631f9c420d868d0
 +		return geometry.isInstancedBufferGeometry ? geometry.instanceCount : ( object.count ?? 1 );
  
  	}
+ 
+@@ -70164,6 +70229,7 @@ class WebGLBackend extends Backend {
+ 		this.utils = new WebGLUtils( this );
+ 
+ 		this.vaoCache = {};
++		this.disposedVaos = new WeakSet();
+ 		this.transformFeedbackCache = {};
+ 		this.discard = false;
+ 		this.trackTimestamp = ( parameters.trackTimestamp === true );
+@@ -70763,7 +70829,7 @@ class WebGLBackend extends Backend {
+ 
+ 		let vaoGPU = renderObject.staticVao;
+ 
+-		if ( vaoGPU === undefined ) {
++		if ( vaoGPU === undefined || this.disposedVaos.has( vaoGPU ) ) {
+ 
+ 			const vaoKey = this._getVaoKey( renderObject.getIndex(), renderObject.getAttributes() );
+ 
+@@ -71370,6 +71436,20 @@ class WebGLBackend extends Backend {
+ 
+ 	destroyAttribute( attribute ) {
+ 
++		const entries = this.get( attribute ).vaoEntries;
++		if ( entries !== undefined ) {
++
++			for ( const entry of entries ) {
++
++				for ( const input of entry.inputs ) input.vaoEntries.delete( entry );
++				delete this.vaoCache[ entry.key ];
++				this.gl.deleteVertexArray( entry.vaoGPU );
++				this.disposedVaos.add( entry.vaoGPU );
++
++			}
++
++		}
++
+ 		this.attributeUtils.destroyAttribute( attribute );
+ 
+ 	}
+@@ -71670,6 +71750,17 @@ class WebGLBackend extends Backend {
+ 
+ 		this.vaoCache[ key ] = vaoGPU;
+ 
++		const inputs = attributes.map( attribute => this.get( attribute ) );
++		if ( index !== null ) inputs.push( this.get( index ) );
++		const entry = { key, vaoGPU, inputs };
++
++		for ( const input of inputs ) {
++
++			if ( input.vaoEntries === undefined ) input.vaoEntries = new Set();
++			input.vaoEntries.add( entry );
++
++		}
++
+ 		return { vaoGPU, staticVao };
+ 
+ 	}
+@@ -73927,7 +74018,7 @@ class WGSLNodeBuilder extends NodeBuilder {
+ 
+ 			} else if ( type === 'buffer' || type === 'storageBuffer' || type === 'indirectStorageBuffer' ) {
+ 
+-				return `NodeBuffer_${ node.id }.${name}`;
++				return `NodeBuffer_${ name }.${name}`;
+ 
+ 			} else {
+ 
+@@ -74618,7 +74709,7 @@ ${ flowData.code }
+ 				const bufferSnippet = `\t${ uniform.name } : array< ${ bufferTypeSnippet }${ bufferCountSnippet } >\n`;
+ 				const bufferAccessMode = bufferNode.isStorageBufferNode ? `storage, ${ this.getStorageAccess( bufferNode ) }` : 'uniform';
+ 
+-				bufferSnippets.push( this._getWGSLStructBinding( 'NodeBuffer_' + bufferNode.id, bufferSnippet, bufferAccessMode, uniformIndexes.binding ++, uniformIndexes.group ) );
++				bufferSnippets.push( this._getWGSLStructBinding( 'NodeBuffer_' + uniform.name, bufferSnippet, bufferAccessMode, uniformIndexes.binding ++, uniformIndexes.group ) );
+ 
+ 			} else {
  
 diff --git a/examples/jsm/csm/CSMFrustum.js b/examples/jsm/csm/CSMFrustum.js
 index cd5268d0cdd9355a13cb6c298fc9b577b1fd93ce..960c2bd0d298cf832b5819c5c54794715cc52653 100644
@@ -175,7 +395,7 @@ index f17fb97dbeaa97d8301db38d7a6edea3a44aa03a..05bf201f2bbdca4418be48ad59198c07
  		return modelViewProjection;
  
 diff --git a/src/nodes/accessors/InstanceNode.js b/src/nodes/accessors/InstanceNode.js
-index e338027b2bd7929c548a0a171932cf64e2761045..be77e03fb1030cbc2986855a4c3c4d0fa980dd2b 100644
+index e338027b2bd7929c548a0a171932cf64e2761045..83f274cf7b485630277efab47879b38a2f446e0b 100644
 --- a/src/nodes/accessors/InstanceNode.js
 +++ b/src/nodes/accessors/InstanceNode.js
 @@ -5,8 +5,6 @@ import { normalLocal, transformNormal } from './Normal.js';
@@ -187,7 +407,15 @@ index e338027b2bd7929c548a0a171932cf64e2761045..be77e03fb1030cbc2986855a4c3c4d0f
  
  import { InstancedInterleavedBuffer } from '../../core/InstancedInterleavedBuffer.js';
  import { InstancedBufferAttribute } from '../../core/InstancedBufferAttribute.js';
-@@ -48,31 +46,23 @@ class InstanceNode extends Node {
+@@ -42,38 +40,37 @@ class InstanceNode extends Node {
+ 		let instanceMatrixNode = this.instanceMatrixNode;
+ 		let instanceColorNode = this.instanceColorNode;
+ 
+-		const instanceMesh = this.instanceMesh;
++		const instanceMesh = this.instanceMesh || builder.object;
++		const sharedLayout = builder.object === instanceMesh;
+ 
+ 		if ( instanceMatrixNode === null ) {
  
  			const instanceAttribute = instanceMesh.instanceMatrix;
  
@@ -195,7 +423,7 @@ index e338027b2bd7929c548a0a171932cf64e2761045..be77e03fb1030cbc2986855a4c3c4d0f
 +			// Use instanced vertex attributes on devices with 16 KB uniform blocks.
  
 -			if ( instanceMesh.count <= 1000 ) {
-+			const buffer = new InstancedInterleavedBuffer( instanceAttribute.array, 16, 1 );
++			const buffer = new InstancedInterleavedBuffer( sharedLayout ? new Float32Array( 16 ) : instanceAttribute.array, 16, 1 );
  
 -				instanceMatrixNode = buffer( instanceAttribute.array, 'mat4', Math.max( instanceMesh.count, 1 ) ).element( instanceIndex );
 +			this.buffer = buffer;
@@ -213,7 +441,8 @@ index e338027b2bd7929c548a0a171932cf64e2761045..be77e03fb1030cbc2986855a4c3c4d0f
 +			];
  
 -				this.buffer = buffer;
--
++			if ( sharedLayout ) {
+ 
 -				const bufferFn = instanceAttribute.usage === DynamicDrawUsage ? instancedDynamicBufferAttribute : instancedBufferAttribute;
 -
 -				const instanceBuffers = [
@@ -225,17 +454,149 @@ index e338027b2bd7929c548a0a171932cf64e2761045..be77e03fb1030cbc2986855a4c3c4d0f
 -				];
 -
 -				instanceMatrixNode = mat4( ...instanceBuffers );
--
--			}
-+			instanceMatrixNode = mat4( ...instanceBuffers );
++				instanceBuffers.forEach( ( node, index ) => { node.instanceAttributeIndex = index; } );
  
+ 			}
+ 
++			instanceMatrixNode = mat4( ...instanceBuffers );
++
  			this.instanceMatrixNode = instanceMatrixNode;
  
+ 		}
+@@ -82,18 +79,28 @@ class InstanceNode extends Node {
+ 
+ 		if ( instanceColorAttribute && instanceColorNode === null ) {
+ 
+-			const buffer = new InstancedBufferAttribute( instanceColorAttribute.array, 3 );
++			const buffer = new InstancedBufferAttribute( sharedLayout ? new Float32Array( 3 ) : instanceColorAttribute.array, 3 );
+ 
+ 			const bufferFn = instanceColorAttribute.usage === DynamicDrawUsage ? instancedDynamicBufferAttribute : instancedBufferAttribute;
+ 
+ 			this.bufferColor = buffer;
+ 
+-			instanceColorNode = vec3( bufferFn( buffer, 'vec3', 3, 0 ) );
++			const colorAttribute = bufferFn( buffer, 'vec3', 3, 0 );
++			if ( sharedLayout ) colorAttribute.instanceAttributeIndex = 4;
++			instanceColorNode = vec3( colorAttribute );
+ 
+ 			this.instanceColorNode = instanceColorNode;
+ 
+ 		}
+ 
++		if ( sharedLayout ) {
++
++			// A cached layout must not retain its first mesh or update its buffers.
++			this.instanceMesh = null;
++			this.updateType = NodeUpdateType.NONE;
++
++		}
++
+ 		// POSITION
+ 
+ 		const instancePosition = instanceMatrixNode.mul( positionLocal ).xyz;
+@@ -123,6 +130,8 @@ class InstanceNode extends Node {
+ 
+ 	update( /*frame*/ ) {
+ 
++		if ( this.instanceMesh === null ) return;
++
+ 		if ( this.instanceMesh.instanceMatrix.usage !== DynamicDrawUsage && this.buffer != null && this.instanceMesh.instanceMatrix.version !== this.buffer.version ) {
+ 
+ 			this.buffer.version = this.instanceMesh.instanceMatrix.version;
 diff --git a/src/renderers/common/RenderObject.js b/src/renderers/common/RenderObject.js
-index 987f59181039e3c0b3c809515a8562dcfde1b3bc..24fcecbb3b5cec93ad62c538b1243f24518b38cb 100644
+index 987f59181039e3c0b3c809515a8562dcfde1b3bc..f33ca95cc73e5fd5df934024224164e86d376294 100644
 --- a/src/renderers/common/RenderObject.js
 +++ b/src/renderers/common/RenderObject.js
-@@ -213,7 +213,7 @@ export default class RenderObject {
+@@ -1,3 +1,5 @@
++import { InstancedInterleavedBuffer } from '../../core/InstancedInterleavedBuffer.js';
++import { InterleavedBufferAttribute } from '../../core/InterleavedBufferAttribute.js';
+ import { hashString } from '../../nodes/core/NodeUtils.js';
+ import ClippingContext from './ClippingContext.js';
+ 
+@@ -37,6 +39,31 @@ function getKeys( obj ) {
+ 
+ }
+ 
++const instanceAttributesCache = new WeakMap();
++
++function getRenderInstanceAttributes( object ) {
++
++	const matrix = object.instanceMatrix;
++	let entry = instanceAttributesCache.get( object );
++
++	if ( entry === undefined ) {
++
++		const buffer = new InstancedInterleavedBuffer( matrix.array, 16, 1 );
++		buffer.setUsage( matrix.usage );
++		const attributes = [ 0, 4, 8, 12 ].map( offset => new InterleavedBufferAttribute( buffer, 4, offset ) );
++
++		entry = { buffer, attributes };
++		instanceAttributesCache.set( object, entry );
++
++	}
++
++	entry.buffer.version = matrix.version;
++	entry.buffer.updateRanges = matrix.updateRanges;
++	entry.attributes[ 4 ] = object.instanceColor;
++	return entry.attributes;
++
++}
++
+ export default class RenderObject {
+ 
+ 	constructor( nodes, geometries, renderer, object, material, scene, camera, lightsNode, renderContext ) {
+@@ -89,6 +116,31 @@ export default class RenderObject {
+ 
+ 		this.material.addEventListener( 'dispose', this.onMaterialDispose );
+ 
++		if ( object.isInstancedMesh ) {
++
++			this.onInstanceDispose = () => {
++
++				const entry = instanceAttributesCache.get( object );
++
++				if ( entry !== undefined ) {
++
++					const attributes = this._geometries.attributes;
++					for ( const attribute of entry.attributes ) {
++
++						if ( attribute ) attributes.delete( attribute );
++
++					}
++
++				}
++
++				this.dispose();
++
++			};
++
++			object.addEventListener( 'dispose', this.onInstanceDispose );
++
++		}
++
+ 	}
+ 
+ 	updateClipping( parent ) {
+@@ -164,6 +216,7 @@ export default class RenderObject {
+ 
+ 	getAttributes() {
+ 
++		const instanceAttributes = this.object.isInstancedMesh ? getRenderInstanceAttributes( this.object ) : null;
+ 		if ( this.attributes !== null ) return this.attributes;
+ 
+ 		const nodeAttributes = this.getNodeBuilderState().nodeAttributes;
+@@ -174,7 +227,9 @@ export default class RenderObject {
+ 
+ 		for ( const nodeAttribute of nodeAttributes ) {
+ 
+-			const attribute = nodeAttribute.node && nodeAttribute.node.attribute ? nodeAttribute.node.attribute : geometry.getAttribute( nodeAttribute.name );
++			const node = nodeAttribute.node;
++			const instanceIndex = node?.instanceAttributeIndex;
++			const attribute = instanceIndex !== undefined ? instanceAttributes[ instanceIndex ] : node?.attribute || geometry.getAttribute( nodeAttribute.name );
+ 
+ 			if ( attribute === undefined ) continue;
+ 
+@@ -213,7 +268,7 @@ export default class RenderObject {
  
  		const index = this.getIndex();
  		const hasIndex = ( index !== null );
@@ -244,18 +605,89 @@ index 987f59181039e3c0b3c809515a8562dcfde1b3bc..24fcecbb3b5cec93ad62c538b1243f24
  
  		if ( instanceCount === 0 ) return null;
  
-@@ -379,9 +379,9 @@ export default class RenderObject {
+@@ -379,11 +434,10 @@ export default class RenderObject {
  
  		}
  
 -		if ( object.count > 1 ) {
+-
+-			// TODO: https://github.com/mrdoob/three.js/pull/29066#issuecomment-2269400850
 +		if ( object.isInstancedMesh ) {
  
--			// TODO: https://github.com/mrdoob/three.js/pull/29066#issuecomment-2269400850
-+			// Instance node attributes belong to this mesh.
+-			cacheKey += object.uuid + ',';
++			// Cache the shader layout. getAttributes() binds each mesh's own data.
++			cacheKey += object.instanceColor === null ? 'instances,' : 'coloredInstances,';
  
- 			cacheKey += object.uuid + ',';
+ 		}
  
+@@ -422,6 +476,7 @@ export default class RenderObject {
+ 	dispose() {
+ 
+ 		this.material.removeEventListener( 'dispose', this.onMaterialDispose );
++		if ( this.onInstanceDispose ) this.object.removeEventListener( 'dispose', this.onInstanceDispose );
+ 
+ 		this.onDispose();
+ 
+diff --git a/src/renderers/webgl-fallback/WebGLBackend.js b/src/renderers/webgl-fallback/WebGLBackend.js
+index 697204bf57deaf426d9d66891bae3e3c4fb1f393..102196bdb955921bbbfe05746099593775c93f49 100644
+--- a/src/renderers/webgl-fallback/WebGLBackend.js
++++ b/src/renderers/webgl-fallback/WebGLBackend.js
+@@ -67,6 +67,7 @@ class WebGLBackend extends Backend {
+ 		this.utils = new WebGLUtils( this );
+ 
+ 		this.vaoCache = {};
++		this.disposedVaos = new WeakSet();
+ 		this.transformFeedbackCache = {};
+ 		this.discard = false;
+ 		this.trackTimestamp = ( parameters.trackTimestamp === true );
+@@ -666,7 +667,7 @@ class WebGLBackend extends Backend {
+ 
+ 		let vaoGPU = renderObject.staticVao;
+ 
+-		if ( vaoGPU === undefined ) {
++		if ( vaoGPU === undefined || this.disposedVaos.has( vaoGPU ) ) {
+ 
+ 			const vaoKey = this._getVaoKey( renderObject.getIndex(), renderObject.getAttributes() );
+ 
+@@ -1273,6 +1274,20 @@ class WebGLBackend extends Backend {
+ 
+ 	destroyAttribute( attribute ) {
+ 
++		const entries = this.get( attribute ).vaoEntries;
++		if ( entries !== undefined ) {
++
++			for ( const entry of entries ) {
++
++				for ( const input of entry.inputs ) input.vaoEntries.delete( entry );
++				delete this.vaoCache[ entry.key ];
++				this.gl.deleteVertexArray( entry.vaoGPU );
++				this.disposedVaos.add( entry.vaoGPU );
++
++			}
++
++		}
++
+ 		this.attributeUtils.destroyAttribute( attribute );
+ 
+ 	}
+@@ -1573,6 +1588,17 @@ class WebGLBackend extends Backend {
+ 
+ 		this.vaoCache[ key ] = vaoGPU;
+ 
++		const inputs = attributes.map( attribute => this.get( attribute ) );
++		if ( index !== null ) inputs.push( this.get( index ) );
++		const entry = { key, vaoGPU, inputs };
++
++		for ( const input of inputs ) {
++
++			if ( input.vaoEntries === undefined ) input.vaoEntries = new Set();
++			input.vaoEntries.add( entry );
++
++		}
++
+ 		return { vaoGPU, staticVao };
+ 
+ 	}
 diff --git a/src/renderers/webgl-fallback/nodes/GLSLNodeBuilder.js b/src/renderers/webgl-fallback/nodes/GLSLNodeBuilder.js
 index 01e14f964bc7bfc669a67f39b269a97b9214033c..e62540e2f3ba35f0c3b0d730e989094cb98a9a92 100644
 --- a/src/renderers/webgl-fallback/nodes/GLSLNodeBuilder.js
@@ -283,4 +715,26 @@ index 01e14f964bc7bfc669a67f39b269a97b9214033c..e62540e2f3ba35f0c3b0d730e989094c
 +				buffer.name = uniformNode.bufferName;
  
  				bindings.push( buffer );
+ 
+diff --git a/src/renderers/webgpu/nodes/WGSLNodeBuilder.js b/src/renderers/webgpu/nodes/WGSLNodeBuilder.js
+index aec75e74d231ec63a48e963624e59316f37822c3..1481614b6be95d8d841b7b1c960713a2eb208046 100644
+--- a/src/renderers/webgpu/nodes/WGSLNodeBuilder.js
++++ b/src/renderers/webgpu/nodes/WGSLNodeBuilder.js
+@@ -377,7 +377,7 @@ class WGSLNodeBuilder extends NodeBuilder {
+ 
+ 			} else if ( type === 'buffer' || type === 'storageBuffer' || type === 'indirectStorageBuffer' ) {
+ 
+-				return `NodeBuffer_${ node.id }.${name}`;
++				return `NodeBuffer_${ name }.${name}`;
+ 
+ 			} else {
+ 
+@@ -1068,7 +1068,7 @@ ${ flowData.code }
+ 				const bufferSnippet = `\t${ uniform.name } : array< ${ bufferTypeSnippet }${ bufferCountSnippet } >\n`;
+ 				const bufferAccessMode = bufferNode.isStorageBufferNode ? `storage, ${ this.getStorageAccess( bufferNode ) }` : 'uniform';
+ 
+-				bufferSnippets.push( this._getWGSLStructBinding( 'NodeBuffer_' + bufferNode.id, bufferSnippet, bufferAccessMode, uniformIndexes.binding ++, uniformIndexes.group ) );
++				bufferSnippets.push( this._getWGSLStructBinding( 'NodeBuffer_' + uniform.name, bufferSnippet, bufferAccessMode, uniformIndexes.binding ++, uniformIndexes.group ) );
+ 
+ 			} else {
  
