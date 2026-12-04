@@ -25,7 +25,7 @@ const tones={
   underworld:{frame:0x685044,brace:0x40342e,light:0xff9520},
 };
 type Finish=typeof tones.surface;
-type VisualAsset={position:Position;bounds:THREE.Box3;group:THREE.Group;tick:(now:number)=>void;dispose:()=>void};
+type VisualAsset={position:Position;bounds:THREE.Box3;group:THREE.Group;exhaust?:THREE.Object3D;tick:(now:number)=>void;dispose:()=>void};
 
 const cube=new THREE.BoxGeometry(),octagon=new THREE.CylinderGeometry(.5,.5,1,8,1,false,Math.PI/8);
 const dishGeometry=new THREE.SphereGeometry(1,12,6,0,Math.PI*2,0,Math.PI*.34);
@@ -33,6 +33,7 @@ const pipeGeometry=new THREE.CylinderGeometry(.5,.5,1,7);
 const spireGeometry=new THREE.ConeGeometry(.5,1,8);
 const rotorGeometry=new THREE.BoxGeometry(.8,.09,.16);
 const labelGeometry=new THREE.PlaneGeometry(1,1);
+const vaporGeometry=new THREE.SphereGeometry(1,6,4);
 const dummy=new THREE.Object3D();
 const vector=new THREE.Vector3(),axis=new THREE.Vector3(0,1,0);
 const loader=new THREE.TextureLoader();
@@ -189,18 +190,41 @@ function tower(position: Position,box: WorldBox,tone: Finish){
   sign.emissive.setHex(0x9e7854);
   sign.emissiveMap=sign.map;
   put(detail,labelGeometry,sign,0,-h*.29,d*.46,Math.min(w*.42,13),3.7,1);
-  const shimmer=new THREE.MeshBasicMaterial({color:0xb8c9d5,transparent:true,opacity:.10,depthWrite:false});
-  const exhaust=put(detail,spireGeometry,shimmer,10,h*.5+13,0,4.4,8.5,4.4);
+  const vaporMaterial=stratumAt(position.y)==="industrial"
+    ?new THREE.MeshBasicMaterial({color:0xb8c9d5,transparent:true,opacity:.04,depthWrite:false}):null;
+  const vapor=vaporMaterial?new THREE.InstancedMesh(vaporGeometry,vaporMaterial,8):null;
+  if(vapor){
+    vapor.name="Industrial exhaust";
+    vapor.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    vapor.boundingSphere=new THREE.Sphere(new THREE.Vector3(10,h*.5+14,0),12);
+    detail.add(vapor);
+  }
   const kit=finish(now=>{
     red.emissiveIntensity=now%1<.14?5.4:.38;
     radar.rotation.set(.65,now*.51,0);
     turbine.rotation.y=now*12;
     blades.rotation.y=now*12+Math.PI/2;
-    exhaust.position.y=h*.5+14+Math.sin(now*3)*1.5;
-    exhaust.scale.x=exhaust.scale.z=4.4+Math.sin(now*4)*1.3;
+    if(vapor && detail.visible){
+      dummy.rotation.set(0,0,0);
+      for(let index=0;index<vapor.count;index++){
+        const age=(now*.32+index/vapor.count)%1,angle=2.4*index+now*.36;
+        dummy.position.set(10+Math.cos(angle)*age*2.7,h*.5+8+age*12,Math.sin(angle)*age*2.7);
+        dummy.scale.set(.4+age*2,.7+age*2.5,.4+age*2);
+        dummy.updateMatrix();
+        vapor.setMatrixAt(index,dummy.matrix);
+      }
+      vapor.instanceMatrix.needsUpdate=true;
+    }
   });
+  if(vapor){
+    const emitter=new THREE.Object3D();
+    emitter.name="Industrial heat source";
+    emitter.position.set(10,h*.5+13,0);
+    detail.add(emitter);
+    kit.exhaust=emitter;
+  }
   const dispose=kit.dispose;
-  kit.dispose=()=>{dispose();field.dispose();shimmer.dispose();};
+  kit.dispose=()=>{dispose();field.dispose();vapor?.dispose();vaporMaterial?.dispose();};
   return kit;
 }
 
@@ -277,9 +301,11 @@ function bridge(position: Position,box: WorldBox,tone: Finish,enclosed: boolean)
 }
 
 const active=new Map<string,{sector:Sector;assets:VisualAsset[]}>();
+const exhaustPosition=new THREE.Vector3();
 function updateCityVisuals(scene: THREE.Scene,sectors: Iterable<[string,Sector]>,view: Position,
     origin: Position,elapsed: number,visible: boolean){
   const keep=new Set<string>();
+  const exhausts: {source:THREE.Object3D;distance:number}[]=[];
   const band=levelAt(view.y);
   if(visible) for(const [key,sector] of sectors){
     if(Math.hypot(view.x-sector.ox,view.z-sector.oz)>960) continue;
@@ -318,12 +344,18 @@ function updateCityVisuals(scene: THREE.Scene,sectors: Iterable<[string,Sector]>
       group.position.set(asset.position.x-origin.x,asset.position.y-origin.y,asset.position.z-origin.z);
       group.userData.lods.forEach((nodes: THREE.Group,index: number)=>{nodes.visible=lod===index;});
       if(lod<2) asset.tick(elapsed);
+      if(lod===0 && asset.exhaust){
+        const point=asset.exhaust.getWorldPosition(exhaustPosition);
+        const distance=Math.hypot(point.x+origin.x-view.x,point.y+origin.y-view.y,point.z+origin.z-view.z);
+        if(distance<250) exhausts.push({source:asset.exhaust,distance});
+      }
     }
   }
   for(const [id,entry] of active) if(!keep.has(id)){
     entry.assets.forEach(asset=>asset.dispose());
     active.delete(id);
   }
+  return exhausts.sort((a,b)=>a.distance-b.distance).slice(0,2).map(exhaust=>exhaust.source);
 }
 
 export { stratumAt, towerTierHeights, updateCityVisuals };

@@ -1,7 +1,7 @@
 import ambienceUrl from "../assets/ambience.ogg" with { type: "file" };
 import * as THREE from "three/webgpu";
 import { requiredElement as $ } from "../ui/dom.ts";
-import { present, renderLinear, updateLighting, updateSpeederHeat } from "../render/effects.ts";
+import { present, renderLinear, updateHeatSources, updateLighting } from "../render/effects.ts";
 import { canyonFogOrigin } from "../render/atmosphere.ts";
 import { fogDatum } from "../render/atmosphere-nodes.ts";
 import { horizontalCandidates, solidCandidates } from "../world/collision-index.ts";
@@ -1062,14 +1062,14 @@ function renderExterior(p: Position,dt: number,now: number,ride: Ride | null=nul
   const showWaypoints=started && !interior && !ride;
   updateWaypoints(camera,origin,p,showWaypoints?dockWaypoint:null,showWaypoints?shaftWaypoint:null,dt);
   if(gpuEngine){
-    updateCityVisuals(scene,sectors,p,origin,elapsed,!orbitViewActive && !interior);
+    const exhausts=updateCityVisuals(scene,sectors,p,origin,elapsed,!orbitViewActive && !interior);
     updateShaftPresentation(state.seed,p,now,ride && journey?.kind==="hyper"?ride:null);
     updateLighting(gpuEngine,scene,camera,daylight*day,spaceMix.value,origin);
     const moving=started && state.flying && !ride && !interior && vehicle.visible;
     const acceleration=moving?clamp((flySpeed-previousSpeederSpeed)/Math.max(.001,dt)/36,0,1):0;
     previousSpeederSpeed=flySpeed;
     speeder?.update(elapsed,acceleration);
-    updateSpeederHeat(speeder?.emitters??[],camera,elapsed,moving?1-clamp(flySpeed/22,0,1):0);
+    updateHeatSources(speeder?.emitters??[],exhausts,camera,elapsed,moving?1-clamp(flySpeed/22,0,1):0);
     renderLinear(gpuEngine,scene,camera,true);
     if(!interior) present(gpuEngine);
   }else engine?.render(scene,camera);

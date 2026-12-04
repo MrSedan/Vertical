@@ -26,7 +26,7 @@ const bufferSize=new THREE.Vector2();
 const shadowFar=SHADOW_SPLITS.at(-1)!;
 const uniforms={
   rays:uniform(0),ssr:uniform(0),sunScreen:uniform(new THREE.Vector2()),worldUp:uniform(new THREE.Vector3()),
-  shimmerTime:uniform(0),speederHeat:[uniform(new THREE.Vector4()),uniform(new THREE.Vector4())],
+  shimmerTime:uniform(0),heatSources:Array.from({length:4},()=>uniform(new THREE.Vector4())),
 };
 const kernel=uniformArray(Array.from({length:AO_SAMPLES},(_,index)=>{
   const progress=(index+.5)/AO_SAMPLES;
@@ -160,10 +160,11 @@ function buildPipeline(renderer: WebGPURenderer,camera: THREE.PerspectiveCamera)
     const corner=screenUV.sub(.5).mul(2);
     const aberration=corner.mul(CORNER_OFFSET/Math.SQRT2).mul(corner.dot(corner).mul(.5));
     const distorted=screenUV.toVar();
-    for(const emitter of uniforms.speederHeat){
+    for(const [index,emitter] of uniforms.heatSources.entries()){
+      const size=index<2?.72:7.6;
       If(emitter.w.greaterThan(0),()=>{
         const delta=screenUV.sub(emitter.xy);
-        const radius=float(.72).div(emitter.z).clamp(.015,.09);
+        const radius=float(size).div(emitter.z).clamp(.015,.09);
         const distance=delta.mul(vec2(1.7,1)).length();
         const edge=smoothstep(radius.mul(.35),radius,distance).oneMinus();
         const depthMask=viewZ(screenUV).negate().greaterThan(emitter.z.sub(.8)).select(1,0);
@@ -327,11 +328,13 @@ function present(renderer: WebGPURenderer){
 
 const emitterPoint=new THREE.Vector3(),emitterView=new THREE.Vector3();
 
-function updateSpeederHeat(points: readonly THREE.Object3D[],camera: THREE.PerspectiveCamera,seconds: number,strength: number){
+function updateHeatSources(vehicle: readonly THREE.Object3D[],towers: readonly THREE.Object3D[],
+    camera: THREE.PerspectiveCamera,seconds: number,hover: number){
   uniforms.shimmerTime.value=seconds;
   camera.updateMatrixWorld();
-  uniforms.speederHeat.forEach((uniform,index)=>{
-    const emitter=points[index];
+  uniforms.heatSources.forEach((uniform,index)=>{
+    const emitter=index<2?vehicle[index]:towers[index-2];
+    const strength=index<2?hover:.75;
     if(!strength || !emitter){uniform.value.w=0;return;}
     emitter.getWorldPosition(emitterPoint);
     const depth=-emitterView.copy(emitterPoint).applyMatrix4(camera.matrixWorldInverse).z;
@@ -340,4 +343,4 @@ function updateSpeederHeat(points: readonly THREE.Object3D[],camera: THREE.Persp
   });
 }
 
-export { present, renderLinear, updateLighting, updateSpeederHeat };
+export { present, renderLinear, updateHeatSources, updateLighting };
