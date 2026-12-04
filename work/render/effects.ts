@@ -116,7 +116,8 @@ function buildPipeline(renderer: WebGPURenderer,camera: THREE.PerspectiveCamera)
     const visibility=float(1).toVar();
     If(z.lessThan(-.46).and(z.greaterThan(-155)),()=>{
       const center=viewPosition(screenUV,z).toVar();
-      const direction=normal.uv(screenUV).rgb.mul(2).sub(1).normalize().toVar();
+      // Use explicit LOD when the shader samples inside a per-pixel branch.
+      const direction=texture(hdr.textures[2],screenUV,0).rgb.mul(2).sub(1).normalize().toVar();
       const angle=hash(screenUV.dot(vec2(9178,4219))).mul(Math.PI*2);
       const axis=vec3(angle.cos(),angle.sin(),.3);
       const tangent=axis.sub(direction.mul(axis.dot(direction))).normalize();
@@ -191,7 +192,7 @@ function buildPipeline(renderer: WebGPURenderer,camera: THREE.PerspectiveCamera)
           const delta=viewZ(uv).sub(query.z);
           If(picked.lessThan(.5).and(delta.greaterThan(.05)).and(delta.lessThan(2))
             .and(uv.x.greaterThan(.01)).and(uv.x.lessThan(.99)).and(uv.y.greaterThan(.01)).and(uv.y.lessThan(.99)),()=>{
-            final.assign(final.mix(color.uv(uv).rgb,smoothstep(0,29,distance).oneMinus().mul(.23)));
+            final.assign(final.mix(texture(hdr.textures[0],uv,0).rgb,smoothstep(0,29,distance).oneMinus().mul(.23)));
             picked.assign(1);
           });
         });
