@@ -241,27 +241,33 @@ function bridge(position: Position,box: WorldBox,tone: Finish,enclosed: boolean)
   const [detail,medium]=shapes;
   const steel=paint(tone.frame),conduit=paint(tone.brace),rail=lamp(enclosed?0xb7e6ff:0x00f0ff);
   const glass=new THREE.MeshStandardMaterial({color:0x00f0ff,transparent:true,opacity:enclosed?.17:.19,depthWrite:false,roughness:.12});
-  for(const parent of [detail,medium]) for(const side of [-1,1]){
-    const edge=side*width*.483;
-    block(parent,rail,0,enclosed?6.2:1.55,edge,length*.91,.15,.22);
-    block(parent,conduit,0,-box.h*.65,edge,length,.46,.53);
+  for(const parent of [detail,medium]){
     for(const end of [-1,1]) for(let joint=0;joint<3;joint++){
       block(parent,steel,end*(length*.49-joint*.59),-.08,0,.31,.30,width*.96);
     }
-    if(!enclosed){
-      block(parent,glass,0,1.12,edge,length*.91,1.06,.08);
-    }else{
-      block(parent,glass,0,3.82,edge,length*.91,5.1,.10);
+    if(enclosed){
       block(parent,glass,0,6.23,0,length*.90,.12,width*.87);
       for(let x=-length*.4;x<=length*.4;x+=Math.max(5,length/10)){
-        block(parent,steel,x,3.12,edge,.24,6.24,.32,0,-side*.11);
         beam(parent,steel,x,6.2,-width*.50,x,6.2,width*.50,.32);
       }
     }
-    if(parent===detail) for(let part=0;part<7;part++){
-      const left=-length*.44+part*length*.125;
-      beam(parent,steel,left,-.60,edge,left+length*.0625,-box.h-2.7,edge,.27);
-      beam(parent,steel,left+length*.0625,-box.h-2.7,edge,left+length*.125,-.60,edge,.27);
+    for(const side of [-1,1]){
+      const edge=side*width*.483;
+      block(parent,rail,0,enclosed?6.2:1.55,edge,length*.91,.15,.22);
+      block(parent,conduit,0,-box.h*.65,edge,length,.46,.53);
+      if(!enclosed){
+        block(parent,glass,0,1.12,edge,length*.91,1.06,.08);
+      }else{
+        block(parent,glass,0,3.82,edge,length*.91,5.1,.10);
+        for(let x=-length*.4;x<=length*.4;x+=Math.max(5,length/10)){
+          block(parent,steel,x,3.12,edge,.24,6.24,.32,0,-side*.11);
+        }
+      }
+      if(parent===detail) for(let part=0;part<7;part++){
+        const left=-length*.44+part*length*.125;
+        beam(parent,steel,left,-.60,edge,left+length*.0625,-box.h-2.7,edge,.27);
+        beam(parent,steel,left+length*.0625,-box.h-2.7,edge,left+length*.125,-.60,edge,.27);
+      }
     }
   }
   const kit=finish(()=>{});
@@ -299,7 +305,9 @@ function updateCityVisuals(scene: THREE.Scene,sectors: Iterable<[string,Sector]>
         if(landing.canyon!==undefined && nearHeight(landing.y,155)) assets.push(dock(landing,landing.w,landing.d,landing.yaw??0,tone));
       }
       const spans=boxes.filter(b=>b.shape==="bridgeKeel" && Math.max(b.w,b.d)>43 && Math.min(b.w,b.d)>7 && nearHeight(b.y,110));
-      for(const span of spans.slice(0,2)) assets.push(bridge(local(span,span.y+span.h/2),span,tone,band!==TOP && (sector.cx+sector.cz)%2===0));
+      const enclosed=spans.filter(span=>span.bridgeFloor==="support");
+      const open=spans.filter(span=>!span.bridgeFloor).slice(0,2);
+      for(const span of [...enclosed,...open]) assets.push(bridge(local(span,span.y+span.h/2),span,tone,Boolean(span.bridgeFloor)));
       for(const asset of assets) scene.add(asset.group);
       active.set(id,entry={sector,assets});
     }

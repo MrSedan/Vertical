@@ -83,12 +83,13 @@ type WorldBox = LandingPad & {
   deck?: boolean;
   storey?: number;
   owner?: number;
+  bridgeFloor?: "support" | "surface";
 };
 
 type AddBox = (
   x: number, y: number, z: number, w: number, h: number, d: number, color: number, material: number,
   solid?: boolean, walkable?: boolean, angle?: number, shape?: string, roll?: number, deck?: boolean,
-  footprint?: Footprint | null, storey?: number,
+  footprint?: Footprint | null, storey?: number, bridgeFloor?: WorldBox["bridgeFloor"],
 ) => void;
 
 type AttachBuilding = (

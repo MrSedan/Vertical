@@ -176,8 +176,9 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
     const overhead=top?0:Math.min(325,LEVELS[band+1].y-level.y-LEVELS[band+1].depth);
     const r=randomFor(seed,cx,cz,"district-"+band);
     let owner=0;
-    const add: AddBox=(x,y,z,w,ht,d,color,material,solid=false,walkable=false,angle=0,shape="",roll=0,deck=false,footprint=null,storey=0)=>{
-      const box={x,y:level.y+y,z,w,h:ht,d,color,material,angle,shape,roll,deck,footprint,storey,owner};
+    const add: AddBox=(x,y,z,w,ht,d,color,material,solid=false,walkable=false,angle=0,shape="",roll=0,deck=false,footprint=null,storey=0,bridgeFloor)=>{
+      const box: WorldBox={x,y:level.y+y,z,w,h:ht,d,color,material,angle,shape,roll,deck,footprint,storey,owner};
+      if(bridgeFloor) box.bridgeFloor=bridgeFloor;
       bands[band].push(box);
       if(solid){
         const bottom=levelAt(box.y-ht/2+.065);

@@ -38,6 +38,8 @@ function buildConcourse(add: AddBox,band: number,plan: Concourse,detailed: boole
   const {dock,segments,joints,court,accessRamp}=plan;
   const tint=band>=4?0x9badab:0x68828a;
   const mark=band<3?0xffb581:0x9af5e3;
+  const enclosed=band>0 && band<TOP?segments.find(span=>
+    span.length>43 && span.width>7 && Math.abs((span.a.y??0)-(span.b.y??0))<=.05):undefined;
   const pad=(p: ConcoursePad,landing: boolean)=>{
     const put: AddBox=(x,y,z,...args)=>add(x,y+(p.y??0),z,...args);
     put(p.x,-2.36,p.z,p.w,5,p.d,level.metal,MAT.steel,true,true,0,"",0,true);
@@ -88,8 +90,10 @@ function buildConcourse(add: AddBox,band: number,plan: Concourse,detailed: boole
     const x=(s.a.x+s.b.x)/2,z=(s.a.z+s.b.z)/2;
     const angle=Math.atan2(s.dx,s.dz);
     const y=from-.075+index*.0035;
-    add(x,y-1.42,z,s.width,2.84,s.length+1.4,level.metal,MAT.steel,true,true,angle,"bridgeKeel",0,true);
-    add(x,y+.021,z,s.width-1.05,.04,s.length,tint,index%2?MAT.grating:MAT.deck,false,false,angle);
+    add(x,y-1.42,z,s.width,2.84,s.length+1.4,level.metal,MAT.steel,true,true,angle,"bridgeKeel",0,true,null,0,
+      s===enclosed?"support":undefined);
+    add(x,y+.021,z,s.width-1.05,.04,s.length,tint,index%2?MAT.grating:MAT.deck,false,false,angle,"",0,false,null,0,
+      s===enclosed?"surface":undefined);
     const railLength=s.length-s.railStart-s.railEnd;
     if(railLength<2) continue;
     const railShift=(s.railStart-s.railEnd)/2;

@@ -10,6 +10,7 @@ import { MeshBasicNodeMaterial, WebGPURenderer } from "three/webgpu";
 import { enclosedCity, fogStrength, fogTone, grade, installAtmosphere, nightSky, skyAltitude, spaceMix } from "./atmosphere-nodes.ts";
 import { buildSpeeder } from "./speeder.ts";
 import { hiddenOwner, roomClipCenter, roomClipHeading, roomClipSize, worldMaterial } from "./world-material.ts";
+import { bridgeFloorBoxes } from "./bridge-floor.ts";
 import { requiredElement } from "../ui/dom.ts";
 import { loadMatrixComposer, type MatrixComposer } from "./instance-matrices.ts";
 import type { WorldBox } from "../world/world-types.ts";
@@ -184,7 +185,8 @@ function visibleSlices(sector: RenderSector,band: number,slice?: number){
       const extent=.5*(box.h+Math.abs(Math.sin(box.roll))*box.w);
       group.bottom=Math.min(group.bottom,box.y-extent);
       group.top=Math.max(group.top,box.y+extent);
-      group.boxes.push(box);
+      if(box.bridgeFloor) group.boxes.push(...bridgeFloorBoxes(box));
+      else group.boxes.push(box);
     }
     slices=[...groups.values()];
     citySlices.set(sector.bands,slices);
