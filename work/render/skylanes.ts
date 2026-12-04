@@ -9,7 +9,8 @@ import { SIZE } from "../world/world-constants.ts";
 import type { Position } from "../world/world-types.ts";
 import type { MatrixComposer } from "./instance-matrices.ts";
 
-const SPEEDERS=300,TRAIL_STEPS=13,TRAIL_LENGTH=54,GATE_INTERVAL=250;
+const SPEEDERS=300,TRAIL_STEPS=13,TRAIL_LENGTH=14,GATE_INTERVAL=250;
+const CRUISE_SPEED=90/3.6,LAP_ANGLE=2*Math.PI,SPEED_WAVE=50/90/LAP_ANGLE;
 const heights=[89,101,186,225];
 const paint=[0x86bcbf,0xe29d66,0xaabbd0,0x966d68,0xddd4bd];
 const amber=new Color(0xfff0d0),red=new Color(0xff1818);
@@ -148,7 +149,7 @@ function createSkylanes(hull: BufferGeometry){
   let gates: InstancedMesh<PlaneGeometry,MeshBasicNodeMaterial>;
 
   const boxes=Array.from({length:SPEEDERS},()=>({x:0,y:0,z:0,w:1,h:1,d:1,angle:0,roll:0}));
-  const speeders=boxes.map((_,index)=>({lane:index%heights.length,distance:0,speed:0}));
+  const speeders=boxes.map((_,index)=>({lane:index%heights.length,phase:0}));
   const matrix=new Object3D(),point=new Vector3(),next=new Vector3(),gateOrigin=new Vector3(Infinity,Infinity,Infinity);
   let routes: Skylane[]=[];
   let key="";
@@ -167,8 +168,7 @@ function createSkylanes(hull: BufferGeometry){
       const random=randomFor(seed,anchor.x,anchor.z,"speeders/"+anchor.y);
       const color=new Color();
       for(const [index,speeder] of speeders.entries()){
-        speeder.distance=((Math.floor(index/heights.length)+random())/(SPEEDERS/heights.length))*routes[speeder.lane].length;
-        speeder.speed=(40+100*random())/3.6;
+        speeder.phase=(Math.floor(index/heights.length)+.25+.5*random())/(SPEEDERS/heights.length);
         color.setHex(paint[Math.floor(paint.length*random())]).toArray(colors,index*3);
       }
       paintAttribute.needsUpdate=true;
@@ -192,8 +192,11 @@ function createSkylanes(hull: BufferGeometry){
       }
       gates.instanceMatrix.needsUpdate=true;
     }
-    for(const [index,{lane,distance,speed}] of speeders.entries()){
-      const route=routes[lane],along=distance+seconds*speed,box=boxes[index];
+    for(const [index,{lane,phase}] of speeders.entries()){
+      const route=routes[lane],box=boxes[index];
+      // Share a speed curve across the lane so staggered speeders cannot overtake.
+      const progress=(phase+seconds*CRUISE_SPEED/route.length)%1;
+      const along=route.length*(progress+SPEED_WAVE*Math.sin(progress*LAP_ANGLE));
       box.angle=heading(route,along);
       sampleSkylane(route,along,point).sub(origin);
       box.x=point.x;

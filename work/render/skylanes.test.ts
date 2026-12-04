@@ -44,6 +44,26 @@ test("seeded speeders advance 40 to 140 km/h and use one indexed mesh",()=>{
   expect(position(0).distanceTo(first[0])).toBeGreaterThan(1);
 });
 
+test("speeders keep clearance as they travel around the skylanes",()=>{
+  const batch=createSkylanes(new BoxGeometry()),matrix=new Matrix4();
+  const origin=new Vector3(anchor.x,anchor.y,anchor.z);
+  const positions=Array.from({length:batch.traffic.count},()=>new Vector3());
+  for(const time of [0,56.25,145,229,360,600]){
+    batch.update("fixture",anchor,time,origin);
+    for(const [index,position] of positions.entries()){
+      batch.traffic.getMatrixAt(index,matrix);
+      position.setFromMatrixPosition(matrix);
+    }
+    let closest=Infinity;
+    for(const [index,position] of positions.entries()){
+      for(let other=index+1;other<positions.length;other++){
+        closest=Math.min(closest,position.distanceToSquared(positions[other]));
+      }
+    }
+    expect(Math.sqrt(closest)).toBeGreaterThan(8);
+  }
+});
+
 test("gates occur every 250 meters along each spline",()=>{
   const batch=createSkylanes(new BoxGeometry());
   batch.update("fixture",anchor,0,new Vector3(anchor.x,anchor.y,anchor.z));
@@ -89,6 +109,9 @@ test("the red ribbon starts behind each speeder and rebases with its hull",()=>{
       const tail=new Vector3().fromArray(path,index*13*4).applyMatrix4(matrix);
       expect(hull.distanceTo(tail)).toBeCloseTo(2.34,1);
       expect(tail.clone().sub(hull).dot(new Vector3(0,0,1).transformDirection(matrix))).toBeLessThan(-2.2);
+      const end=new Vector3().fromArray(path,(index*13+12)*4).applyMatrix4(matrix);
+      expect(tail.distanceTo(end)).toBeGreaterThan(12);
+      expect(tail.distanceTo(end)).toBeLessThanOrEqual(14.01);
       points.push(tail.add(origin));
     }
     return points;
