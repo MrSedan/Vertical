@@ -1,6 +1,7 @@
 import "../assets/street-assets.js";
 import "../assets/modular-assets.js";
 import { models } from "../assets/asset-meshes.js";
+import { workwear } from "../assets/workwear.js";
 import {
   RAIL_Y, SHAFT_FLOOR_RADIUS, SHAFT_GATE, SHAFT_RADIUS, SHAFT_RAIL_RADIUS, SHAFT_WALL_RADIUS,
   SHAFT_Z, SHAFT_FOUNDATION_HALF_WIDTH, SHAFT_FOUNDATION_FRONT, SIZE, STAIRS_BASE, STAIRS_DEPTH,
@@ -48,6 +49,7 @@ defineRing("residentTorso",[[-.5,.35,.47],[-.21,.39,.45],[.22,.54,.54],[.41,.51,
 defineRing("residentHead",[[-.5,.26,.27,.15],[-.34,.40,.42,.07],[.01,.50,.53],[.31,.48,.51,-.015],[.5,.28,.29,-.027]],octagon);
 defineRing("residentLimb",[[-.5,.34],[-.20,.43],[.29,.54],[.5,.40]],octagon);
 defineRing("residentBoot",[[-.5,.50,.52],[-.23,.54,.54],[.16,.52,.46,-.04],[.5,.43,.31,-.17]],octagon);
+for(const [name,[points,faces]] of Object.entries(workwear)) defineShape(name,points,faces,null,true);
 defineShape("canopy",[[-.5,-.5,-.5],[.5,-.5,-.5],[.47,.5,-.5],[-.34,.5,-.5],[-.36,-.5,.5],[.5,-.5,.5],[.47,.5,.22],[-.30,.5,.22]],BOX_FACES.map(f=>[...f]));
 
 const roundTower=Array.from({length:16},(_,i)=>(i+.5)*Math.PI/8);

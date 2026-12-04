@@ -33,12 +33,14 @@ function residentSpriteCell(kind: number, phase: number, direction: number){
 
 function residentParts(kind: number,phase: number,pose: ResidentPose){
   const {skin,coat,legs,height,width,head}=residentProfiles[kind];
+  const working=pose==="work";
+  const limbShape=working?"workLimb":"residentLimb";
   const parts: ResidentPart[]=[];
   const block=(x: number,y: number,z: number,w: number,h: number,d: number,color: number,shape="oct",pitch=0)=>
     parts.push({x,y,z,w,h,d,color,shape,pitch});
   const limb=(x: number,y: number,z: number,endY: number,endZ: number,w: number,d: number,color: number)=>{
     const dy=y-endY,dz=z-endZ;
-    block(x,(y+endY)/2,(z+endZ)/2,w,Math.hypot(dy,dz)+.065,d,color,"residentLimb",Math.atan2(dz,dy));
+    block(x,(y+endY)/2,(z+endZ)/2,w,Math.hypot(dy,dz)+.065,d,color,limbShape,Math.atan2(dz,dy));
   };
 
   const angle=phase*Math.PI/4;
@@ -46,9 +48,14 @@ function residentParts(kind: number,phase: number,pose: ResidentPose){
   const shoulders=hip+.466;
   const faceY=hip+.696;
   const hair=head==="coat"?0x41302e:head==="pack"?0x523d32:0x493733;
-  block(0,hip-.022,-.005,.308,.21,.23,legs,"residentLimb");
-  block(0,hip+.238,-.008,.384,.523,.228,coat,"residentTorso");
-  block(0,hip+.526,-.003,.094,.125,.103,skin,"residentLimb");
+  block(0,hip-.022,-.005,.308,.21,.23,legs,limbShape);
+  block(0,hip+.238,-.008,.384,.523,.228,coat,working?"workTorso":"residentTorso");
+  block(0,hip+.526,-.003,.094,.125,.103,skin,limbShape);
+  if(working){
+    block(0,hip+.303,.102,.286,.176,.052,0x354548,"workLimb");
+    const accent=kind%2===0?0xd4a365:0x79b7b6;
+    for(const s of [-1,1]) block(s*.081,hip+.371,.118,.059,.039,.028,accent,"workLimb");
+  }
   block(0,faceY,0,.172,.229,.191,skin,"residentHead");
   block(0,faceY-.009,.095,.037,.048,.045,skin,"residentHead");
   const eyes=head==="visor"?0x4d4647:hair;
@@ -60,6 +67,8 @@ function residentParts(kind: number,phase: number,pose: ResidentPose){
   block(0,faceY+.080,-.021,.174,.098,.181,hair,"residentHead");
   if(head==="hood"){
     block(0,faceY+.026,-.058,.214,.253,.151,coat,"residentHead");
+  }else if(head==="helmet" && working){
+    block(0,faceY+.091,.012,.215,.133,.252,0xb4a273,"workHelmet");
   }else if(head==="helmet" || head==="cap"){
     const hat=head==="helmet"?0xb4a273:0x384e67;
     block(0,faceY+.097,-.011,.185,.092,.203,hat,"residentHead");
@@ -85,16 +94,16 @@ function residentParts(kind: number,phase: number,pose: ResidentPose){
     const kneeZ=(stride*along+(hip-ankle)*bend)/distance;
     limb(legX,hip,0,kneeY,kneeZ,.164,.175,legs);
     limb(legX,kneeY,kneeZ,ankle,stride,.131,.143,legs);
-    block(legX,.052+lift,stride+.058,.13,.104,.254,0x383b3e,"residentBoot");
+    block(legX,.052+lift,stride+.058,.13,.104,.254,0x383b3e,working?"workBoot":"residentBoot");
 
     const armX=s*.202;
-    const arm=pose==="work"?.64+.25*Math.sin(angle+s*.8):-stride*1.52;
+    const arm=working?.64+.25*Math.sin(angle+s*.8):-stride*1.52;
     const elbowY=shoulders-.273*Math.cos(arm),elbowZ=.273*Math.sin(arm);
-    const wrist=pose==="work"?1.45+.40*Math.sin(angle*2+s):arm+.23;
+    const wrist=working?1.45+.40*Math.sin(angle*2+s):arm+.23;
     const wristY=elbowY-.245*Math.cos(wrist),wristZ=elbowZ+.245*Math.sin(wrist);
     limb(armX,shoulders,0,elbowY,elbowZ,.131,.147,coat);
     limb(armX,elbowY,elbowZ,wristY,wristZ,.098,.108,coat);
-    block(armX,wristY-.033,wristZ+.01,.075,.126,.082,skin,"residentHead",-wrist);
+    block(armX,wristY-.033,wristZ+.01,.075,.126,.082,working?0x3c4748:skin,working?"workLimb":"residentHead",-wrist);
   }
 
   for(const part of parts){

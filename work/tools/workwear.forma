@@ -1,0 +1,10 @@
+# X is width, negative Y is forward, and Z is up. Keep profiles at eight points.
+def chamfered(x,y,c,dy=0) = [(-x+c,-y+dy),(x-c,-y+dy),(x,-y+c+dy),(x,y-c+dy),(x-c,y+dy),(-x+c,y+dy),(-x,y-c+dy),(-x,-y+c+dy)]
+
+workTorso = loft([(0,chamfered(.14,.08,.026)),(.36,chamfered(.212,.117,.034)),(.46,chamfered(.191,.096,.037)),(.52,chamfered(.088,.063,.029))],segs=8)
+  | mat("canvas jacket",color=(.42,.51,.51))
+workLimb = cone(.052,.065,.30,segs=6) | move(.34,0,.15) | mat("tapered sleeve",color=(.42,.51,.51))
+workBoot = loft([(0,chamfered(.065,.127,.022,-.025)),(.041,chamfered(.066,.127,.023,-.025)),(.106,chamfered(.050,.083,.026,.015))],segs=8)
+  | move(.54,0,0) | mat("reinforced boot",color=(.22,.25,.28))
+workHelmet = loft([(0,chamfered(.101,.123,.035,-.028)),(.027,chamfered(.108,.113,.039,-.022)),(.106,chamfered(.083,.081,.033)),(.128,chamfered(.052,.053,.019))],segs=8)
+  | move(.77,0,0) | mat("industrial helmet",color=(.77,.62,.34))
