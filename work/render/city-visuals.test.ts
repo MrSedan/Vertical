@@ -1,5 +1,5 @@
 import { expect,test } from "bun:test";
-import { stratumAt, towerRoof, towerTierHeights } from "./city-visuals.ts";
+import { hasTowerCladding, isEnclosedBridge, stratumAt, towerRoof, towerTierHeights } from "./city-visuals.ts";
 import { buildSector, MAT } from "../world/world.ts";
 import { TOP } from "../world/world-constants.ts";
 import type { WorldBox } from "../world/world-types.ts";
@@ -46,4 +46,29 @@ test("surface crown beacons leave the center of the roof clear",()=>{
     expect(beacon).toBeDefined();
     expect(Math.abs(beacon!.z-crown.z)).toBeGreaterThan(beacon!.d/2);
   }
+});
+
+test("surface service platforms do not get suspended bridge lights",()=>{
+  const [service]=buildSector("vertical-review",-6,-2,true).bands[TOP].filter(box=>box.shape==="bridgeKeel" && box.w===69);
+  const bridge=buildSector("vertical-regression",0,0,true).bands.flat().find(box=>box.bridgeFloor==="support");
+  expect(service).toBeDefined();
+  expect(bridge).toBeDefined();
+  expect(isEnclosedBridge(service)).toBe(false);
+  expect(isEnclosedBridge(bridge!)).toBe(true);
+});
+
+test("tapered buildings use their own facade without a second set of panels",()=>{
+  expect(hasTowerCladding({shape:"towerShoulder",owner:1})).toBe(false);
+  expect(hasTowerCladding({shape:"",owner:0})).toBe(false);
+  expect(hasTowerCladding({shape:"",owner:1})).toBe(true);
+});
+
+test("roof equipment clears the landing vestibule on narrow roofs",()=>{
+  const sector=buildSector("vertical-review",0,0,true),id="0:0:4:deck:5:1:1:-1";
+  const entry=sector.deckEntrances.flat().find(entry=>entry.id===id)!;
+  const boxes=sector.bands[entry.band].filter(box=>box.owner===entry.owner);
+  const body=boxes.find(box=>box.material===MAT.tower && box.h>=120)!;
+  const door=boxes.find(box=>box.shape==="bulkheadDoor")!;
+  const roof=towerRoof(body,boxes),scale=Math.min(1,roof.w/34,roof.d/14);
+  expect(Math.abs(door.x-roof.x)-14.7*scale).toBeGreaterThan(1.2);
 });

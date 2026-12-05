@@ -63,7 +63,9 @@ defineRing("vault",[[-.5,.51],[-.20,.51],[.20,.44],[.41,.32],[.5,.14]],roundTowe
 defineRing("spire", [[-.5,.51],[-.35,.49],[-.05,.36],[.24,.23],[.5,.035]],roundTower);
 defineRing("observatory", [[-.5,.21],[-.34,.40],[-.10,.51],[.16,.52],[.39,.42],[.5,.20]],roundTower);
 defineRing("blade", [[-.5,.50],[-.23,.51],[.11,.40],[.38,.26],[.5,.10]],octagon);
-defineRing("towerShoulder", [[-.5,.54],[-.28,.54],[.19,.47],[.5,.40]],octagon);
+const towerShoulderRoofRadius=.40;
+const TOWER_SHOULDER_ROOF_EDGE=towerShoulderRoofRadius*Math.cos(Math.PI/8);
+defineRing("towerShoulder", [[-.5,.54],[-.28,.54],[.19,.47],[.5,towerShoulderRoofRadius]],octagon);
 defineRing("spireCrown",[[-.5,.49],[-.39,.54],[-.21,.47],[.09,.29],[.37,.13],[.5,.045]],octagon);
 defineRing("civicShell",[[-.5,.53],[-.39,.53],[-.31,.45],[.12,.42],[.32,.49],[.5,.34]],roundTower);
 defineRing("facadePier",[[-.5,.33],[-.35,.53],[.30,.52],[.5,.26]],octagon);
@@ -293,6 +295,6 @@ defineShaftShape("shaftRail",SHAFT_RADIUS/(2*SHAFT_RAIL_RADIUS),true);
 for(const [name,[points,faces,paint]] of Object.entries(environmentModels)) defineShape(name,points,faces,paint,true);
 
 export {
-  BOX_POINTS, shapes, OCT_EDGE, OCT_DIAGONAL, TERRACE_CROWN, atriumWallDistance,
+  BOX_POINTS, shapes, OCT_EDGE, OCT_DIAGONAL, TERRACE_CROWN, TOWER_SHOULDER_ROOF_EDGE, atriumWallDistance,
   atriumHalfWidth, deckProfileContains, streetDeckHeight, streetDeckHole, streetDepth,
 };

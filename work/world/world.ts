@@ -5,7 +5,7 @@ import {
   districtBuilding, storeyHeight, surfaceTowerSections, towerStyles,
 } from "./districts.ts";
 import type { DistrictLot, LandmarkLot, LandmarkType } from "./districts.ts";
-import { TERRACE_CROWN } from "./geometry.ts";
+import { TERRACE_CROWN, TOWER_SHOULDER_ROOF_EDGE } from "./geometry.ts";
 import { buildLandmark } from "./landmarks.ts";
 import { complexAt, concoursePlan } from "./layout.ts";
 import { buildDeck, buildShaftTerminal } from "./shafts.ts";
@@ -14,7 +14,7 @@ import {
   addDeckSlab, buildAirCanyon, buildCanyonCanopy, buildDeckTowers,
   buildIntermediateDecks, buildRail, buildRidgeCanyon, buildScrapyard, buildSupport, buildSurface,
   buildTowerLanding, canyonSection, canyonVolumes, deckAltitude, deckSpacing, intermediateDecks,
-  supportSite, streetHeight,
+  supportSite, streetHeight, towerRoofDoorInset,
 } from "./structure.ts";
 import { LEVELS, SHAFT_RADIUS, SHAFT_Z, SIZE, TOP } from "./world-constants.ts";
 import type {
@@ -318,9 +318,10 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
           const sx=Math.sign(b.x),roof=b.airEntry==="roof";
           const entryFloor=roof?b.floors-1:Math.floor(b.floors*.53);
           const y=(roof?b.floors:entryFloor)*storeyHeight+.14;
-          const face=b.x-sx*b.w*(roof?.62:1)/2;
-          const pad={x:face-sx*22,y,z:b.z,w:45,d:27};
-          attach({...b,x:face-sx*2.7,y,centerX:b.x,centerZ:b.z,heading:-sx*Math.PI/2,
+          const edge=b.x-sx*b.w*(roof?.62:1)/2;
+          const face=roof?b.x-sx*b.w*.62*TOWER_SHOULDER_ROOF_EDGE:edge;
+          const pad={x:edge-sx*22,y,z:b.z,w:45,d:27};
+          attach({...b,x:face+sx*(roof?towerRoofDoorInset:-2.7),y,centerX:b.x,centerZ:b.z,heading:-sx*Math.PI/2,
             entryFloor,floorHeight:storeyHeight,w:b.d*.69,d:b.w*.62,pad,
             section:top?surfaceTowerSections(b):undefined},build=>{
             buildTower(build,band,b,detailed);

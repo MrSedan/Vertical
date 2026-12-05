@@ -41,9 +41,26 @@ function towerRoof(body: WorldBox,boxes: readonly WorldBox[]){
   const up=Math.cos(roof.roll)<0?-1:1;
   const points=(boxShapes[roof.shape]?.points??BOX_POINTS).filter(([,y])=>Math.abs(y-up*.5)<1e-6);
   const x=points.map(point=>point[0]*roof.w*up),z=points.map(point=>point[2]*roof.d);
-  const left=Math.min(...x),right=Math.max(...x),back=Math.min(...z),front=Math.max(...z);
-  const u=(left+right)/2,v=(back+front)/2,c=Math.cos(roof.angle),s=Math.sin(roof.angle);
-  return {x:roof.x+u*c+v*s,y:top(roof),z:roof.z-u*s+v*c,w:right-left,d:front-back,angle:roof.angle};
+  let left=Math.min(...x),right=Math.max(...x);
+  const back=Math.min(...z),front=Math.max(...z),c=Math.cos(roof.angle),s=Math.sin(roof.angle);
+  const y=top(roof);
+  const door=roof.owner?boxes.find(part=>part.owner===roof.owner && part.shape==="bulkheadDoor" &&
+    Math.abs(part.y-part.h/2-y)<.25):undefined;
+  if(door){
+    const across=(door.x-roof.x)*c-(door.z-roof.z)*s,inward=-Math.sin(door.angle-roof.angle);
+    if(inward>.5) left=Math.min(right,Math.max(left,across+1.6));
+    if(inward<-.5) right=Math.max(left,Math.min(right,across-1.6));
+  }
+  const u=(left+right)/2,v=(back+front)/2;
+  return {x:roof.x+u*c+v*s,y,z:roof.z-u*s+v*c,w:right-left,d:front-back,angle:roof.angle};
+}
+
+function isEnclosedBridge(box: WorldBox){
+  return box.bridgeFloor==="support" && box.shape==="bridgeKeel" && Math.max(box.w,box.d)>43 && Math.min(box.w,box.d)>7;
+}
+
+function hasTowerCladding(box: Pick<WorldBox,"shape"|"owner">){
+  return box.shape==="" && Boolean(box.owner);
 }
 
 const tones={
@@ -178,29 +195,34 @@ function marking(text: string){
 function tower(position: Position,box: WorldBox,roof: ReturnType<typeof towerRoof>,tone: Finish){
   const {w,h,d}=box;
   const {shapes,put,block,beam,lamp,paint,finish}=asset(position,w,h,d,box.angle);
-  const [detail,medium,far]=shapes,cladding=finishes??=textureFinishes();
-  const rim=paint(tone.frame),brace=paint(tone.brace,.05,.86),red=lamp(0xff0a20,5.4);
-  const field=new THREE.MeshPhysicalMaterial({...MATERIAL_TRANSPARISTEEL,transparent:true,opacity:.76,depthWrite:false,thickness:.1});
-  field.userData.cityFinish=true;
-  const tiers=towerTierHeights(h);
-  let bottom=-h*.5;
-  for(const [index,height] of tiers.entries()){
-    const step=1-.11*index,bandW=w*.72*step,bandD=d*.80*step,top=bottom+height;
-    for(const [lod,parent] of shapes.entries()){
-      block(parent,cladding[lod],0,top-.9,0,bandW,1.8,bandD);
-      if(lod===2) continue;
-      for(const side of [-1,1]){
-        const face=side*d*.44;
-        block(parent,rim,side*bandW*.44,(bottom+top)/2,face,Math.max(1.9,w*.058),height,2.1);
-        block(parent,cladding[lod],0,(bottom+top)/2,face-side*2,bandW*.67,height*.96,.48);
-        if(lod===0) put(parent,cube,field,0,(bottom+top)/2,face-side*1.95,bandW*.55,height*.93,.24);
+  const [detail,medium]=shapes;
+  const rim=paint(tone.frame),red=lamp(0xff0a20,5.4);
+  const field=hasTowerCladding(box)
+    ?new THREE.MeshPhysicalMaterial({...MATERIAL_TRANSPARISTEEL,transparent:true,opacity:.76,depthWrite:false,thickness:.1})
+    :null;
+  if(field){
+    field.userData.cityFinish=true;
+    const cladding=finishes??=textureFinishes(),brace=paint(tone.brace,.05,.86);
+    const tiers=towerTierHeights(h);
+    let bottom=-h*.5;
+    for(const [index,height] of tiers.entries()){
+      const step=1-.11*index,bandW=w*.72*step,bandD=d*.80*step,top=bottom+height;
+      for(const [lod,parent] of shapes.entries()){
+        block(parent,cladding[lod],0,top-.9,0,bandW,1.8,bandD);
+        if(lod===2) continue;
+        for(const side of [-1,1]){
+          const face=side*d*.44;
+          block(parent,rim,side*bandW*.44,(bottom+top)/2,face,Math.max(1.9,w*.058),height,2.1);
+          block(parent,cladding[lod],0,(bottom+top)/2,face-side*2,bandW*.67,height*.96,.48);
+          if(lod===0) put(parent,cube,field,0,(bottom+top)/2,face-side*1.95,bandW*.55,height*.93,.24);
+        }
       }
+      bottom=top;
     }
-    bottom=top;
-  }
-  for(const side of [-1,1]){
-    beam(detail,brace,side*w*.40,-h*.5,d*.41,side*w*.26,-h*.26,d*.34,Math.max(2.5,w*.055));
-    beam(medium,brace,side*w*.40,-h*.5,d*.41,side*w*.26,-h*.26,d*.34,Math.max(2.5,w*.055));
+    for(const side of [-1,1]){
+      beam(detail,brace,side*w*.40,-h*.5,d*.41,side*w*.26,-h*.26,d*.34,Math.max(2.5,w*.055));
+      beam(medium,brace,side*w*.40,-h*.5,d*.41,side*w*.26,-h*.26,d*.34,Math.max(2.5,w*.055));
+    }
   }
   const dx=roof.x-box.x,dz=roof.z-box.z,c=Math.cos(box.angle),s=Math.sin(box.angle);
   const scale=Math.min(1,roof.w/34,roof.d/14);
@@ -223,11 +245,13 @@ function tower(position: Position,box: WorldBox,roof: ReturnType<typeof towerRoo
   const radar=put(roofDetail,dishGeometry,rim,-10,9,0,4.7,3.8,4.7);
   const turbine=put(roofDetail,rotorGeometry,rim,10,8.1,0,6.3,1,6.3);
   const blades=put(roofDetail,rotorGeometry,rim,10,8.1,0,6.3,1,6.3);
-  const sign=paint(0xfff0cc,.34,.62);
-  sign.map=marking(stratumAt(position.y)==="surface"?"LVL-5127":"SEC-943");
-  sign.emissive.setHex(0x9e7854);
-  sign.emissiveMap=sign.map;
-  put(detail,labelGeometry,sign,0,-h*.29,d*.46,Math.min(w*.42,13),3.7,1);
+  if(field){
+    const sign=paint(0xfff0cc,.34,.62);
+    sign.map=marking(stratumAt(position.y)==="surface"?"LVL-5127":"SEC-943");
+    sign.emissive.setHex(0x9e7854);
+    sign.emissiveMap=sign.map;
+    put(detail,labelGeometry,sign,0,-h*.29,d*.46,Math.min(w*.42,13),3.7,1);
+  }
   const vaporMaterial=stratumAt(position.y)==="industrial"
     ?new THREE.MeshBasicMaterial({color:0xb8c9d5,transparent:true,opacity:.04,depthWrite:false}):null;
   const vapor=vaporMaterial?new THREE.InstancedMesh(vaporGeometry,vaporMaterial,8):null;
@@ -264,7 +288,7 @@ function tower(position: Position,box: WorldBox,roof: ReturnType<typeof towerRoo
     kit.exhaust=emitter;
   }
   const dispose=kit.dispose;
-  kit.dispose=()=>{dispose();field.dispose();vapor?.dispose();vaporMaterial?.dispose();};
+  kit.dispose=()=>{dispose();field?.dispose();vapor?.dispose();vaporMaterial?.dispose();};
   return kit;
 }
 
@@ -297,35 +321,29 @@ function dock(position: Position,w: number,d: number,yaw: number,tone: Finish){
   return finish(now=>landing.forEach((light,index)=>{light.emissiveIntensity=1.6+2*Math.max(0,Math.cos(now*4-index*1.15));}));
 }
 
-function bridge(position: Position,box: WorldBox,tone: Finish,enclosed: boolean){
+function bridge(position: Position,box: WorldBox,tone: Finish){
   const alongX=box.w>box.d;
   const length=Math.max(box.w,box.d),width=Math.min(box.w,box.d);
   const yaw=box.angle+(alongX?0:Math.PI/2);
   const {shapes,paint,lamp,block,beam,finish}=asset(position,length,box.h+9,width,yaw);
   const [detail,medium]=shapes;
-  const steel=paint(tone.frame),conduit=paint(tone.brace),rail=lamp(enclosed?0xb7e6ff:0x00f0ff);
-  const glass=new THREE.MeshStandardMaterial({color:0x00f0ff,transparent:true,opacity:enclosed?.17:.19,depthWrite:false,roughness:.12});
+  const steel=paint(tone.frame),conduit=paint(tone.brace),rail=lamp(0xb7e6ff);
+  const glass=new THREE.MeshStandardMaterial({color:0x00f0ff,transparent:true,opacity:.17,depthWrite:false,roughness:.12});
   for(const parent of [detail,medium]){
     for(const end of [-1,1]) for(let joint=0;joint<3;joint++){
       block(parent,steel,end*(length*.49-joint*.59),-.08,0,.31,.30,width*.96);
     }
-    if(enclosed){
-      block(parent,glass,0,6.23,0,length*.90,.12,width*.87);
-      for(let x=-length*.4;x<=length*.4;x+=Math.max(5,length/10)){
-        beam(parent,steel,x,6.2,-width*.50,x,6.2,width*.50,.32);
-      }
+    block(parent,glass,0,6.23,0,length*.90,.12,width*.87);
+    for(let x=-length*.4;x<=length*.4;x+=Math.max(5,length/10)){
+      beam(parent,steel,x,6.2,-width*.50,x,6.2,width*.50,.32);
     }
     for(const side of [-1,1]){
       const edge=side*width*.483;
-      block(parent,rail,0,enclosed?6.2:1.55,edge,length*.91,.15,.22);
+      block(parent,rail,0,6.2,edge,length*.91,.15,.22);
       block(parent,conduit,0,-box.h*.65,edge,length,.46,.53);
-      if(!enclosed){
-        block(parent,glass,0,1.12,edge,length*.91,1.06,.08);
-      }else{
-        block(parent,glass,0,3.82,edge,length*.91,5.1,.10);
-        for(let x=-length*.4;x<=length*.4;x+=Math.max(5,length/10)){
-          block(parent,steel,x,3.12,edge,.24,6.24,.32,0,-side*.11);
-        }
+      block(parent,glass,0,3.82,edge,length*.91,5.1,.10);
+      for(let x=-length*.4;x<=length*.4;x+=Math.max(5,length/10)){
+        block(parent,steel,x,3.12,edge,.24,6.24,.32,0,-side*.11);
       }
       if(parent===detail) for(let part=0;part<7;part++){
         const left=-length*.44+part*length*.125;
@@ -370,10 +388,9 @@ function updateCityVisuals(scene: THREE.Scene,sectors: Iterable<[string,Sector]>
       for(const landing of sector.themeDocks){
         if(landing.canyon!==undefined && nearHeight(landing.y,155)) assets.push(dock(landing,landing.w,landing.d,landing.yaw??0,tone));
       }
-      const spans=boxes.filter(b=>b.shape==="bridgeKeel" && Math.max(b.w,b.d)>43 && Math.min(b.w,b.d)>7 && nearHeight(b.y,110));
-      const enclosed=spans.filter(span=>span.bridgeFloor==="support");
-      const open=spans.filter(span=>!span.bridgeFloor).slice(0,2);
-      for(const span of [...enclosed,...open]) assets.push(bridge(local(span,span.y+span.h/2),span,tone,Boolean(span.bridgeFloor)));
+      for(const span of boxes) if(isEnclosedBridge(span) && nearHeight(span.y,110)){
+        assets.push(bridge(local(span,span.y+span.h/2),span,tone));
+      }
       for(const asset of assets) scene.add(asset.group);
       active.set(id,entry={sector,assets});
     }
@@ -398,4 +415,4 @@ function updateCityVisuals(scene: THREE.Scene,sectors: Iterable<[string,Sector]>
   return exhausts.sort((a,b)=>a.distance-b.distance).slice(0,2).map(exhaust=>exhaust.source);
 }
 
-export { stratumAt, towerRoof, towerTierHeights, updateCityVisuals };
+export { hasTowerCladding, isEnclosedBridge, stratumAt, towerRoof, towerTierHeights, updateCityVisuals };

@@ -99,13 +99,42 @@ test.each(["vertical-regression","vertical-review"])("repair and civic entrances
   expect(panes.every(pane=>Math.abs(pane.z-civic.z)>5 && !sector.solids[TOP].includes(pane))).toBe(true);
 });
 
+test("the Ridge roof entrance is at the marked door and has a continuous approach",()=>{
+  const sector=world.buildSector("vertical-review",0,0,true);
+  const entry=sector.deckEntrances[TOP].find(box=>box.title==="Башня с аркой №139")!;
+  expect(entry).toBeDefined();
+  const parts=sector.bands[TOP].filter(box=>box.owner===entry.owner);
+  const door=parts.find(box=>box.shape==="bulkheadDoor")!;
+  expect(door).toBeDefined();
+  expect(Math.abs(door.x+sector.ox-entry.x)).toBeLessThan(1.2);
+  expect(entry.entryFloor).toBe(entry.floors-1);
+  const pad=entry.pad!,side=-Math.sign(Math.sin(entry.heading));
+  const surfaces=sector.surfaces[TOP].filter(box=>box.owner===entry.owner && Math.abs(box.y+box.h/2-entry.y)<.2);
+  for(let distance=0;distance<=Math.abs(entry.x-pad.x);distance+=.25){
+    const x=pad.x-sector.ox+side*distance;
+    expect(surfaces.some(box=>Math.abs(box.x-x)<box.w/2 && Math.abs(box.z-(entry.z-sector.oz))<box.d/2)).toBe(true);
+  }
+});
+
+test("Ridge banks leave space for the towers on occupied lots",()=>{
+  const sector=world.buildSector("vertical-review",-7,4,true);
+  const boxes=sector.solids[TOP];
+  const banks=boxes.filter(box=>!box.owner && box.storey===-5.8 && box.y>LEVELS[TOP].y);
+  const lots=boxes.filter(box=>box.owner && box.h>=8 && box.y+box.h/2>LEVELS[TOP].y+4);
+  expect(lots.length).toBeGreaterThan(0);
+  expect(banks.length).toBeGreaterThan(0);
+  for(const bank of banks) expect(lots.some(lot=>
+    Math.abs(lot.x-bank.x)<(lot.w+bank.w)/2-.2 && Math.abs(lot.y-bank.y)<(lot.h+bank.h)/2-.2 &&
+    Math.abs(lot.z-bank.z)<(lot.d+bank.d)/2-.2)).toBe(false);
+});
+
 test("builds the same starting sector from a saved seed", () => {
   expect(typeof world.buildSector).toBe("function");
   const sector = world.buildSector("vertical-regression", 0, 0, true);
 
   expect(sector.shaft).toEqual({ x: 0, z: -122, r: 76 });
   expect(sector.shuttleDock?.id).toBe("port:0:0");
-  expect(sector.bands.map(band => band.length)).toEqual([2105, 3257, 4653, 4587, 4403, 4743, 1423]);
+  expect(sector.bands.map(band => band.length)).toEqual([2105, 3257, 4653, 4580, 4415, 4754, 1386]);
   expect(world.buildSector("vertical-regression", 0, 0, true)).toEqual(sector);
 });
 
@@ -272,10 +301,10 @@ test("the upper shaft galleries keep clearance from the dock edge to the termina
 });
 
 const sectorBaseline = [
-  ["starting sector","vertical-regression",0,0,"b4a233dd8f7a516e634b6214874958b5d4af9207b571bb9e8b30875c341be7ad","e11805285a182f61c92c4f777b140bed69f74728d4fe0b77df3a904a7af45751"],
-  ["ridge canyon","vertical-regression",-5,-3,"dffed0ed7b79426ce79264e8e9e192abaa5ad619123c46cfc3438f3520e79418","97e603449fbf3ac5879dab1aa0fe62b220f3c51c12c6218dc60710b1ee61f5cb"],
-  ["shaft sector","vertical-regression",-3,-1,"17bd3048da2f9ce4a6d00596f105c5f4e9eb1478e246f6f5bed775d814fd32c7","4c1b9ee364d5e6ebdfe1390a2cac60ba916ff3629ab61d83cc0fdb704d161e85"],
-  ["lower decks","bridge-coverage",-1,-2,"2f855cfa47682aa66d45d27c73772616b6b1a66bde39a17c3699805face72a25","cab5ce81f1be7221cd39bf7df9aab2cc7417cb6aea636e147e192506fc687b30"],
+  ["starting sector","vertical-regression",0,0,"c32c53a4a5fed5677f2043a4e09c228dd0317ff5422737df1cd8b1d865a496f8","6e1ab7370c1e9e05cf09279880f0f5de28358ec66106a27876c5772d7ceea14e"],
+  ["ridge canyon","vertical-regression",-5,-3,"16fb9e8092f6481b139d5f851ef7a5d19952d730d25ac44a4a1907211699a091","edb952751d873277a84e3ffa294e5dd5c8b071972703f5bdf8a0f4f69965887a"],
+  ["shaft sector","vertical-regression",-3,-1,"3adccd3545dbb59777d6d2317d5cc2d8149704f6d2570d22b732f77fa8fa01b9","9aa625fdbcd2fdc8ecc5e68664205ee307a8a44c7ebaa74ec9c0a57f95a83049"],
+  ["lower decks","bridge-coverage",-1,-2,"f3cae3b0f9898b21c59759e2925a577dd54a7020cfdba5b2bcd5f359b0b8423b","b022711666fcbb02b25fd14d4428e1b4abf5ee1ac43774243550a35e6b94b87c"],
 ] as const;
 
 for (const [label,seed,cx,cz,coarse,detail] of sectorBaseline) {

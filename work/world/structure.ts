@@ -1,7 +1,7 @@
 import { buildCityDistrict, buildLeisurePromenade, districtSpan } from "./city-districts.ts";
 import { buildDeckServices, buildGrade, buildRaisedStreet } from "./concourses.ts";
 import { dressTower, storeyHeight, towerStyles } from "./districts.ts";
-import { atriumWallDistance, streetDeckHeight } from "./geometry.ts";
+import { atriumWallDistance, streetDeckHeight, TOWER_SHOULDER_ROOF_EDGE } from "./geometry.ts";
 import { complexAt } from "./layout.ts";
 import { buildThemedDistrict } from "./themed-districts.ts";
 import {
@@ -169,6 +169,23 @@ function buildSurface(add: AddBox,seed: string,cx: number,cz: number,shaft: Shaf
   }
 }
 
+function ridgeBankFootprint(side: number,front: number,back: number,z: number,depth: number,occupied: WorldBox[]){
+  // Keep one coherent bank in the space left by the authored lots.
+  let spaces:[number,number,number,number][]=[[front,back,z-depth/2,z+depth/2]];
+  for(const box of occupied){
+    const c=Math.abs(Math.cos(box.angle)),s=Math.abs(Math.sin(box.angle));
+    const halfW=(box.w*c+box.d*s)/2+5,halfD=(box.d*c+box.w*s)/2+5;
+    const x=side*box.x;
+    spaces=spaces.flatMap(([l,r,n,f])=>{
+      const a=Math.max(l,x-halfW),b=Math.min(r,x+halfW),near=Math.max(n,box.z-halfD),far=Math.min(f,box.z+halfD);
+      if(a>=b || near>=far) return [[l,r,n,f]];
+      const clear:[number,number,number,number][]=[[l,a,n,f],[b,r,n,f],[a,b,n,near],[a,b,far,f]];
+      return clear.filter(([l,r,n,f])=>r-l>=16 && f-n>=30);
+    });
+  }
+  return spaces.sort(([a,b,c,d],[e,f,g,h])=>(f-e)*(h-g)-(b-a)*(d-c))[0];
+}
+
 function buildRidgeCanyon(add: AddBox,access: ClearanceBounds[],solids: WorldBox[],seed: string,cx: number,cz: number,shaft: Shaft | null,detailed: boolean,docks: ThemeDock[],places: Place[]){
   const r=randomFor(seed,cx,cz,"ridge-canyon");
   const level=LEVELS[TOP],accent=level.light;
@@ -200,30 +217,37 @@ function buildRidgeCanyon(add: AddBox,access: ClearanceBounds[],solids: WorldBox
     [-24,24,level.y+y-3,level.y+y+16,z+8,z+43]
   ];
   const bankVolume=canyonVolumes(add,[...access,...bridgeClearance],level.y,level.y-6,level.y+640);
-  for(const {s,dir,front,back,z,d,podium,height,paint} of banks){
+  const occupied=solids.filter(box=>box.owner && box.h>=8 &&
+    box.y+box.h/2>level.y+4 && box.y-box.h/2<level.y+640);
+  for(const bank of banks){
+    const {s,dir,podium,height,paint}=bank;
+    const bounds=ridgeBankFootprint(s,bank.front,bank.back,bank.z,bank.d,occupied);
+    if(!bounds) continue;
+    const [front,back,near,far]=bounds,z=(near+far)/2,d=far-near;
+    const setback=Math.min(1,(back-front)/78),length=Math.min(1,d/88);
     const wall=(near: number,far: number,y0: number,y1: number,cz: number,depth: number,tint: number,material: number,shape="")=>{
       if(far-near<3) return;
       bankVolume(s*(near+far)/2,(y0+y1)/2,cz,far-near,y1-y0,depth,tint,material,true,
         false,0,shape,0,false,null,material===MAT.tower?-storeyHeight:0);
     };
-    wall(front+26,back,SURFACE_DECK,podium,z+dir*11,d*.70,level.wall,MAT.concrete,"flare");
+    wall(front+26*setback,back,SURFACE_DECK,podium,z+dir*11*length,d*.70,level.wall,MAT.concrete,"flare");
     wall(front,back,podium-5,podium+18,z,d,level.metal,MAT.steel,"oct");
-    wall(front+7,back,podium+18,height*.59,z-dir*3,d*.93,paint,MAT.tower,dir>0?"civicShell":"facadePier");
-    wall(front+21,back-6,height*.59,height*.87,z+dir*10,d*.73,paint,MAT.glasswall,"oct");
-    wall(front+41,back-19,height*.86,height,z+dir*15,d*.48,level.wall,MAT.tower,dir>0?"spire":"blade");
+    wall(front+7*setback,back,podium+18,height*.59,z-dir*3*length,d*.93,paint,MAT.tower,dir>0?"civicShell":"facadePier");
+    wall(front+21*setback,back-6*setback,height*.59,height*.87,z+dir*10*length,d*.73,paint,MAT.glasswall,"oct");
+    wall(front+41*setback,back-19*setback,height*.86,height,z+dir*15*length,d*.48,level.wall,MAT.tower,dir>0?"spire":"blade");
     bankVolume(s*(front-.1),podium+12.1,z,.46,1.32,d*.87,accent,MAT.light);
-    bankVolume(s*(front+6.6),height*.35,z-dir*d*.23,.66,height*.34,1.55,0xa9dfe9,MAT.light);
+    bankVolume(s*(front+6.6*setback),height*.35,z-dir*d*.23,.66,height*.34,1.55,0xa9dfe9,MAT.light);
     for(const offset of [-.24,.24]){
       const pierZ=z+offset*d;
-      bankVolume(s*(front+8),height*.31,pierZ,19,height*.42,d*.10,level.metal,MAT.steel,
+      bankVolume(s*(front+8*setback),height*.31,pierZ,19*setback,height*.42,d*.10,level.metal,MAT.steel,
         false,false,0,"towerShoulder");
       if(detailed) bankVolume(s*(front-1.42),height*.28,pierZ,.47,height*.29,d*.035,
         offset*s>0?0xa9ecff:accent,MAT.light);
     }
     if(detailed){
       for(const row of [.28,.43]){
-        bankVolume(s*(front+9),height*row,z-dir*d*.10,13,3.8,d*.73,level.metal,MAT.steel,false,false,0,"oct");
-        bankVolume(s*(front+2.42),height*row-.43,z-dir*d*.10,.27,.68,d*.66,accent,MAT.light);
+        bankVolume(s*(front+9*setback),height*row,z-dir*d*.10,13*setback,3.8,d*.73,level.metal,MAT.steel,false,false,0,"oct");
+        bankVolume(s*(front+2.42*setback),height*row-.43,z-dir*d*.10,.27,.68,d*.66,accent,MAT.light);
       }
     }
   }
@@ -520,17 +544,21 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
   streets.push({a:{x:-42,z,y:top},b:{x:42,z,y:top},program:"canyon",band});
 }
 
+const towerRoofDoorInset=6.2;
+
 function buildTowerLanding(add: AddBox,pad: LandingPad,face: number,sx: number,trim: number,accent: number,rooftop=false){
   add(pad.x,pad.y-1.24,pad.z,pad.w,2.48,pad.d,trim,MAT.deck,true,true,0,"",0,true);
   add(pad.x+sx*10,pad.y-4,pad.z,24,4.7,18,trim,MAT.steel,false,false,0,"flare");
   if(rooftop){
-    const x=face+sx*3.1;
-    add(x,pad.y-.18,pad.z,8.8,.36,9.2,trim,MAT.deck,true,true,0,"",0,true);
+    const x=face+sx*3.1,start=pad.x+sx*(pad.w/2-.4),end=face+sx*7.5;
+    add((start+end)/2,pad.y-.18,pad.z,Math.abs(end-start),.36,9.2,trim,MAT.deck,true,true,0,"",0,true);
     add(x,pad.y+5.25,pad.z,9,.78,9.4,trim,MAT.panel,true);
     for(const side of [-1,1]) add(x,pad.y+2.51,pad.z+side*4.25,8.8,5.02,.7,trim,MAT.panel,true);
     add(face+sx*7.33,pad.y+2.51,pad.z,.42,5.02,9.2,trim,MAT.panel,true);
-    add(face+sx*6.92,pad.y+2.17,pad.z,.48,4.34,4.9,0x405965,MAT.steel);
-    add(face+sx*.05,pad.y+4.65,pad.z,.45,.36,8.7,accent,MAT.light);
+    add(face+sx*(towerRoofDoorInset+.72),pad.y+2.04,pad.z,4.90,4.08,.40,0x99a6a7,MAT.steel,
+      false,false,-sx*Math.PI/2,"bulkheadDoor");
+    add(face+sx*(towerRoofDoorInset+.48),pad.y+1.50,pad.z+3.15,.18,.47,.44,accent,MAT.light);
+    add(face-sx*1.49,pad.y+5.25,pad.z,.10,.72,1.44,0xffffff,MAT.sign+12);
   }else{
     add(face-sx*.35,pad.y+2.15,pad.z,.64,4.3,4.9,0x638791,MAT.steel);
     add(face-sx*.71,pad.y+4.15,pad.z,.23,.39,6.1,accent,MAT.light);
@@ -651,11 +679,12 @@ function buildDeckTowers(attach: AttachBuilding,seed: string,cx: number,cz: numb
     const midFloor=Math.floor(height*.57/storeyHeight);
     const floorY=anchor+(hanging?-height+2.25:rooftop?height+.18:middle?midFloor*storeyHeight:.24);
     const midWidth=midFloor*storeyHeight<=height*(style.root+(type===0?.035:0))?1:shoulder;
-    const face=x-sx*w*(hanging || rooftop?tip:middle?midWidth:1)/2;
-    const pad={x:face-sx*22,y:floorY,z,w:45,d:27};
+    const edge=x-sx*w*(hanging || rooftop?tip:middle?midWidth:1)/2;
+    const face=rooftop?x-sx*w*tip*TOWER_SHOULDER_ROOF_EDGE:edge;
+    const pad={x:edge-sx*22,y:floorY,z,w:45,d:27};
     const floors=Math.max(1,Math.floor((height-4)/storeyHeight));
     const title=names[type]+" №"+(hash(seed+"/address/"+id)%900+100);
-    attach({id,title,x:face-sx*2.7,y:floorY,z,centerX:x,centerZ:z,heading:-sx*Math.PI/2,
+    attach({id,title,x:face+sx*(rooftop?towerRoofDoorInset:-2.7),y:floorY,z,centerX:x,centerZ:z,heading:-sx*Math.PI/2,
       floors,entryFloor:rooftop?floors-1:middle?midFloor:0,floorHeight:storeyHeight,
       w:d*.71,d:w*tip,type:-1,pad},add=>{
       if(hanging){
@@ -993,5 +1022,5 @@ export {
   supportSite, buildSupport, buildScrapyard, addDeckSlab, streetHeight, buildSurface,
   buildRidgeCanyon, atriumCell, deckAltitude, intermediateDecks, deckSpacing, canyonSection,
   canyonAt, canyonVolumes, buildCanyonCanopy, buildAirCanyon, buildTowerLanding, buildDeckTowers,
-  buildIntermediateDecks, buildRail,
+  buildIntermediateDecks, buildRail, towerRoofDoorInset,
 };
