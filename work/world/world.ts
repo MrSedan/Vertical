@@ -251,7 +251,7 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
     const complex=complexAt(seed,cx,cz,band);
     const register=(b: BuildingRecord,x: number,z: number,centerX=b.x??x,centerZ=b.z??z)=>{
       const heading=Math.atan2(x-centerX,z-centerZ);
-      const program=band===TOP && (b.type===4 || b.type===5)?"civic":b.type===0?"market":b.program;
+      const program=b.type===4 || b.type===5?"civic":b.type===0?"market":b.program;
       if(top) access.push([x-9,x+9,level.y+(b.raise??0)-1,level.y+(b.raise??0)+16,z-10,z+10]);
       entrances[band].push({...b,program,x:ox+x,z:oz+z,centerX:ox+centerX,centerZ:oz+centerZ,cx,cz,band,
         heading,y:level.y+(b.raise??0),owner});

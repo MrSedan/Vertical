@@ -4,6 +4,7 @@ import type { AddBox, HorizontalPoint } from "./world-types.ts";
 
 function buildLandmark(add: AddBox,type: LandmarkType,spot: HorizontalPoint,side: number,concrete: number,trim: number,detailed: boolean){
   const light=SITES[type].color;
+  const glazedEntry=detailed && (type===4 || type===5);
   const addLocal: AddBox=(x,y,z,...args)=>add(spot.x+side*x,y,spot.z+z,...args);
   const pier=(x: number,z: number,width: number,height: number,depth: number,shape="")=>addLocal(x,height/2,z,width,height,depth,trim,MAT.concrete,true,false,0,shape);
   const roof=(x: number,y: number,z: number,width: number,height: number,depth: number,shape="")=>addLocal(x,y,z,width,height,depth,trim,MAT.steel,true,true,0,shape);
@@ -13,10 +14,10 @@ function buildLandmark(add: AddBox,type: LandmarkType,spot: HorizontalPoint,side
   addLocal(0,-3.81,0,151,8,154,trim,MAT.steel,true,true,0,"",0,true);
   addLocal(0,-18,0,126,22,129,concrete,MAT.concrete,true,false,0,"flare");
   addLocal(0,.21,0,147,.04,150,type===0?0x9b8676:0x9aa9a5,MAT.deck);
-  addLocal(-66,.25,0,19,.045,40,0x758791,MAT.grating);
+  if(!glazedEntry) addLocal(-66,.25,0,19,.045,40,0x758791,MAT.grating);
   for(const z of [-20,20]){
     strip(-72,.22,z,26,1);
-    addLocal(-72,1.6,z,.7,2.6,.7,trim,MAT.steel);
+    if(!glazedEntry) addLocal(-72,1.6,z,.7,2.6,.7,trim,MAT.steel);
   }
 
   if(type===0){
@@ -79,6 +80,11 @@ function buildLandmark(add: AddBox,type: LandmarkType,spot: HorizontalPoint,side
       addLocal(-29,.69,z,33,1.36,5,0x6d807d,MAT.glass,true,true);
     }
     panel(-67,15,0,6.4,34);
+    if(glazedEntry){
+      addLocal(-71.9,4.268,0,18.4,8.155,6.4,0xe1dfd5,MAT.steel,
+        false,false,-side*Math.PI/2,"civicPortal");
+      for(const z of [-6.38,6.38]) addLocal(-71.28,3.90,z,.14,6.60,4.30,0x9bcbcf,MAT.glazing);
+    }
     return;
   }
   if(type===2 || type===7){

@@ -11,7 +11,9 @@ import * as world from "./world.ts";
 test("Forma models fit their render boxes and triangle budgets",()=>{
   const budgets={speeder:270,shuttle:330,orbitalCourier:260,orbitalFreighter:390,speederChassis:220,speederNacelle:240,
     courier:184,liner:340,freighter:272,scrapHeap:160,scrapPlating:84,scrapEngine:144,scrapTank:96,scrapCrate:88,
-    bulkheadDoor:224,dockActuator:208,ringArmor:180,cargoPod:212,towerIntake:352};
+    bulkheadDoor:224,dockActuator:208,ringArmor:180,cargoPod:212,towerIntake:352,
+    marketPortal:240,marketBench:88,marketCargo:132,marketCabinet:168,
+    repairPortal:260,repairStand:176,civicPortal:230,civicTerminal:190};
   for(const [name,budget] of Object.entries(budgets)){
     const shape=shapes[name];
     expect(shape?.preserveWinding).toBe(true);
@@ -44,6 +46,57 @@ test("scrapyard detail adds Forma meshes without adding solid obstacles",()=>{
   expect(solids[0].some(box=>box.shape.startsWith("scrap"))).toBe(false);
   expect(world.buildSector("vertical-regression",0,0,false).bands[0]
     .some(box=>box.shape.startsWith("scrap"))).toBe(false);
+});
+
+test.each(["vertical-regression","vertical-review"])("the market canopy and bench fit the approach in %s",seed=>{
+  const id="0:0:market:hall";
+  const detailed=world.buildSector(seed,0,0,true),coarse=world.buildSector(seed,0,0,false);
+  const door=detailed.deckEntrances.flat().find(entry=>entry.id===id)!;
+  const boxes=detailed.bands.flat().filter(box=>box.owner===door.owner);
+  const portal=boxes.find(box=>box.shape==="marketPortal")!;
+  const bench=boxes.find(box=>box.shape==="marketBench")!;
+  expect(portal).toBeDefined();
+  expect(portal.z).toBe(door.z);
+  expect(portal.y+portal.h/2).toBeGreaterThan(door.y+5);
+  expect(bench).toBeDefined();
+  expect(bench.h).toBeCloseTo(.98);
+  expect(Math.abs(bench.z-door.z)-bench.d/2).toBeGreaterThan(2.8);
+  expect(Math.hypot(bench.x-door.x,bench.z-door.z)).toBeLessThan(6);
+  const approach=detailed.surfaces[door.band].filter(box=>Math.abs(box.y+box.h/2-door.y)<.2);
+  for(const prop of [portal,bench]){
+    const c=Math.cos(prop.angle),s=Math.sin(prop.angle);
+    for(const [x,y,z] of shapes[prop.shape].points){
+      if(y>-.499) continue;
+      const px=prop.x+x*prop.w*c+z*prop.d*s,pz=prop.z-x*prop.w*s+z*prop.d*c;
+      expect(approach.some(box=>{
+        const dx=px-box.x,dz=pz-box.z,c=Math.cos(box.angle),s=Math.sin(box.angle);
+        return Math.abs(dx*c-dz*s)<box.w/2 && Math.abs(dx*s+dz*c)<box.d/2 && footprintHit(box,px,pz,0);
+      })).toBe(true);
+    }
+  }
+  expect(coarse.bands.flat().some(box=>box.shape==="marketPortal")).toBe(false);
+});
+
+test.each(["vertical-regression","vertical-review"])("repair and civic entrances have distinct facades in %s",seed=>{
+  const sector=world.buildSector(seed,0,0,true);
+  const repair=sector.deckEntrances.flat().filter(entry=>entry.program==="repair");
+  expect(repair).toHaveLength(2);
+  for(const entry of repair){
+    const boxes=sector.bands[entry.band].filter(box=>box.owner===entry.owner);
+    const portal=boxes.find(box=>box.shape==="repairPortal");
+    expect(portal).toBeDefined();
+    expect(portal!.w).toBeGreaterThan(20);
+    expect(portal!.angle).toBe(entry.heading);
+    expect(Math.abs(portal!.z-entry.z)).toBeLessThan(.01);
+    expect(sector.solids[entry.band]).not.toContain(portal!);
+  }
+  const civic=sector.entrances[TOP].find(entry=>entry.program==="civic")!;
+  const boxes=sector.bands[TOP].filter(box=>box.owner===civic.owner);
+  const portal=boxes.find(box=>box.shape==="civicPortal");
+  expect(portal).toBeDefined();
+  const panes=boxes.filter(box=>box.material===world.MAT.glazing && Math.abs(box.z-civic.z)<12);
+  expect(panes).toHaveLength(2);
+  expect(panes.every(pane=>Math.abs(pane.z-civic.z)>5 && !sector.solids[TOP].includes(pane))).toBe(true);
 });
 
 test("builds the same starting sector from a saved seed", () => {

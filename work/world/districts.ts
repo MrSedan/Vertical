@@ -287,7 +287,8 @@ function buildTower(add: AddBox,band: number,b: DistrictLot,detailed: boolean){
     const crownBase=kind===5?top-(top-split(.74))*.25:top;
     const crown=band===TOP?Math.min(58,26+top*.055):23;
     add(roofX,crownBase+crown/2,roofZ,w*.38,crown,d*.31,style.wall[(b.tone+1)%4],MAT.steel,true,true,0,kind===5?"vault":"spireCrown");
-    add(roofX,crownBase+crown+2.5,roofZ,1.05,5,1.05,accent,MAT.light);
+    const capDepth=d*.31*(kind===5?.28:.09),beaconWidth=Math.min(.48,capDepth*.24);
+    add(roofX,crownBase+crown+.34,roofZ+capDepth*.29,beaconWidth,.68,beaconWidth,accent,MAT.light);
   }
   const balconyLevel=split(.55);
   if((band===3 || band>=5) && kind===0 && balconyLevel>lobby){

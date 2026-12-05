@@ -235,7 +235,7 @@ function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=f
     add(0,3.36,depth-.36,2.55,.47,.12,0xffffff,MAT.sign+14);
   }
   const rng=randomFor(state.seed,building.cx,building.cz,building.id+"/inside/"+floor);
-  if(surfaceBuilding){
+  if(surfaceBuilding && !(program==="civic" && isExit)){
     buildSurfaceRooms(add,width,depth,h,wall,metal,light,floor);
   }else if(program){
     furnishCityRoom(add,w,d,h,building,floor,wall,metal,light,rng);

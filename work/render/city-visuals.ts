@@ -5,6 +5,7 @@ import emissiveUrl from "../assets/CITY_DURASTEEL_EMISSIVE.webp" with {type:"fil
 import * as THREE from "three/webgpu";
 import { positionViewDirection, texture, uv } from "three/tsl";
 import { TOP } from "../world/world-constants.ts";
+import { BOX_POINTS, shapes as boxShapes } from "../world/geometry.ts";
 import { MAT, levelAt, type Sector } from "../world/world.ts";
 import type { Position, WorldBox } from "../world/world-types.ts";
 import { lodForBounds, type AssetLod } from "./lod.ts";
@@ -18,6 +19,31 @@ function stratumAt(y: number){
 
 function towerTierHeights(height: number){
   return Array.from({length:Math.ceil(height/200)},(_,tier)=>Math.min(200,height-tier*200));
+}
+
+function towerRoof(body: WorldBox,boxes: readonly WorldBox[]){
+  const top=(part: WorldBox)=>part.y+part.h/2;
+  let roof=body;
+  if(body.owner){
+    const tiers=boxes.filter(part=>part.owner===body.owner && top(part)>top(body) &&
+      Math.abs(Math.sin(part.roll))<1e-6 && (part.material===MAT.tower || part.material===MAT.glasswall ||
+        part.material===MAT.steel && (part.shape==="spireCrown" || part.shape==="vault")))
+      .sort((a,b)=>top(a)-top(b));
+    const c=Math.cos(body.angle),s=Math.sin(body.angle);
+    for(const tier of tiers){
+      const dx=tier.x-body.x,dz=tier.z-body.z,overlap=top(roof)-(tier.y-tier.h/2);
+      if(Math.abs(dx*c-dz*s)>body.w/2 || Math.abs(dx*s+dz*c)>body.d/2 ||
+        overlap<-.75 || overlap>Math.max(2,tier.h*.32) ||
+        Math.abs(tier.x-roof.x)>=(tier.w+roof.w)/2 || Math.abs(tier.z-roof.z)>=(tier.d+roof.d)/2) continue;
+      roof=tier;
+    }
+  }
+  const up=Math.cos(roof.roll)<0?-1:1;
+  const points=(boxShapes[roof.shape]?.points??BOX_POINTS).filter(([,y])=>Math.abs(y-up*.5)<1e-6);
+  const x=points.map(point=>point[0]*roof.w*up),z=points.map(point=>point[2]*roof.d);
+  const left=Math.min(...x),right=Math.max(...x),back=Math.min(...z),front=Math.max(...z);
+  const u=(left+right)/2,v=(back+front)/2,c=Math.cos(roof.angle),s=Math.sin(roof.angle);
+  return {x:roof.x+u*c+v*s,y:top(roof),z:roof.z-u*s+v*c,w:right-left,d:front-back,angle:roof.angle};
 }
 
 const tones={
@@ -149,7 +175,7 @@ function marking(text: string){
   return map;
 }
 
-function tower(position: Position,box: WorldBox,tone: Finish){
+function tower(position: Position,box: WorldBox,roof: ReturnType<typeof towerRoof>,tone: Finish){
   const {w,h,d}=box;
   const {shapes,put,block,beam,lamp,paint,finish}=asset(position,w,h,d,box.angle);
   const [detail,medium,far]=shapes,cladding=finishes??=textureFinishes();
@@ -176,18 +202,27 @@ function tower(position: Position,box: WorldBox,tone: Finish){
     beam(detail,brace,side*w*.40,-h*.5,d*.41,side*w*.26,-h*.26,d*.34,Math.max(2.5,w*.055));
     beam(medium,brace,side*w*.40,-h*.5,d*.41,side*w*.26,-h*.26,d*.34,Math.max(2.5,w*.055));
   }
-  for(const parent of [detail,medium,far]){
-    put(parent,spireGeometry,rim,0,h*.5+14,0,7,28,7);
-    put(parent,pipeGeometry,rim,-5,h*.5+10,-5,.6,20,.6);
-    put(parent,cube,red,0,h*.5+22,0,1.9,1.4,1.9);
-  }
+  const dx=roof.x-box.x,dz=roof.z-box.z,c=Math.cos(box.angle),s=Math.sin(box.angle);
+  const scale=Math.min(1,roof.w/34,roof.d/14);
+  const roofGroups=shapes.map(parent=>{
+    const group=new THREE.Group();
+    group.position.set(dx*c-dz*s,roof.y-box.y,dx*s+dz*c);
+    group.rotation.y=roof.angle-box.angle;
+    group.scale.setScalar(scale);
+    parent.add(group);
+    put(group,spireGeometry,rim,0,14,0,7,28,7);
+    put(group,pipeGeometry,rim,-5,10,-5,.6,20,.6);
+    put(group,cube,red,0,22,0,1.9,1.4,1.9);
+    return group;
+  });
+  const roofDetail=roofGroups[0];
   const intake=paint(tone.frame);
   intake.vertexColors=true;
-  put(detail,makeGeometry("towerIntake"),intake,10,h*.5+4,0,7.2,8,7.2);
-  put(detail,octagon,rim,-10,h*.5+3,0,7.2,6,7.2);
-  const radar=put(detail,dishGeometry,rim,-10,h*.5+9,0,4.7,3.8,4.7);
-  const turbine=put(detail,rotorGeometry,rim,10,h*.5+8.1,0,6.3,1,6.3);
-  const blades=put(detail,rotorGeometry,rim,10,h*.5+8.1,0,6.3,1,6.3);
+  put(roofDetail,makeGeometry("towerIntake"),intake,10,4,0,7.2,8,7.2);
+  put(roofDetail,octagon,rim,-10,3,0,7.2,6,7.2);
+  const radar=put(roofDetail,dishGeometry,rim,-10,9,0,4.7,3.8,4.7);
+  const turbine=put(roofDetail,rotorGeometry,rim,10,8.1,0,6.3,1,6.3);
+  const blades=put(roofDetail,rotorGeometry,rim,10,8.1,0,6.3,1,6.3);
   const sign=paint(0xfff0cc,.34,.62);
   sign.map=marking(stratumAt(position.y)==="surface"?"LVL-5127":"SEC-943");
   sign.emissive.setHex(0x9e7854);
@@ -199,8 +234,8 @@ function tower(position: Position,box: WorldBox,tone: Finish){
   if(vapor){
     vapor.name="Industrial exhaust";
     vapor.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    vapor.boundingSphere=new THREE.Sphere(new THREE.Vector3(10,h*.5+14,0),12);
-    detail.add(vapor);
+    vapor.boundingSphere=new THREE.Sphere(new THREE.Vector3(10,14,0),12);
+    roofDetail.add(vapor);
   }
   const kit=finish(now=>{
     red.emissiveIntensity=now%1<.14?5.4:.38;
@@ -211,7 +246,7 @@ function tower(position: Position,box: WorldBox,tone: Finish){
       dummy.rotation.set(0,0,0);
       for(let index=0;index<vapor.count;index++){
         const age=(now*.32+index/vapor.count)%1,angle=2.4*index+now*.36;
-        dummy.position.set(10+Math.cos(angle)*age*2.7,h*.5+8+age*12,Math.sin(angle)*age*2.7);
+        dummy.position.set(10+Math.cos(angle)*age*2.7,8+age*12,Math.sin(angle)*age*2.7);
         dummy.scale.set(.4+age*2,.7+age*2.5,.4+age*2);
         dummy.updateMatrix();
         vapor.setMatrixAt(index,dummy.matrix);
@@ -219,11 +254,13 @@ function tower(position: Position,box: WorldBox,tone: Finish){
       vapor.instanceMatrix.needsUpdate=true;
     }
   });
+  kit.bounds.union(new THREE.Box3().setFromCenterAndSize(
+    new THREE.Vector3(position.x+dx,roof.y+14*scale,position.z+dz),new THREE.Vector3(34,28,34).multiplyScalar(scale)));
   if(vapor){
     const emitter=new THREE.Object3D();
     emitter.name="Industrial heat source";
-    emitter.position.set(10,h*.5+13,0);
-    detail.add(emitter);
+    emitter.position.set(10,13,0);
+    roofDetail.add(emitter);
     kit.exhaust=emitter;
   }
   const dispose=kit.dispose;
@@ -328,7 +365,7 @@ function updateCityVisuals(scene: THREE.Scene,sectors: Iterable<[string,Sector]>
             || !nearHeight(box.y,480)) return best;
           return !best || box.h>best.h?box:best;
         },undefined);
-        if(body) assets.push(tower(local(body),body,tone));
+        if(body) assets.push(tower(local(body),body,towerRoof(body,boxes),tone));
       }
       for(const landing of sector.themeDocks){
         if(landing.canyon!==undefined && nearHeight(landing.y,155)) assets.push(dock(landing,landing.w,landing.d,landing.yaw??0,tone));
@@ -361,4 +398,4 @@ function updateCityVisuals(scene: THREE.Scene,sectors: Iterable<[string,Sector]>
   return exhausts.sort((a,b)=>a.distance-b.distance).slice(0,2).map(exhaust=>exhaust.source);
 }
 
-export { stratumAt, towerTierHeights, updateCityVisuals };
+export { stratumAt, towerRoof, towerTierHeights, updateCityVisuals };

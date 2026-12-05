@@ -31,15 +31,23 @@ function furnishCityRoom(add: AddRoomBox,w: number,d: number,h: number,building:
   const path=-Z*.18;
   if(program==="civic"){
     if(use===0){
-      deck(0,0,Math.min(17,X),d-2,0xa99c86);
+      const aisle=Math.min(12,X*.80),deskX=aisle/2+4.6;
+      deck(0,0,aisle,d-2,0xa99c86);
       for(const s of [-1,1]){
         for(const z of [-Z*.67,-Z*.30,Z*.16,Z*.59]){
-          add(s*X*.61,h*.5,z,1.8,h,2.1,0xa1a29b,MAT.concrete,true);
-          if(z<Z*.2) bench(s*X*.82,z,5.7,2.15);
+          add(s*X*.61,h*.5,z,1.8,h,2.1,0xa1a29b,MAT.concrete,true,"oct");
         }
+        const seats=s*X*.40;
+        for(const z of [-Z*.22,Z*.32]){
+          deck(seats,z,7.4,6.1,0x8e9b91);
+          for(const row of [-1,1]){
+            add(seats,.49,z+row*1.68,2.27,.98,.72,0xe0d5bf,MAT.steel,true,"marketBench",row>0?Math.PI:0);
+          }
+        }
+        add(s*(aisle/2+1.6),.885,Z*.57,.75,1.77,.57,0xe0e2d6,MAT.steel,true,"civicTerminal",-s*Math.PI/2);
+        add(s*deskX,.69,-Z*.73,6.8,1.38,2.7,0x8c9995,MAT.steel,true,"bulkhead");
+        add(s*deskX,2.84,-Z*.73-1.42,3.2,1.60,.14,0xffffff,MAT.sign+9);
       }
-      add(0,2.4,-Z+4.4,15,4.8,2.1,0x75797c,MAT.steel,true);
-      add(0,7.25,-Z+3.1,11,5.2,.35,0xffffff,MAT.sign+9);
       ribs(h-1.6,16);
     }else{
       for(const s of [-1,1]) for(const z of [-Z*.66,-Z*.24,Z*.16]){
@@ -84,6 +92,37 @@ function furnishCityRoom(add: AddRoomBox,w: number,d: number,h: number,building:
       }
       ribs(h-.92,elegant?15:9.5);
     }
+  }else if(program==="market" && building.type===27 && use===0){
+    const stallX=(X+3.2)/2,stallWidth=Math.min(5.5,X-4.1);
+    const waitingZ=Z*.32,serviceZ=-Z*.52;
+    deck(0,0,5.6,d-1,0x7d8d8c);
+    for(const s of [-1,1]) deck(s*2.85,0,.08,d-1,0xb38a5d,.037);
+    for(const s of [-1,1]){
+      const rows=s<0?[-.72,-.47,.30,.65]:[-.72,.66];
+      for(const row of rows){
+        const x=s*stallX,z=row*Z;
+        const tint=[0xa1746e,0x82778c,0x84917d,0xb38d63][Math.floor(rng()*4)];
+        box(x,z,stallWidth,2.7,1.14,metal);
+        add(x,3.23,z,stallWidth+.55,.37,4.0,tint,MAT.steel,false,"canopy");
+        for(const offset of [-1,1]) add(x+offset*(stallWidth*.5-.15),2.13,z-.96,.22,1.98,.22,metal,MAT.steel);
+        glow(x,3.01,z+1.48,stallWidth-.33,.13);
+      }
+    }
+    deck(stallX,waitingZ,Math.min(5.7,X-3.4),5.6,0x828579);
+    for(const s of [-1,1]){
+      add(stallX,.49,waitingZ+s*1.52,2.27,.98,.72,0xd4c0ac,MAT.steel,true,"marketBench",s>0?0:Math.PI);
+    }
+    add(stallX,1.10,waitingZ,.44,2.20,1.84,metal,MAT.steel,true);
+    add(stallX-.25,1.67,waitingZ,.08,.74,1.48,0xffffff,MAT.sign+13);
+    deck(X-2.7,serviceZ,4.2,6.4,0x727c77);
+    for(const offset of [-.65,.65]){
+      add(X-1.25,.845,serviceZ+offset,.83,1.69,.75,0xd3ddd8,MAT.steel,true,"marketCabinet",-Math.PI/2);
+    }
+    for(const offset of [-1.34,.04]){
+      const tint=rng()<.5?0xc6aa8a:0xb0a398;
+      add(X-3.35,.506,serviceZ+offset,1.44,1.012,1.015,tint,MAT.steel,true,"marketCargo");
+    }
+    ribs(h-1.56,13.3);
   }else if(program==="market" && use<2){
     deck(0,0,5,d-1,0x806e5b);
     const plaza=use===0 && w>45 && d>42;
@@ -112,6 +151,23 @@ function furnishCityRoom(add: AddRoomBox,w: number,d: number,h: number,building:
       }
     }
     ribs(h-1.56,13.3);
+  }else if(program==="repair" && floor===(building.entryFloor??0)){
+    const bayX=Math.min(18,X*.52),shipZ=-Z*.43,serviceZ=Z*.50;
+    const annex=floor>0,shipHeight=annex?2:3.7;
+    deck(0,0,8,d-1,0x61777b,.087);
+    for(const s of [-1,1]){
+      deck(s*4.09,0,.15,d-2,0xc0a276,.087);
+      deck(s*bayX,shipZ,11.3,17.4,0x566367,.087);
+      add(s*bayX,.395,shipZ,6.10,.79,3.05,0xdae2db,MAT.steel,true,"repairStand");
+      add(s*bayX,.70+shipHeight/2,shipZ,annex?5.0:7.42,shipHeight,annex?8.2:12.4,
+        0xb6c1bd,MAT.steel,true,annex?"speeder":"shuttle");
+      deck(s*bayX,serviceZ,8.3,6.0,0x727d70,.087);
+      add(s*(bayX+2.32),.845,serviceZ,.83,1.69,.75,0xd3ddd8,MAT.steel,true,"marketCabinet",-s*Math.PI/2);
+      for(const offset of [-1.12,.18]){
+        add(s*bayX,.506,serviceZ+offset,1.44,1.012,1.015,rng()<.5?0xc6aa8a:0xb0a398,MAT.steel,true,"marketCargo");
+      }
+    }
+    ribs(h-1.1,13.2);
   }else if(program==="repair" || program==="factory" || program==="service" || program==="market"){
     deck(0,0,Math.min(11,X*.58),d-1,0x677a80);
     for(const s of [-1,1]){
@@ -133,11 +189,6 @@ function furnishCityRoom(add: AddRoomBox,w: number,d: number,h: number,building:
       if(use===0 && h>12){
         beam(s*X*.57,h-2.02,0,2.1,d-.5);
       }
-    }
-    if(program==="repair" && use===0){
-      add(0,2.35,-Z*.51,7.42,3.7,12.4,0x9aa9ad,MAT.steel,true,"shuttle");
-      for(const s of [-1,1]) glow(s*5.7,.095,-Z*.50,.49,18);
-      add(0,h-4.1,-Z*.51,Math.min(w-4,38),1.2,3.9,0x85694d,MAT.steel);
     }
     ribs(h-1.1,13.2);
   }else if(program==="canyon"){

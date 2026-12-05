@@ -144,3 +144,65 @@ shield = extrude2d(oct(.69,1.24,.17),.095,.19) | bevel(top_rim,.055) | move(0,-.
 well = chamfered(.60,.95,.12,.041) | move(0,.54,.11) | mat("vent well", color=(.29,.40,.48))
 fins = box(.49,.062,.092,at=[(0,.22+.18*i,.18) for i in range(5)]) | mat("cooling fins", color=(.65,.72,.72))
 stripe = box(.12,.19,.038,at=(0,-.48,.192)) | mat("inspection stripe", color=(.91,.56,.27))
+
+# model: marketPortal
+jambs = box(1.30,3.18,5.25,at=[(-3.9,.20,2.625),(3.9,.20,2.625)]) | bevel(vertical,.19) | mat("portal frame", color=(.52,.59,.56))
+bases = box(1.48,3.30,.39,at=[(-3.9,.20,.195),(3.9,.20,.195)]) | bevel(vertical,.13) | mat("portal feet", color=(.35,.41,.42))
+canopy = box(13.1,6.2,.66,at=(0,0,5.33)) | bevel(vertical,.44) | mat("canopy", color=(.73,.65,.56))
+fascia = box(9.80,.08,1.40,at=(0,-3.1,5.48)) | mat("amber fascia", color=(.94,.69,.36))
+transom = box(10.02,.52,1.31,at=(0,2.07,6.30)) | mat("smoked glazing", color=(.31,.47,.49))
+mullions = box(.13,.14,1.34,at=[(-3.92,1.76,6.31),(0,1.76,6.31),(3.92,1.76,6.31)]) | mat("mullions", color=(.52,.64,.65))
+cap = box(10.44,.68,.43,at=(0,2.04,7.23)) | bevel(vertical,.10) | mat("transom cap", color=(.53,.61,.59))
+
+# model: marketBench
+feet = box(.20,.64,.37,at=[(-.85,0,.185),(.85,0,.185)]) | mat("bench legs", color=(.37,.48,.49))
+seat = box(2.27,.62,.15,at=(0,0,.445)) | bevel(vertical,.10) | mat("seat", color=(.67,.61,.49))
+posts = box(.095,.12,.58,at=[(-.85,.29,.62),(.85,.29,.62)]) | mat("bench posts", color=(.37,.48,.49))
+back = box(2.20,.12,.34,at=(0,.30,.81)) | mat("seat back", color=(.67,.61,.49))
+
+# model: marketCargo
+body = box(1.38,.96,.81,at=(0,0,.53)) | bevel(vertical,.10) | mat("cargo shell", color=(.68,.49,.31))
+feet = box(.18,.84,.14,at=[(-.47,0,.07),(.47,0,.07)]) | mat("cargo feet", color=(.30,.37,.38))
+ribs = box(.105,1.015,.82,at=[(-.51,0,.53),(.51,0,.53)]) | mat("cargo ribs", color=(.50,.54,.49))
+lid = box(1.44,.98,.145,at=(0,0,.94)) | bevel(vertical,.05) | mat("cargo lid", color=(.40,.52,.54))
+label = box(.25,.06,.12,at=(-.14,-.495,.70)) | mat("shipping label", color=(.88,.60,.34))
+
+# model: marketCabinet
+body = box(.83,.57,1.61,at=(0,0,.885)) | bevel(vertical,.05) | mat("cabinet", color=(.40,.52,.54))
+plinth = box(.72,.49,.17,at=(0,0,.085)) | mat("plinth", color=(.34,.40,.41))
+door = box(.70,.10,1.43,at=(0,-.30,.885)) | bevel(vertical,.04) | mat("door", color=(.43,.57,.57))
+visor = box(.39,.20,.27,at=(-.03,-.34,1.40)) | mat("visor", color=(.34,.43,.44))
+display = box(.28,.044,.16,at=(-.04,-.445,1.40)) | mat("display", color=(.43,.78,.79))
+pull = box(.069,.10,.27,at=(.24,-.37,.94)) | mat("door pull", color=(.88,.60,.34))
+vents = box(.41,.026,.046,at=[(-.02,-.358,.37+.095*i) for i in range(4)]) | mat("vents", color=(.25,.33,.32))
+
+# model: repairPortal
+jambs = box(1.50,2.1,7.40,at=[(-10.22,1.10,3.98),(10.22,1.10,3.98)]) | bevel(vertical,.19) | mat("loading frame", color=(.51,.56,.52))
+mounts = box(1.8,.65,.82,at=[(-10.22,2.02,1.01),(10.22,2.02,1.01),(-10.22,2.02,6.70),(10.22,2.02,6.70)]) | mat("wall anchors", color=(.38,.46,.47))
+lintel = box(22.40,4.60,1.94,at=(0,0,8.43)) | bevel(vertical,.35) | mat("reinforced canopy", color=(.60,.62,.56))
+fascia = box(17.90,.12,.62,at=(0,-2.31,8.32)) | mat("safety yellow", color=(.88,.59,.22))
+guards = box(.41,.36,3.02,at=[(-9.75,-.10,2.28),(9.75,-.10,2.28)]) | mat("impact rails", color=(.83,.56,.24))
+sensors = box(.34,.21,.56,at=[(-9.68,-.035,5.55),(9.68,-.035,5.55)]) | mat("guidance markers", color=(.49,.78,.77))
+
+# model: repairStand
+runners = box(.34,2.93,.19,at=[(-2.87,0,.097),(2.87,0,.097)]) | mat("floor rails", color=(.44,.50,.50))
+crossbars = box(6.10,.32,.23,at=[(0,-1.03,.22),(0,1.03,.22)]) | bevel(vertical,.08) | mat("crossbar", color=(.52,.60,.59))
+cradles = box(.87,2.77,.44,at=[(-2.41,0,.48),(2.41,0,.48)]) | bevel(top_rim,.13) | mat("cradle pads", color=(.32,.41,.42))
+stops = box(.78,.28,.18,at=[(-2.41,-1.10,.70),(2.41,-1.10,.70)]) | mat("end stops", color=(.87,.59,.22))
+
+# model: civicPortal
+outerPosts = box(.78,1.16,7.05,at=[(-8.66,.58,3.525),(8.66,.58,3.525)]) | bevel(vertical,.12) | mat("stone piers", color=(.75,.79,.78))
+innerPosts = box(.31,.41,7.0,at=[(-4.05,.58,3.50),(4.05,.58,3.50)]) | mat("glazing frames", color=(.57,.66,.67))
+sills = box(4.35,.8,.42,at=[(-6.38,.58,.21),(6.38,.58,.21)]) | mat("glazing sills", color=(.67,.73,.73))
+canopy = box(18.4,6.4,1.17,at=(0,0,7.57)) | bevel(vertical,.32) | mat("entrance canopy", color=(.76,.81,.80))
+cornice = box(17.80,.24,.62,at=(0,-3.04,7.58)) | mat("cornice", color=(.67,.76,.76))
+mullions = box(.13,.25,6.50,at=[(-6.38,.60,3.58),(6.38,.60,3.58)]) | mat("mullions", color=(.54,.63,.66))
+light = box(7.7,.26,.12,at=(0,1.20,6.93)) | mat("light fitting", color=(.82,.94,.92))
+
+# model: civicTerminal
+foot = box(.69,.50,.14,at=(0,0,.07)) | bevel(vertical,.07) | mat("base", color=(.47,.54,.56))
+pedestal = box(.38,.34,1.00,at=(0,0,.60)) | bevel(vertical,.06) | mat("pedestal", color=(.64,.72,.72))
+body = box(.75,.35,.72,at=(0,-.045,1.36),rot=(10,0,0)) | bevel(vertical,.045) | mat("terminal shell", color=(.66,.73,.73))
+screen = box(.61,.067,.51,at=(0,-.219,1.38),rot=(10,0,0)) | mat("tinted display", color=(.25,.51,.56))
+rows = box(.39,.035,.034,at=[(0,-.260,1.33),(0,-.279,1.44),(0,-.298,1.55)],rot=(10,0,0)) | mat("directory lines", color=(.70,.89,.86))
+reader = box(.22,.078,.099,at=(.16,-.198,1.12),rot=(10,0,0)) | mat("access reader", color=(.83,.67,.40))

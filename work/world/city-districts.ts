@@ -141,12 +141,26 @@ function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: n
       volume(u+v*w*.07,base+h+3.4,z-3,w*.77,8.3,d*.81,colors[2],MAT.steel,true,false,0,options.roof??"spireCrown");
       for(const door of doors){
         const doorH=door.y-y;
-        if(detailed) volume(face-v*.13,doorH+2.52,door.z,10.6,5.04,.24,0x9aaab0,MAT.steel,
-          false,false,-side*v*Math.PI/2,"bulkheadDoor");
+        const repair=program==="repair",yaw=-side*v*Math.PI/2;
+        if(detailed) volume(face-v*.13,doorH+(repair?3.6:2.52),door.z,repair?18.2:10.6,repair?7.2:5.04,.24,
+          0x9aaab0,MAT.steel,false,false,yaw,"bulkheadDoor");
         else volume(face-v*.13,doorH+2.52,door.z,.24,5.04,10.6,0x344653,MAT.steel);
-        volume(face-v*1.86,doorH+5.33,door.z,3.8,.66,13.1,metal,MAT.steel);
-        volume(face-v*3.79,doorH+5.33,door.z,.28,.31,12.4,accent,MAT.light);
-        if(detailed) volume(face-v*.32,doorH+6.84,door.z,.20,1.72,9.3,0xffffff,MAT.sign+12);
+        if(detailed && program==="market"){
+          volume(face-v*3.12,doorH+3.785,door.z,13.1,7.44,6.24,0xe2d2c2,MAT.steel,
+            false,false,-side*v*Math.PI/2,"marketPortal");
+          volume(face-v*5.85,doorH+.555,door.z+3.45,2.27,.98,.72,0xd4c0ac,MAT.steel,
+            false,false,Math.PI,"marketBench");
+          volume(face-v*6.31,doorH+5.545,door.z,.12,1.40,2.80,0xffffff,MAT.sign);
+        }else if(detailed && repair){
+          volume(face-v*2.15,doorH+4.83,door.z,22.4,9.12,4.71,0xd4c9ad,MAT.steel,
+            false,false,yaw,"repairPortal");
+          volume(face-v*3.92,doorH+7.40,door.z,.24,.14,15.6,accent,MAT.light);
+          volume(face-v*4.64,doorH+8.37,door.z,.12,1.42,2.84,0xffffff,MAT.sign+5);
+        }else{
+          volume(face-v*1.86,doorH+5.33,door.z,3.8,.66,13.1,metal,MAT.steel);
+          volume(face-v*3.79,doorH+5.33,door.z,.28,.31,12.4,accent,MAT.light);
+          if(detailed) volume(face-v*.32,doorH+6.84,door.z,.20,1.72,9.3,0xffffff,MAT.sign+12);
+        }
       }
       if(detailed) for(const offset of [-.32,.33]){
         const edgeZ=z+d*offset;
@@ -219,7 +233,7 @@ function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: n
     mark(21,106,16,32,.246,MAT.deck,0x576873);
     if(detailed) for(const z of [67,133]){
       put(27,.86,z,5.8,1.42,6.1,0x97857b,MAT.steel,true,false,.12,"propCargo");
-      put(12,1.2,z,4.2,2.3,3.6,0x7d999d,MAT.steel,false,false,0,"propBench");
+      put(12,.673,Math.max(z,77),2.27,.98,.72,0xd4c0ac,MAT.steel,false,false,0,"marketBench");
     }
     return;
   }
@@ -241,7 +255,8 @@ function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: n
         put(u,4.15,z,17.8,.64,9.8,color,MAT.steel,false,false,s*.08,"canopy");
         if(detailed){
           put(u,3.7,z+4.4,15,.26,.23,color,MAT.light);
-          put(u+s*4,2.66,z,4.9,.61,3.5,metal,MAT.steel,false,false,0,"propCargo");
+          put(u+s*4,2.841,z,1.44,1.012,1.015,r()<.5?0xc6aa8a:0xb0a398,MAT.steel,
+            false,false,s*.22,"marketCargo");
         }
       }
       path([s*42,start,.207],[s*42,end,.207],7,false);
