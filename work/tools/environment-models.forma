@@ -5,6 +5,8 @@ def doorSlab(w,h,c,a,b) = extrude2d(oct(w,h,c),a,b) | rot(90,0,0)
 def flameRing(w,d,c,x,y) = [(x-w/2+c,y-d/2),(x+w/2-c,y-d/2),(x+w/2,y-d/2+c),(x+w/2,y+d/2-c),(x+w/2-c,y+d/2),(x-w/2+c,y+d/2),(x-w/2,y+d/2-c),(x-w/2,y-d/2+c)]
 def towerRing(w,d) = [(-.32*w,-.5*d),(.32*w,-.5*d),(.5*w,-.32*d),(.5*w,.32*d),(.32*w,.5*d),(-.32*w,.5*d),(-.5*w,.32*d),(-.5*w,-.32*d)]
 
+def archPanel(a,b,c,d,e,f,g,h,t) = extrude2d([(a,b),(c,d),(e,f),(g,h)],-t/2,t/2) | rot(90,0,0)
+
 # model: speeder
 hull = extrude2d(oct(2.42,4.85,.74),-.32,.15) | bevel(bottom_rim,.18) | bevel(top_rim,.11) | mat("silver", color=(.78,.85,.85))
 hood = extrude2d(oct(1.70,2.1,.37),.12,.28) | bevel(top_rim,.11) | move(0,-1.03,0) | mat("ivory", color=(.94,.92,.79))
@@ -244,3 +246,105 @@ body = box(.75,.35,.72,at=(0,-.045,1.36),rot=(10,0,0)) | bevel(vertical,.045) | 
 screen = box(.61,.067,.51,at=(0,-.219,1.38),rot=(10,0,0)) | mat("tinted display", color=(.25,.51,.56))
 rows = box(.39,.035,.034,at=[(0,-.260,1.33),(0,-.279,1.44),(0,-.298,1.55)],rot=(10,0,0)) | mat("directory lines", color=(.70,.89,.86))
 reader = box(.22,.078,.099,at=(.16,-.198,1.12),rot=(10,0,0)) | mat("access reader", color=(.83,.67,.40))
+
+# model: stationArmillary
+base = revolve([(0,0),(2.55,0),(2.55,.18),(2.34,.40),(1.72,.45),(1.62,.78),(0,.78)],segs=12) | mat("instrument plinth", color=(.41,.56,.63))
+spine = revolve([(0,.77),(.9,.77),(.69,1.22),(.40,2.44),(.67,2.60),(0,2.60)],segs=10) | mat("mounting pedestal", color=(.69,.79,.80))
+outer = torus(1.95,.10,segs=24) | rot(72,0,22) | move(0,0,2.88) | mat("brass gimbal", color=(.92,.68,.39))
+inner = torus(1.62,.074,segs=20) | rot(42,27,-37) | move(0,0,2.88) | mat("polar orbit", color=(.53,.88,.92))
+equator = pipe(1.46,1.39,.07,segs=24,at=(0,0,2.88)) | mat("equatorial orbit", color=(.68,.90,.96))
+sphereCore = cyl(.80,1.33,segs=12,at=(0,0,2.88)) | bevel(top_rim,.29) | bevel(bottom_rim,.29) | mat("navigation globe", color=(.25,.55,.68))
+markers = cyl(.10,.10,segs=6,at=[(1.427*cos(2*pi*i/12),1.427*sin(2*pi*i/12),2.96) for i in range(12)]) | mat("route markers", color=(.93,.84,.59))
+
+# model: stationPlanter
+basin = chamfered(2.84,1.20,.53,.12) | move(0,0,.29) | mat("ceramic basin", color=(.69,.78,.76))
+tray = chamfered(2.68,1.07,.12,.038) | move(0,0,.56) | mat("water bed", color=(.20,.31,.29))
+foliage = cone(.055,.016,.69,segs=5) | rot(0,24,0) | array(5,step=(.49,0,0)) | move(-1.06,-.18,.88) | mat("reed stems", color=(.35,.61,.41))
+blades = box(.46,.13,.024,at=[(-.94+.49*i,-.12,.91) for i in range(5)],rot=(0,-49,39)) | mat("sage leaves", color=(.39,.73,.47))
+newGrowth = box(.48,.16,.026,at=[(-.80+.49*i,.16,1.17) for i in range(4)],rot=(0,53,-34)) | mat("young leaves", color=(.63,.83,.43))
+trim = box(2.50,.029,.035,at=(0,-.585,.39)) | mat("alloy trim", color=(.81,.86,.75))
+
+# model: stationConsole
+base = chamfered(1.58,.85,.16,.055) | move(0,0,.08) | mat("footplate", color=(.35,.47,.54))
+pedestal = chamfered(1.37,.61,.89,.09) | move(0,0,.55) | mat("console housing", color=(.59,.70,.74))
+hood = chamfered(1.65,.83,.21,.073) | move(0,0,1.02) | mat("control desk", color=(.40,.53,.58))
+display = box(1.44,.13,.51,at=(0,.13,1.33),rot=(-13,0,0)) | bevel(vertical,.05) | mat("display housing", color=(.36,.51,.57))
+screen = box(1.31,.044,.39,at=(0,.057,1.34),rot=(-13,0,0)) | mat("display glass", color=(.23,.67,.76))
+keys = box(.12,.10,.03,at=[(-.54+.15*i,-.19,1.147) for i in range(8)]) | mat("control keys", color=(.80,.93,.91))
+
+# model: stationKiosk
+counter = chamfered(3.76,1.48,1.04,.14) | move(0,0,.52) | mat("enameled counter", color=(.75,.71,.62))
+worktop = chamfered(4.0,1.59,.15,.052) | move(0,0,1.10) | mat("sealed counter top", color=(.43,.57,.60))
+uprights = box(.13,.14,2.39,at=[(-1.78,.53,1.76),(1.78,.53,1.76)]) | mat("alloy uprights", color=(.66,.74,.72))
+canopy = chamfered(4.14,1.80,.43,.13) | move(0,.01,2.91) | mat("amber canopy", color=(.96,.64,.34))
+signboard = box(2.86,.064,.26,at=(0,-.893,2.90)) | mat("menu fascia", color=(.30,.42,.46))
+slats = box(.10,.07,.61,at=[(-1.58+.22*i,-.75,.48) for i in range(15)]) | mat("front ribs", color=(.51,.59,.56))
+register = chamfered(.53,.44,.28,.05) | move(1.24,.23,1.30) | mat("register", color=(.43,.60,.63))
+cups = cyl(.067,.18,segs=6,at=[(-1.25+.19*i,-.29,1.26) for i in range(5)]) | mat("sample containers", color=(.91,.83,.60))
+
+# model: stationCrane
+jambs = box(.52,1.30,5.40,at=[(-4.52,0,2.70),(4.52,0,2.70)]) | bevel(vertical,.13) | mat("gantry uprights", color=(.72,.62,.40))
+footings = box(.85,1.66,.28,at=[(-4.52,0,.14),(4.52,0,.14)]) | mat("rail shoes", color=(.43,.52,.57))
+beam = chamfered(10.0,1.04,.82,.16) | move(0,0,5.45) | mat("yellow crane beam", color=(.95,.67,.25))
+rails = box(9.54,.12,.14,at=[(0,-.40,5.91),(0,.40,5.91)]) | mat("trolley rails", color=(.44,.55,.61))
+carriage = chamfered(1.35,1.25,.38,.09) | move(.66,0,5.03) | mat("drive carriage", color=(.42,.51,.54))
+cable = cyl(.045,1.19,segs=6,at=(.66,0,4.34)) | mat("lifting cable", color=(.58,.68,.69))
+hook = tube([(.66,0,3.8),(.66,0,3.55),(.78,0,3.44),(.94,0,3.45),(1.02,0,3.61)],r=.085,segs=6) | mat("forged hook", color=(.70,.79,.79))
+stripes = box(.18,.028,.36,at=[(-3.87+.28*i,-.53,5.49) for i in range(28)],rot=(0,-35,0)) | mat("hazard marks", color=(.34,.33,.31))
+
+# model: stationCanopy
+crown = archPanel(-2.45,7,2.45,7,2.53,7.44,-2.53,7.44,1) | mat("formed hull liner", color=(.78,.86,.90))
+_curve1 = archPanel(2.45,7,4.75,6.1,4.94,6.52,2.53,7.44,1)
+_curve2 = archPanel(4.75,6.1,6.48,4.7,6.72,5.04,4.94,6.52,1)
+_curve3 = archPanel(6.48,4.7,7.56,2.4,7.87,2.65,6.72,5.04,1)
+_curve4 = archPanel(7.56,2.4,8,0,8.2,.15,7.87,2.65,1)
+shoulders = _curve1 | mirror(x) | mat("crown panels", color=(.69,.79,.84))
+arches = _curve2 | mirror(x) | mat("arch panels", color=(.74,.83,.88))
+haunches = _curve3 | mirror(x) | mat("haunch panels", color=(.62,.73,.79))
+edges = _curve4 | mirror(x) | mat("liner edges", color=(.49,.62,.67))
+
+# model: stationBulkhead
+crown = archPanel(-3.8,7.62,3.8,7.62,4,8.76,-4,8.76,1.02) | mat("crown alloy", color=(.71,.81,.82))
+_frame1 = archPanel(3.8,7.62,5.14,6.96,6,7.8,4,8.76,1.02)
+_frame2 = archPanel(5.14,6.96,6.84,5.38,8,6,6,7.8,1.02)
+_frame3 = archPanel(6.84,5.38,7.57,3.98,8.76,4.2,8,6,1.02)
+_frame4 = archPanel(7.57,3.98,7.57,0,8.76,0,8.76,4.2,1.02)
+shoulders = _frame1 | mirror(x) | mat("crown braces", color=(.70,.81,.83))
+arches = _frame2 | mirror(x) | mat("arch braces", color=(.59,.73,.80))
+knees = _frame3 | mirror(x) | mat("knee braces", color=(.65,.78,.82))
+legs = _frame4 | mirror(x) | mat("bulkhead jambs", color=(.57,.71,.76))
+trim = tube([(-7.77,-.57,.22),(-7.77,-.57,3.97),(-7.03,-.57,5.49),(-5.30,-.57,7.07),(-3.86,-.57,7.80),(3.86,-.57,7.80),(5.30,-.57,7.07),(7.03,-.57,5.49),(7.77,-.57,3.97),(7.77,-.57,.22)],r=.092,segs=6) | mat("light guide", color=(.57,.90,1))
+feet = box(1.48,1.22,.44,at=[(-8.16,0,.24),(8.16,0,.24)]) | bevel(vertical,.15) | mat("blast sill mounts", color=(.44,.55,.61))
+rails = box(1.15,.058,.21,at=[(-8.15,-.54,1.18),(8.15,-.54,1.18),(-8.15,-.54,.79),(8.15,-.54,.79)]) | mat("bay markers", color=(.98,.70,.38))
+
+# model: stationHalo
+shell = pipe(8,7.15,.88,segs=24) | mat("annular structure", color=(.53,.66,.72))
+rim = pipe(7.46,7.11,.24,segs=24,at=(0,0,-.52)) | mat("inner alloy rim", color=(.78,.86,.88))
+topRail = pipe(7.91,7.67,.20,segs=24,at=(0,0,.49)) | mat("outer conductor", color=(.45,.75,.81))
+couplers = box(.46,.69,.38,at=(7.58,0,-.38)) | radial(12,r=0,axis=z) | mat("service joints", color=(.78,.68,.49))
+
+# model: stationPortalInfill
+# The opening clears the frame's inner faces and overlaps the back of its outer faces.
+crown = archPanel(-4,7.79,4,7.79,4,8.76,-4,8.76,1) | mat("bulkhead infill", color=(.68,.78,.81))
+_corner1 = archPanel(4,7.79,5.34,7.13,5.34,8.76,4,8.76,1)
+_corner2 = archPanel(5.34,7.13,7.04,5.55,7.04,8.76,5.34,8.76,1)
+_corner3 = archPanel(7.04,5.55,7.77,4.15,7.77,8.76,7.04,8.76,1)
+_jamb = archPanel(7.77,0,8.90,0,8.90,8.76,7.77,8.76,1)
+shoulders = _corner1 | mirror(x) | mat("bulkhead infill", color=(.68,.78,.81))
+arches = _corner2 | mirror(x) | mat("bulkhead infill", color=(.68,.78,.81))
+knees = _corner3 | mirror(x) | mat("bulkhead infill", color=(.68,.78,.81))
+jambs = _jamb | mirror(x) | mat("bulkhead infill", color=(.68,.78,.81))
+
+# model: tradeHallFloor
+deck = cyl(1,.6,segs=64) | cut(box(.25,.24,1.0)) | mat("brushed floor", color=(.97,.98,.98))
+
+# model: tradeHallVault
+liner = revolve([(0,1.0),(.42,1.0),(.66,.895),(.84,.72),(.944,.48),(1,.05),(1,0),(.994,0),(.933,.42),(.826,.64),(.645,.80),(.41,.90),(0,.91)],segs=64) | mat("warm alloy liner", color=(.91,.86,.75))
+
+# model: tradeMarketArc
+counter = extrude2d([(-2.50,-.40),(-1.72,-.93),(-.56,-1.16),(.56,-1.16),(1.72,-.93),(2.50,-.40),(2.42,.63),(-2.42,.63)],0,1.02) | bevel(top_rim,.068) | mat("enameled counter", color=(.73,.78,.70))
+countertop = extrude2d([(-2.59,-.41),(-1.78,-1.00),(-.59,-1.23),(.59,-1.23),(1.78,-1.00),(2.59,-.41),(2.51,.72),(-2.51,.72)],1.01,1.19) | bevel(top_rim,.052) | mat("shaped countertop", color=(.65,.76,.76))
+posts = cyl(.12,2.1,segs=8,at=[(-2.03,.43,1.92),(2.03,.43,1.92)]) | mat("canopy posts", color=(.76,.81,.76))
+canopy = extrude2d([(-2.67,-.39),(-1.81,-1.04),(-.61,-1.29),(.61,-1.29),(1.81,-1.04),(2.67,-.39),(2.57,.79),(-2.57,.79)],2.84,3.15) | bevel(top_rim,.11) | mat("amber canopy", color=(.99,.70,.38))
+fascia = box(1.84,.089,.29,at=(0,-1.13,2.98)) | mat("front display", color=(.36,.51,.49))
+crates = chamfered(.43,.34,.30,.043) | array(5,step=(.49,0,0)) | move(-.98,-.25,1.34) | mat("display trays", color=(.83,.77,.53))
