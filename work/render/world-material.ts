@@ -48,13 +48,19 @@ function worldMaterial(textures: SurfaceTextures,glazing=false){
     const mapUV=planar.mul(.32).add(variation);
     const dx=planar.dFdx().toVar(),dy=planar.dFdy().toVar();
     const tower=kind.equal(MAT.tower).or(kind.equal(MAT.glasswall)).or(storey.abs().greaterThan(.5));
+    const bay=vec2(planar.x.div(variation.mul(8).add(7)),coords.y.div(storey.abs().max(5.1)));
+    // Take derivatives before entering the material branch, where neighboring pixels may diverge.
+    const bayFootprint=bay.dFdx().abs().add(bay.dFdy().abs()).toVar();
     If(tower.and(normal.y.lessThan(.84)),()=>{
-      const bay=vec2(planar.x.div(variation.mul(8).add(7)),coords.y.div(storey.abs().max(5.1)));
       const cell=bay.floor();
       const shift=bay.fract().sub(.5).abs();
-      const recess=smoothstep(.26,.36,shift.x).oneMinus();
-      const glow=hash(cell.dot(vec2(5729,613))).greaterThan(.67).select(vec3(1.05,.82,.59),vec3(.28,.44,.60));
-      const window=recess.mul(smoothstep(.055,.145,shift.y).oneMinus());
+      const columnFade=smoothstep(.16,.5,bayFootprint.x);
+      const rowFade=smoothstep(.10,.5,bayFootprint.y);
+      const recess=mix(smoothstep(.26,.36,shift.x).oneMinus(),.62,columnFade);
+      const warm=vec3(1.05,.82,.59),cool=vec3(.28,.44,.60);
+      const glow=mix(hash(cell.dot(vec2(5729,613))).greaterThan(.67).select(warm,cool),
+        mix(warm,cool,.67),columnFade.max(rowFade));
+      const window=recess.mul(mix(smoothstep(.055,.145,shift.y).oneMinus(),.20,rowFade));
       const grain=texture(textures.facade,planar.mul(.04)).grad(dx.mul(.04),dy.mul(.04)).r.mul(.13).add(.74);
       base.assign(mix(vec3(grain.mul(recess.mul(-.45).add(1))),glow,window.mul(.82)));
     }).ElseIf(kind.equal(MAT.panel),()=>{

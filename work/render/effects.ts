@@ -115,10 +115,9 @@ function buildPipeline(renderer: WebGPURenderer,camera: THREE.PerspectiveCamera)
   // Keep view-space depth with the normal, independent of the depth-buffer encoding.
   const near=uniform(camera.near),far=uniform(camera.far);
   type Value=ShaderNodeObject<Node>;
-  const surfaceAt=Fn(([uv]:[Value])=>{
-    const point=ivec2(uv.mul(size).clamp(vec2(0),size.sub(1)));
-    return textureLoad(hdr.textures[2],point);
-  });
+  const surfacePixel=(uv: Value)=>uv.mul(size).floor().clamp(vec2(0),size.sub(1));
+  const pixelUV=(pixel: Value)=>pixel.add(.5).div(size);
+  const surfaceAt=Fn(([uv]:[Value])=>textureLoad(hdr.textures[2],ivec2(surfacePixel(uv))));
   const viewZ=(uv: Value)=>surfaceAt(uv).a.negate();
   const viewPosition=Fn(([uv,z]:[Value,Value])=>getViewPosition(uv,viewZToPerspectiveDepth(z,near,far),invProj));
   const screenMargin=(uv: Value)=>{
@@ -127,12 +126,14 @@ function buildPipeline(renderer: WebGPURenderer,camera: THREE.PerspectiveCamera)
   };
   const occlusion=hdrTarget();
   const aoPass=quad(Fn(()=>{
-    const surface=surfaceAt(screenUV).toVar();
+    const centerPixel=surfacePixel(screenUV).toVar();
+    const surface=textureLoad(hdr.textures[2],ivec2(centerPixel)).toVar();
     const z=surface.a.negate();
     const visibility=float(1).toVar();
     If(z.lessThan(-.46).and(z.greaterThan(-155)),()=>{
-      const center=viewPosition(screenUV,z).toVar();
+      const center=viewPosition(pixelUV(centerPixel),z).toVar();
       const direction=surface.rgb.normalize().toVar();
+      const planeBias=z.abs().mul(.001).max(.04);
       const angle=hash(screenUV.dot(vec2(9178,4219))).mul(Math.PI*2);
       const axis=vec3(angle.cos(),angle.sin(),.3);
       const tangent=axis.sub(direction.mul(axis.dot(direction))).normalize();
@@ -142,10 +143,17 @@ function buildPipeline(renderer: WebGPURenderer,camera: THREE.PerspectiveCamera)
         const offset=kernel.element(i);
         const point=center.add(tangent.mul(offset.x)).add(bitangent.mul(offset.y)).add(direction.mul(offset.z));
         const uv=getScreenPosition(point,proj);
-        const hit=viewZ(uv);
-        const weight=smoothstep(0,AO_RADIUS,hit.sub(center.z).abs()).oneMinus();
+        const hitPixel=surfacePixel(uv).toVar();
+        const hit=textureLoad(hdr.textures[2],ivec2(hitPixel)).a.negate().toVar();
+        const depthDelta=hit.sub(center.z).abs();
         const valid=uv.x.greaterThan(0).and(uv.x.lessThan(1)).and(uv.y.greaterThan(0)).and(uv.y.lessThan(1));
-        amount.addAssign(valid.and(hit.greaterThan(point.z.add(.04))).select(weight,0));
+        If(valid.and(hit.lessThan(near.negate())).and(hit.greaterThan(point.z.add(.04))).and(depthDelta.lessThan(AO_RADIUS)),()=>{
+          // Compare against the actual sampled surface plane to reject grazing-angle self-occlusion.
+          const hitPosition=viewPosition(pixelUV(hitPixel),hit);
+          const abovePlane=hitPosition.sub(center).dot(direction);
+          const weight=smoothstep(0,AO_RADIUS,depthDelta).oneMinus();
+          amount.addAssign(weight.mul(smoothstep(planeBias,planeBias.mul(2),abovePlane)));
+        });
       });
       visibility.assign(amount.div(AO_SAMPLES).mul(-AO_INTENSITY).add(1).saturate());
     });
