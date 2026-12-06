@@ -49,10 +49,13 @@ function publicSquareRamp(plan: Pick<ConcoursePlan, "dock">){
 function buildPublicSquare(add: AddBox,plan: Pick<ConcoursePlan, "dock">,detailed: boolean){
   const x=plan.dock.x+5,{z,w,d}=publicSquare;
   const stone=0xbbad97,edge=0x9b9586,light=0xffdb9c;
+  const floorWidth=w-3,floorDepth=d-3,markDepth=.87;
   add(x,-3.93,z,w,8.06,d,edge,MAT.concrete,true,true,0,"oct",0,true,{kind:"oct"});
-  add(x,.092,z,w-3,.043,d-3,stone,MAT.deck,false,false,0,"oct");
+  add(x,.092,z,floorWidth,.043,floorDepth,stone,MAT.deck,false,false,0,"oct");
   for(const z of [57,127]){
-    add(x,.124,z,97,.032,.87,0x768487,MAT.deck);
+    const edgeZ=(Math.abs(z-publicSquare.z)+markDepth/2)/floorDepth;
+    const markWidth=2*floorWidth*Math.min(OCT_EDGE,OCT_DIAGONAL-edgeZ)-.12;
+    add(x,.124,z,markWidth,.032,markDepth,0x768487,MAT.deck);
     add(x,-2.61,z+(z<93?-5:5),74,1.36,.71,0x677577,MAT.grating);
     if(detailed) add(x,-1.89,z+(z<93?-5.31:5.31),69,.18,.17,light,MAT.light);
   }
