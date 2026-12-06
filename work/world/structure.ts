@@ -169,18 +169,24 @@ function buildSurface(add: AddBox,seed: string,cx: number,cz: number,shaft: Shaf
   }
 }
 
-function ridgeBankFootprint(side: number,front: number,back: number,z: number,depth: number,occupied: WorldBox[]){
+function ridgeBankFootprint(side: number,front: number,back: number,z: number,depth: number,occupied: WorldBox[],passages: ClearanceBounds[]){
   // Keep one coherent bank in the space left by the authored lots.
   let spaces:[number,number,number,number][]=[[front,back,z-depth/2,z+depth/2]];
-  for(const box of occupied){
+  const obstacles=occupied.map<[number,number,number,number]>(box=>{
     const c=Math.abs(Math.cos(box.angle)),s=Math.abs(Math.sin(box.angle));
     const halfW=(box.w*c+box.d*s)/2+5,halfD=(box.d*c+box.w*s)/2+5;
     const x=side*box.x;
+    return [x-halfW,x+halfW,box.z-halfD,box.z+halfD];
+  });
+  for(const [left,right,,,near,far] of passages){
+    obstacles.push(side>0?[left,right,near,far]:[-right,-left,near,far]);
+  }
+  for(const [left,right,back,front] of obstacles){
     spaces=spaces.flatMap(([l,r,n,f])=>{
-      const a=Math.max(l,x-halfW),b=Math.min(r,x+halfW),near=Math.max(n,box.z-halfD),far=Math.min(f,box.z+halfD);
+      const a=Math.max(l,left),b=Math.min(r,right),near=Math.max(n,back),far=Math.min(f,front);
       if(a>=b || near>=far) return [[l,r,n,f]];
       const clear:[number,number,number,number][]=[[l,a,n,f],[b,r,n,f],[a,b,n,near],[a,b,far,f]];
-      return clear.filter(([l,r,n,f])=>r-l>=16 && f-n>=30);
+      return clear.filter(([l,r,n,f])=>r-l>=34 && f-n>=34);
     });
   }
   return spaces.sort(([a,b,c,d],[e,f,g,h])=>(f-e)*(h-g)-(b-a)*(d-c))[0];
@@ -197,7 +203,7 @@ function buildRidgeCanyon(add: AddBox,access: ClearanceBounds[],solids: WorldBox
     const d=Math.min(lerp(151,192,r()),2*(215-Math.abs(z)));
     const podium=lerp(33,58,r()),height=lerp(262,585,r());
     const paint=[0x8c9497,0xa69b91,0x899ca1,0x9a8d83][Math.floor(r()*4)];
-    banks.push({s,dir,front,back,z,d,podium,height,paint});
+    banks.push({s,front,back,z,d,podium,height,paint});
   }
   const z=shaft?4:seam-22,y=shaft?163:lerp(112,162,r());
   const bridgeHeight=level.y+y;
@@ -216,40 +222,22 @@ function buildRidgeCanyon(add: AddBox,access: ClearanceBounds[],solids: WorldBox
     [-105,105,level.y+y-12,level.y+y+25,z-13,z+13],
     [-24,24,level.y+y-3,level.y+y+16,z+8,z+43]
   ];
-  const bankVolume=canyonVolumes(add,[...access,...bridgeClearance],level.y,level.y-6,level.y+640);
+  const passages=[...access,...bridgeClearance];
+  const bankVolume=canyonVolumes(add,passages,level.y,level.y-6,level.y+640);
   const occupied=solids.filter(box=>box.owner && box.h>=8 &&
     box.y+box.h/2>level.y+4 && box.y-box.h/2<level.y+640);
   for(const bank of banks){
-    const {s,dir,podium,height,paint}=bank;
-    const bounds=ridgeBankFootprint(s,bank.front,bank.back,bank.z,bank.d,occupied);
+    const {s,podium,height,paint}=bank;
+    const base=podium+18;
+    const routes=passages.filter(([, ,bottom,top])=>bottom<level.y+height && top>level.y+base);
+    const bounds=ridgeBankFootprint(s,bank.front,bank.back,bank.z,bank.d,occupied,routes);
     if(!bounds) continue;
-    const [front,back,near,far]=bounds,z=(near+far)/2,d=far-near;
-    const setback=Math.min(1,(back-front)/78),length=Math.min(1,d/88);
-    const wall=(near: number,far: number,y0: number,y1: number,cz: number,depth: number,tint: number,material: number,shape="")=>{
-      if(far-near<3) return;
-      bankVolume(s*(near+far)/2,(y0+y1)/2,cz,far-near,y1-y0,depth,tint,material,true,
-        false,0,shape,0,false,null,material===MAT.tower?-storeyHeight:0);
-    };
-    wall(front+26*setback,back,SURFACE_DECK,podium,z+dir*11*length,d*.70,level.wall,MAT.concrete,"flare");
-    wall(front,back,podium-5,podium+18,z,d,level.metal,MAT.steel,"oct");
-    wall(front+7*setback,back,podium+18,height*.59,z-dir*3*length,d*.93,paint,MAT.tower,dir>0?"civicShell":"facadePier");
-    wall(front+21*setback,back-6*setback,height*.59,height*.87,z+dir*10*length,d*.73,paint,MAT.glasswall,"oct");
-    wall(front+41*setback,back-19*setback,height*.86,height,z+dir*15*length,d*.48,level.wall,MAT.tower,dir>0?"spire":"blade");
-    bankVolume(s*(front-.1),podium+12.1,z,.46,1.32,d*.87,accent,MAT.light);
-    bankVolume(s*(front+6.6*setback),height*.35,z-dir*d*.23,.66,height*.34,1.55,0xa9dfe9,MAT.light);
-    for(const offset of [-.24,.24]){
-      const pierZ=z+offset*d;
-      bankVolume(s*(front+8*setback),height*.31,pierZ,19*setback,height*.42,d*.10,level.metal,MAT.steel,
-        false,false,0,"towerShoulder");
-      if(detailed) bankVolume(s*(front-1.42),height*.28,pierZ,.47,height*.29,d*.035,
-        offset*s>0?0xa9ecff:accent,MAT.light);
-    }
-    if(detailed){
-      for(const row of [.28,.43]){
-        bankVolume(s*(front+9*setback),height*row,z-dir*d*.10,13*setback,3.8,d*.73,level.metal,MAT.steel,false,false,0,"oct");
-        bankVolume(s*(front+2.42*setback),height*row-.43,z-dir*d*.10,.27,.68,d*.66,accent,MAT.light);
-      }
-    }
+    const [front,back,near,far]=bounds,x=s*(front+back)/2,z=(near+far)/2;
+    const w=Math.min(back-front,(far-near)*2.15),d=Math.min(far-near,(back-front)*2.15);
+    const top=Math.min(height,7*Math.min(w,d));
+    bankVolume(x,(SURFACE_DECK+base)/2,z,w,base-SURFACE_DECK,d,level.metal,MAT.steel,true,false,0,"oct");
+    add(x,(base+top)/2,z,w,top-base,d,paint,MAT.tower,true,false,0,"ridgeBankTower",0,false,null,-storeyHeight);
+    if(detailed) bankVolume(x-s*w*.498,base-5.9,z,.46,1.32,d*.62,accent,MAT.light);
   }
   add(0,y-1.6,z,43,3.2,17,level.metal,MAT.deck,true,true,0,"bridgeKeel",0,true);
   for(const side of [-1,1]){

@@ -12,6 +12,8 @@ test("Forma models fit their render boxes and triangle budgets",()=>{
   const budgets={speeder:270,shuttle:330,orbitalCourier:260,orbitalFreighter:390,speederChassis:220,speederNacelle:240,
     courier:184,liner:340,freighter:272,scrapHeap:160,scrapPlating:84,scrapEngine:144,scrapTank:96,scrapCrate:88,
     bulkheadDoor:224,liftDoor:248,liftThreshold:144,campfireFlame:192,dockActuator:208,ringArmor:180,cargoPod:212,towerIntake:352,
+    ridgeBankTower:100,ridgePavilionBase:64,ridgePavilionUpper:80,ridgeTowerWing:64,
+    ridgeCascadeBase:64,ridgeCascadeShoulder:64,ridgeCascadeUpper:100,
     marketPortal:240,marketBench:88,marketCargo:132,marketCabinet:168,
     repairPortal:260,repairStand:176,civicPortal:230,civicTerminal:190};
   for(const [name,budget] of Object.entries(budgets)){
@@ -128,13 +130,82 @@ test("Ridge banks leave space for the towers on occupied lots",()=>{
     Math.abs(lot.z-bank.z)<(lot.d+bank.d)/2-.2)).toBe(false);
 });
 
+test("Ridge bank towers have full footprints after reserving nearby routes",()=>{
+  const sector=world.buildSector("vertical-review",-4,8,true);
+  const towers=sector.solids[TOP].filter(box=>!box.owner && box.material===world.MAT.tower &&
+    box.y>LEVELS[TOP].y && box.h>90);
+  expect(towers.length).toBeGreaterThan(0);
+  for(const tower of towers){
+    expect(Math.max(tower.w,tower.d)/Math.min(tower.w,tower.d)).toBeLessThanOrEqual(2.2);
+    expect(tower.h/Math.min(tower.w,tower.d)).toBeLessThanOrEqual(7);
+  }
+});
+
+test("the upper Ridge pavilion meets its lower facade along the same ring",()=>{
+  const sector=world.buildSector("vertical-review",-4,8,true);
+  const entry=sector.entrances[TOP].find(building=>building.kind===3)!;
+  expect(entry).toBeDefined();
+  const parts=sector.bands[TOP].filter(box=>box.owner===entry.owner && box.storey===-5.8)
+    .sort((a,b)=>a.y-b.y);
+  expect(parts).toHaveLength(2);
+  const [base,upper]=parts;
+  expect(base.y+base.h/2).toBeCloseTo(upper.y-upper.h/2);
+  const ring=(part: WorldBox,side: number)=>shapes[part.shape].points
+    .filter(([,y])=>Math.abs(y-side*.5)<1e-6).map(([x,,z])=>[x*part.w,z*part.d]);
+  const bottom=ring(upper,-1);
+  for(const [x,z] of ring(base,1)){
+    expect(bottom.some(([u,v])=>Math.hypot(u-x,v-z)<.003)).toBe(true);
+  }
+});
+
+test("the Ridge tower core connects both wings without a thin facade slab",()=>{
+  const sector=world.buildSector("ridge-tower-fit",-5,8,true);
+  const entry=sector.entrances[TOP].find(building=>building.kind===2)!;
+  expect(entry).toBeDefined();
+  const parts=sector.solids[TOP].filter(box=>box.owner===entry.owner && box.storey===-5.8);
+  const wings=parts.filter(box=>box.material===world.MAT.tower);
+  const core=parts.find(box=>box.material===world.MAT.glasswall)!;
+  expect(wings).toHaveLength(2);
+  expect(core.d).toBeGreaterThan(core.w*.35);
+  for(const wing of wings) expect(Math.abs(wing.z-core.z)).toBeLessThan((wing.d+core.d)/2);
+});
+
+test("Ridge Terraced Cascade tiers have matching joints",()=>{
+  const sector=world.buildSector("vertical-review",-6,7,true);
+  const entry=sector.entrances[TOP].find(building=>building.kind===0 && building.type===-1)!;
+  expect(entry).toBeDefined();
+  const parts=sector.bands[TOP].filter(box=>box.owner===entry.owner && box.storey===-5.8).sort((a,b)=>a.y-b.y);
+  expect(parts).toHaveLength(3);
+  const ring=(part: WorldBox,side: number)=>shapes[part.shape].points
+    .filter(([,y])=>Math.abs(y-side*.5)<1e-6).map(([x,,z])=>[part.x+x*part.w,part.z+z*part.d]);
+  for(let i=1;i<parts.length;i++){
+    const lower=parts[i-1],upper=parts[i];
+    expect(lower.y+lower.h/2).toBeCloseTo(upper.y-upper.h/2);
+    const top=ring(lower,1),bottom=ring(upper,-1);
+    expect(top.length).toBe(bottom.length);
+    for(const [x,z] of top) expect(bottom.some(([u,v])=>Math.hypot(u-x,v-z)<.003)).toBe(true);
+  }
+});
+
+test("pointed Ridge towers seat their beacons directly on the roof",()=>{
+  for(const [cz,kind] of [[7,1],[8,4]]){
+    const sector=world.buildSector("vertical-review",-5,cz,true);
+    const entry=sector.entrances[TOP].find(building=>building.kind===kind)!;
+    expect(entry).toBeDefined();
+    const parts=sector.bands[TOP].filter(box=>box.owner===entry.owner);
+    const spire=parts.find(box=>box.shape==="spireCrown" && box.material===world.MAT.tower)!;
+    const light=parts.filter(box=>box.material===world.MAT.light).sort((a,b)=>b.y-a.y)[0];
+    expect(light.y-light.h/2).toBeCloseTo(spire.y+spire.h/2);
+  }
+});
+
 test("builds the same starting sector from a saved seed", () => {
   expect(typeof world.buildSector).toBe("function");
   const sector = world.buildSector("vertical-regression", 0, 0, true);
 
   expect(sector.shaft).toEqual({ x: 0, z: -122, r: 76 });
   expect(sector.shuttleDock?.id).toBe("port:0:0");
-  expect(sector.bands.map(band => band.length)).toEqual([2105, 3257, 4653, 4580, 4415, 4754, 1386]);
+  expect(sector.bands.map(band => band.length)).toEqual([2105, 3257, 4653, 4580, 4415, 4754, 1362]);
   expect(world.buildSector("vertical-regression", 0, 0, true)).toEqual(sector);
 });
 
@@ -323,10 +394,10 @@ test("the upper shaft galleries keep clearance from the dock edge to the termina
 });
 
 const sectorBaseline = [
-  ["starting sector","vertical-regression",0,0,"c32c53a4a5fed5677f2043a4e09c228dd0317ff5422737df1cd8b1d865a496f8","6e1ab7370c1e9e05cf09279880f0f5de28358ec66106a27876c5772d7ceea14e"],
-  ["ridge canyon","vertical-regression",-5,-3,"16fb9e8092f6481b139d5f851ef7a5d19952d730d25ac44a4a1907211699a091","edb952751d873277a84e3ffa294e5dd5c8b071972703f5bdf8a0f4f69965887a"],
-  ["shaft sector","vertical-regression",-3,-1,"3adccd3545dbb59777d6d2317d5cc2d8149704f6d2570d22b732f77fa8fa01b9","9aa625fdbcd2fdc8ecc5e68664205ee307a8a44c7ebaa74ec9c0a57f95a83049"],
-  ["lower decks","bridge-coverage",-1,-2,"f3cae3b0f9898b21c59759e2925a577dd54a7020cfdba5b2bcd5f359b0b8423b","b022711666fcbb02b25fd14d4428e1b4abf5ee1ac43774243550a35e6b94b87c"],
+  ["starting sector","vertical-regression",0,0,"75e57b59388c7dd622be2aa404cfc0a07bb20850076e7e18a50e497101cad8ff","ceb6d16088fb7352128cac9b6920e9107144e2bc76f625de7636a34f0421069a"],
+  ["ridge canyon","vertical-regression",-5,-3,"9c615079d6caf0da30e6227fe6f5fce016d848db937e0cf7bb29c20b0f753442","cf49a7ef06c05a9e5c193f3ac67aaae87f2f1ca74d7296ef33feb45e12bccec1"],
+  ["shaft sector","vertical-regression",-3,-1,"5bd6d30011dcc3fa4cce24ea85a14aa8030af437bc4320f45a088e64f3ae00d3","2b66f4e60e7ea9fd0148d71e67a021855813ef81e6d0cdf27f37adda208d4f0b"],
+  ["lower decks","bridge-coverage",-1,-2,"77fef468f0347575cf63fcdb88a509bfc792a84eb8eded9c182e8eb247e4faee","92f669c6dd5c21e7eae8e127f21d2cb100a88d7385b013de99738786849a27ad"],
 ] as const;
 
 for (const [label,seed,cx,cz,coarse,detail] of sectorBaseline) {

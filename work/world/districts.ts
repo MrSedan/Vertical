@@ -160,7 +160,7 @@ function surfaceTowerSections(b: DistrictLot){
   const lobby={until:1,w:d,d:w};
   if(b.airEntry) return [lobby,section(.72,.80,.85),section(1,.59,.56)];
   const shapes=[
-    [section(.55,.88,.90),section(.79,.74,.72,0,-w*.045),section(1,.50,.53,0,-w*.095)],
+    [section(.55,.88,.90),section(.79,.74,.72),section(1,.50,.53)],
     [section(.76,.88,.88),section(1,.60,.59)],
     [section(.76,.84,.80),section(1,.34,.82,Math.sign(b.x)*d*.255)],
     [section(.44,.77,.78),section(1,.85,.85)],
@@ -216,24 +216,30 @@ function buildTower(add: AddBox,band: number,b: DistrictLot,detailed: boolean){
     stack(lobby,split(.72),w*.88,d*.92,"rotunda");
     stack(split(.72),top,w*.56,d*.61,"rotunda");
   }else if(kind===0){
-    stack(lobby,split(.55),w,d,"industrialShell");
-    stack(split(.55),split(.79),w*.81,d*.86,"towerShoulder",side*w*.045,0,body,MAT.glasswall);
-    stack(split(.79),top,w*.59,d*.62,"civicShell",side*w*.095,0,style.wall[(b.tone+1)%4]);
+    if(band===TOP){
+      stack(lobby,split(.55),w,d,"ridgeCascadeBase");
+      stack(split(.55),split(.79),w*.82,d*.82,"ridgeCascadeShoulder",0,0,body,MAT.glasswall);
+      stack(split(.79),top,w*.62,d*.62,"ridgeCascadeUpper",0,0,style.wall[(b.tone+1)%4]);
+    }else{
+      stack(lobby,split(.55),w,d,"industrialShell");
+      stack(split(.55),split(.79),w*.81,d*.86,"towerShoulder",side*w*.045,0,body,MAT.glasswall);
+      stack(split(.79),top,w*.59,d*.62,"civicShell",side*w*.095,0,style.wall[(b.tone+1)%4]);
+    }
   }else if(kind===1){
     stack(lobby,split(.76),w*.96,d*.96,"civicShell",0,0,body,MAT.glasswall);
     stack(split(.76),top,w*.73,d*.70,"spireCrown");
   }else if(kind===2){
     for(const s of [-1,1]){
       const high=s>0?top:split(.76);
-      stack(lobby,high,w*.93,d*.405,"facadePier",0,s*d*.255);
+      stack(lobby,high,w*.93,d*(band===TOP?.44:.405),band===TOP?"ridgeTowerWing":"facadePier",0,s*d*.255);
     }
-    if(band===TOP) stack(lobby,split(.76),w*.82,d*.12,"",0,0,accent,MAT.glasswall);
+    if(band===TOP) stack(lobby,split(.76),w*.60,d*.30,"oct",0,0,body,MAT.glasswall);
     const deck=split(.43);
     add(x,deck-.59,z,w*.55,4.2,d*.83,level.metal,MAT.steel,true);
     if(band>=3) add(x,split(.76)+17,z,w*.20,42,d*.64,body,MAT.steel,false,false,Math.PI/2,"crownArch");
   }else if(kind===3){
-    stack(lobby,split(.44),w*.87,d*.86,"facadePier",0,0,body,MAT.glasswall);
-    stack(split(.44),top,w*.95,d*.86,"civicShell",0,0,body,MAT.tower);
+    stack(lobby,split(.44),w*.87,d*.86,band===TOP?"ridgePavilionBase":"facadePier",0,0,body,MAT.glasswall);
+    stack(split(.44),top,w*(band===TOP?.87:.95),d*.86,band===TOP?"ridgePavilionUpper":"civicShell",0,0,body,MAT.tower);
     for(const s of [-1,1]){
       add(x,lobby+5,z+s*d*.38,w+2,1.4,d*.16,level.metal,MAT.steel,true);
     }
@@ -267,7 +273,7 @@ function buildTower(add: AddBox,band: number,b: DistrictLot,detailed: boolean){
   add(front-side*2.7,lobby*.59,z,7,1.5,16,level.metal,MAT.steel);
   add(front-side*6.28,lobby*.57,z,.31,.3,15.8,accent,MAT.light);
   add(front-side*6.48,lobby*.78,z,.24,2.5,11,0xffffff,MAT.sign+12);
-  const roofX=band>=3 && kind===0?x+side*w*.095:band>=3 && kind===4?x+side*w*.06:x;
+  const roofX=band>=3 && band<TOP && kind===0?x+side*w*.095:band>=3 && kind===4?x+side*w*.06:x;
   const roofZ=band>=3 && kind===2?z+d*.255:z;
   if(band===1){
     dressTower(add,band,x,z,side,lobby,Math.max(4,split(.68)-lobby),w,d,1);
@@ -283,6 +289,8 @@ function buildTower(add: AddBox,band: number,b: DistrictLot,detailed: boolean){
   }else if(band===4){
     dressTower(add,band,x,z,side,lobby,Math.max(4,split(.41)-lobby),w,d,1);
     if(split(.72)>split(.41)) dressTower(add,band,x,z,side,split(.41),split(.72)-split(.41),w*.80,d*.78,1);
+  }else if(band===TOP && (kind===1 || kind===4)){
+    add(roofX,top+.34,roofZ,.48,.68,.48,accent,MAT.light);
   }else{
     const crownBase=kind===5?top-(top-split(.74))*.25:top;
     const crown=band===TOP?Math.min(58,26+top*.055):23;

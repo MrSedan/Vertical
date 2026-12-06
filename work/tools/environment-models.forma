@@ -3,6 +3,7 @@ def oct(w,d,c) = [(-w/2+c,-d/2),(w/2-c,-d/2),(w/2,-d/2+c),(w/2,d/2-c),(w/2-c,d/2
 def chamfered(w,d,h,c) = box(w,d,h) | bevel(all,c)
 def doorSlab(w,h,c,a,b) = extrude2d(oct(w,h,c),a,b) | rot(90,0,0)
 def flameRing(w,d,c,x,y) = [(x-w/2+c,y-d/2),(x+w/2-c,y-d/2),(x+w/2,y-d/2+c),(x+w/2,y+d/2-c),(x+w/2-c,y+d/2),(x-w/2+c,y+d/2),(x-w/2,y+d/2-c),(x-w/2,y-d/2+c)]
+def towerRing(w,d) = [(-.32*w,-.5*d),(.32*w,-.5*d),(.5*w,-.32*d),(.5*w,.32*d),(.32*w,.5*d),(-.32*w,.5*d),(-.5*w,.32*d),(-.5*w,-.32*d)]
 
 # model: speeder
 hull = extrude2d(oct(2.42,4.85,.74),-.32,.15) | bevel(bottom_rim,.18) | bevel(top_rim,.11) | mat("silver", color=(.78,.85,.85))
@@ -90,6 +91,27 @@ teeth = _tooth | array(7,step=(.39,0,0)) | move(-1.17,0,0) | mat("locking teeth"
 # model: liftThreshold
 _socket = box(.356,.204,.23,z0=.01)
 sill = box(2.96,.52,.18,z0=0) | cut(_socket,at=[(.39*i,0,0) for i in range(-3,4)]) | mat("recessed threshold", color=(.48,.57,.60))
+
+# model: ridgeBankTower
+facade = loft([(0,towerRing(.94,.94)),(.06,towerRing(1,1)),(.49,towerRing(.96,.95)),(.70,towerRing(.84,.83)),(.90,towerRing(.65,.67)),(1,towerRing(.48,.52))],segs=8) | mat("bank facade", color=(.92,.96,1))
+
+# model: ridgePavilionBase
+facade = loft([(0,towerRing(.96,.96)),(.14,towerRing(1,1)),(.62,towerRing(.98,.98)),(1,towerRing(.90,.90))],segs=8) | mat("pavilion base", color=(.91,.95,1))
+
+# model: ridgePavilionUpper
+facade = loft([(0,towerRing(.90,.90)),(.15,towerRing(.95,.96)),(.30,towerRing(1,1)),(.77,towerRing(.99,.99)),(1,towerRing(.90,.92))],segs=8) | mat("pavilion facade", color=(.96,.97,1))
+
+# model: ridgeTowerWing
+facade = loft([(0,towerRing(.94,.94)),(.10,towerRing(1,1)),(.78,towerRing(.98,.98)),(1,towerRing(.88,.88))],segs=8) | mat("tower wing", color=(.94,.97,1))
+
+# model: ridgeCascadeBase
+facade = loft([(0,towerRing(1,1)),(.47,towerRing(1,1)),(.82,towerRing(.93,.93)),(1,towerRing(.82*.95,.82*.95))],segs=8) | mat("cascade base", color=(.93,.96,1))
+
+# model: ridgeCascadeShoulder
+facade = loft([(0,towerRing(.95,.95)),(.14,towerRing(1,1)),(.48,towerRing(.94,.94)),(1,towerRing(.62*.96/.82,.62*.96/.82))],segs=8) | mat("cascade shoulder", color=(.92,.96,1))
+
+# model: ridgeCascadeUpper
+facade = loft([(0,towerRing(.96,.96)),(.11,towerRing(.98,.98)),(.26,towerRing(.85,.85)),(.66,towerRing(.85,.85)),(.79,towerRing(1,1)),(1,towerRing(.65,.65))],segs=8) | mat("cascade upper facade", color=(.95,.97,1))
 
 # model: campfireFlame
 outer = loft([(0,oct(.58,.52,.16)),(.22,oct(.96,.80,.23)),(.56,oct(.71,.65,.19)),(.91,flameRing(.42,.38,.12,.10,.05)),(1.19,flameRing(.19,.18,.05,.25,.11)),(1.43,flameRing(.022,.02,.006,.20,.15))],segs=8) | mat("orange flame", color=(1,.36,.069))

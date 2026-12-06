@@ -124,6 +124,8 @@ const coarseShapes: Record<string,string>={
   spireCrown:"steeple", spire:"steeple", observatory:"oct", rotunda:"oct", vault:"oct", crownArch:"crownArch",
   shaftWall:"shaftWall", shaftRail:"shaftRail", shaftGate:"shaftGate", shaftFloor:"shaftFloor",
   oct:"oct", octRim:"octRim", rotundaRim:"octRim", bridgeKeel:"bridgeKeel", grade:"grade",
+  ridgeBankTower:"ridgeBankTower", ridgePavilionBase:"ridgePavilionBase", ridgePavilionUpper:"ridgePavilionUpper", ridgeTowerWing:"ridgeTowerWing",
+  ridgeCascadeBase:"ridgeCascadeBase", ridgeCascadeShoulder:"ridgeCascadeShoulder", ridgeCascadeUpper:"ridgeCascadeUpper",
 };
 
 function renderSector(sector: RenderSector & { ox: number; oz: number }) {
