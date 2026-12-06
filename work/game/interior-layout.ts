@@ -1,4 +1,4 @@
-import { MAT, clamp } from "../world/world.ts";
+import { MAT, clamp, smoothstep } from "../world/world.ts";
 import type { Position, WorldBox } from "../world/world-types.ts";
 import type { AddRoomBox } from "./interiors.ts";
 import { residentProfiles } from "./residents.ts";
@@ -52,10 +52,31 @@ function buildSurfaceRooms(add: AddRoomBox,width: number,depth: number,height: n
   }
 }
 
-function buildLiftCabin(add: AddRoomBox,lift: Pick<Position,"x"|"z">,height: number,metal: number,light: number){
+const liftThreshold={width:2.96,height:.18,depth:.52,z:1.79,doorDepth:.244};
+
+function recessLiftFloor(box: WorldBox,lift: Pick<Position,"x"|"z">): WorldBox{
+  if(box.material!==MAT.deck || box.shape || Math.abs(box.y+box.h/2)>.045 || Math.abs(Math.sin(box.angle*2))>1e-6) return box;
+  const sideways=Math.abs(Math.sin(box.angle))>.5;
+  const halfWidth=(sideways?box.d:box.w)/2,halfDepth=(sideways?box.w:box.d)/2;
+  const left=box.x-halfWidth,right=box.x+halfWidth,back=box.z-halfDepth,front=box.z+halfDepth;
+  const x0=Math.max(left,lift.x-liftThreshold.width/2),x1=Math.min(right,lift.x+liftThreshold.width/2);
+  const z=lift.z+liftThreshold.z;
+  const z0=Math.max(back,z-liftThreshold.depth/2),z1=Math.min(front,z+liftThreshold.depth/2);
+  if(x0>=x1 || z0>=z1) return box;
+  const c=Math.cos(box.angle),s=Math.sin(box.angle);
+  const local=(x: number,z: number)=>{
+    const dx=x-box.x,dz=z-box.z;
+    return [clamp((dx*c-dz*s)/box.w,-.5,.5),clamp((dx*s+dz*c)/box.d,-.5,.5)];
+  };
+  const [a,b]=local(x0,z0),[d,e]=local(x1,z1);
+  return {...box,floorOpening:{left:Math.min(a,d),right:Math.max(a,d),back:Math.min(b,e),front:Math.max(b,e)}};
+}
+
+function buildLiftCabin(add: AddRoomBox,lift: Pick<Position,"x"|"z">,height: number,metal: number,light: number,withDoor=false){
   const {x,z}=lift,h=Math.min(3.6,height-.2);
   const shell=0x4d6370,lining=0x9cadb1;
-  add(x,-.025,z,3.76,.08,3.28,metal,MAT.grating);
+  const cabinBack=-1.64,cabinFront=withDoor?liftThreshold.z-liftThreshold.depth/2:1.64;
+  add(x,-.025,z+(cabinBack+cabinFront)/2,3.76,.08,cabinFront-cabinBack,metal,MAT.grating);
   add(x,h-.16,z,3.76,.32,3.28,shell,MAT.panel);
   add(x,(h+height)/2,z,3.35,height-h,2.87,shell,MAT.panel);
   if(height-h>1) for(const side of [-1,1]){
@@ -77,11 +98,15 @@ function buildLiftCabin(add: AddRoomBox,lift: Pick<Position,"x"|"z">,height: num
   add(x,h-.29,z+1.90,1.8,.40,.08,0xffffff,MAT.sign+13);
   add(x+1.58,1.25,z+1.79,.52,.67,.20,metal,MAT.panel);
   add(x+1.58,1.36,z+1.91,.37,.31,.06,light,MAT.light);
-  add(x,.028,z+1.57,2.72,.046,.33,light,MAT.light);
+  if(withDoor){
+    const {width,height,depth}=liftThreshold;
+    add(x,.01,z+1.44,2.72,.012,.12,light,MAT.light);
+    add(x,-height/2,z+liftThreshold.z,width,height,depth,0xffffff,MAT.steel,false,"liftThreshold");
+  }else add(x,.028,z+1.57,2.72,.046,.33,light,MAT.light);
 }
 
 function liftDoorOffset(progress: number){
-  return 1.96-1.22*clamp(Math.min(progress,1-progress)/.23,0,1);
+  return 1-smoothstep(0,.23,Math.min(progress,1-progress));
 }
 
 function buildInteriorGalleries(add: AddRoomBox,width: number,depth: number,height: number,tint: number,light: number){
@@ -141,5 +166,5 @@ function interiorWorkerPhase(worker: RoomWorker,now: number){
   return time%5<3.8?Math.floor(time*5)%8:0;
 }
 
-export { blocksInterior, buildInteriorGalleries, buildLiftCabin, buildSurfaceRooms, interiorFloor, interiorWorkerPhase, interiorWorkers, liftDoorOffset };
+export { blocksInterior, buildInteriorGalleries, buildLiftCabin, buildSurfaceRooms, interiorFloor, interiorWorkerPhase, interiorWorkers, liftDoorOffset, liftThreshold, recessLiftFloor };
 export type { RoomObstacle, RoomPlatform, RoomWorker };

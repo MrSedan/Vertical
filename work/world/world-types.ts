@@ -72,6 +72,7 @@ type Footprint =
   | { kind: "hole"; x: number; z: number; r: number }
   | { kind: "wall"; x: number; z: number; r: number; outer: number; gates?: boolean };
 
+type FloorOpening = { left: number; right: number; back: number; front: number };
 type WorldBox = LandingPad & {
   h: number;
   color: number;
@@ -84,6 +85,7 @@ type WorldBox = LandingPad & {
   storey?: number;
   owner?: number;
   bridgeFloor?: "support" | "surface";
+  floorOpening?: FloorOpening;
 };
 
 type AddBox = (
@@ -111,6 +113,6 @@ type WalkerPath = {
 
 export type {
   AddBox, AttachBuilding, Building, BuildingProgram, ClearanceBounds, DistrictProgram, DistrictStreet,
-  Door, Footprint, HorizontalPoint, LandingPad, Level, Place, Position, PowerTerminal, Shaft, ThemeDock,
+  Door, FloorOpening, Footprint, HorizontalPoint, LandingPad, Level, Place, Position, PowerTerminal, Shaft, ThemeDock,
   ThemedLevel, WalkerPath, WorldBox,
 };

@@ -2,6 +2,7 @@
 def oct(w,d,c) = [(-w/2+c,-d/2),(w/2-c,-d/2),(w/2,-d/2+c),(w/2,d/2-c),(w/2-c,d/2),(-w/2+c,d/2),(-w/2,d/2-c),(-w/2,-d/2+c)]
 def chamfered(w,d,h,c) = box(w,d,h) | bevel(all,c)
 def doorSlab(w,h,c,a,b) = extrude2d(oct(w,h,c),a,b) | rot(90,0,0)
+def flameRing(w,d,c,x,y) = [(x-w/2+c,y-d/2),(x+w/2-c,y-d/2),(x+w/2,y-d/2+c),(x+w/2,y+d/2-c),(x+w/2-c,y+d/2),(x-w/2+c,y+d/2),(x-w/2,y+d/2-c),(x-w/2,y-d/2+c)]
 
 # model: speeder
 hull = extrude2d(oct(2.42,4.85,.74),-.32,.15) | bevel(bottom_rim,.18) | bevel(top_rim,.11) | mat("silver", color=(.78,.85,.85))
@@ -78,6 +79,21 @@ rearInset = _face | mirror(y) | mat("inset", color=(.57,.70,.77))
 brace = box(1.17,.029,.21,at=[(0,-.123,-.87),(0,.123,-.87),(0,-.123,1.02),(0,.123,1.02)]) | mat("cross members", color=(.71,.83,.89))
 latches = box(.23,.05,.22,at=[(.38,-.134,.03),(.38,.134,.03)]) | mat("catch", color=(.35,.46,.54))
 indicators = box(.09,.025,.077,at=[(.38,-.164,.03),(.38,.164,.03)]) | mat("amber indicator", color=(1,.69,.28))
+
+# model: liftDoor
+leaf = doorSlab(2.96,2.98,.065,-.113,.113) | move(0,0,1.65) | mat("door frame", color=(.40,.53,.60))
+_panel = doorSlab(2.67,2.40,.15,.108,.122) | move(0,0,1.72)
+panels = _panel | mirror(y) | mat("brushed door panel", color=(.64,.75,.80))
+_tooth = extrude2d([(-.115,0),(.115,0),(.168,.20),(-.168,.20)],-.08,.08) | rot(90,0,0)
+teeth = _tooth | array(7,step=(.39,0,0)) | move(-1.17,0,0) | mat("locking teeth", color=(.75,.58,.34))
+
+# model: liftThreshold
+_socket = box(.356,.204,.23,z0=.01)
+sill = box(2.96,.52,.18,z0=0) | cut(_socket,at=[(.39*i,0,0) for i in range(-3,4)]) | mat("recessed threshold", color=(.48,.57,.60))
+
+# model: campfireFlame
+outer = loft([(0,oct(.58,.52,.16)),(.22,oct(.96,.80,.23)),(.56,oct(.71,.65,.19)),(.91,flameRing(.42,.38,.12,.10,.05)),(1.19,flameRing(.19,.18,.05,.25,.11)),(1.43,flameRing(.022,.02,.006,.20,.15))],segs=8) | mat("orange flame", color=(1,.36,.069))
+core = loft([(.01,flameRing(.38,.29,.085,-.08,-.20)),(.25,flameRing(.54,.42,.13,-.09,-.26)),(.54,flameRing(.31,.23,.065,-.13,-.30)),(.79,flameRing(.019,.02,.006,-.09,-.27))],segs=8) | mat("hot core", color=(1,.73,.22))
 
 # model: dockActuator
 body = revolve([(0,-.49),(.30,-.49),(.43,-.39),(.43,.11),(.34,.22),(.26,.26),(0,.26)],segs=8) | mat("actuator case", color=(.64,.74,.80))

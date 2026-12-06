@@ -15,7 +15,7 @@ import { surfaceVariation } from "./city-streaming.ts";
 import { requiredElement } from "../ui/dom.ts";
 import { loadMatrixComposer, type MatrixComposer } from "./instance-matrices.ts";
 import type { WorldBox } from "../world/world-types.ts";
-import { hullMesh, makeGeometry } from "./shape-geometry.ts";
+import { hullMesh, makeGeometry, makeRecessedFloorGeometry } from "./shape-geometry.ts";
 import { graphics } from "../ui/preferences.ts";
 import { normalWorld, uniform, vec3, vec4 } from "three/tsl";
 import { canyonFogRange, sunDirection } from "./atmosphere.ts";
@@ -185,18 +185,20 @@ function drawBands(sector: RenderSector & { mesh: THREE.Group },band: number,sli
     if(loaded.has(group.id)) continue;
     const node=new THREE.Group();
     node.userData.band=group.id;
-    const batches=new Map<string, WorldBox[]>();
+    const batches=new Map<string | WorldBox, WorldBox[]>();
     for(const box of group.boxes){
       if(box.y+.5*(box.h+Math.abs(Math.sin(box.roll))*box.w)<fogFloor) continue;
       const shape=renderShape(box.shape,sector.detailed);
-      const key=box.material===MAT.glazing?"glazing:"+shape:shape;
+      const key=box.floorOpening?box:box.material===MAT.glazing?"glazing:"+shape:shape;
       let batch=batches.get(key);
       if(!batch) batches.set(key,batch=[]);
       batch.push(box);
     }
     for(const boxes of batches.values()){
       const shape=renderShape(boxes[0].shape,sector.detailed);
-      const geometry=makeGeometry(shape).clone();
+      const opening=boxes[0].floorOpening;
+      const geometry=opening?makeRecessedFloorGeometry(opening):makeGeometry(shape).clone();
+      if(!geometry) continue;
       const attributes=new Float32Array(boxes.length*7);
       boxes.forEach((box,index)=>{
         const {w,h,d,material,storey=0,owner=0}=box;

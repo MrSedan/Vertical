@@ -1,8 +1,10 @@
 import { expect,test } from "bun:test";
 import { gameplayFingerprint } from "../tools/gameplay-fixture.ts";
-import { blocksInterior, buildInteriorGalleries, buildLiftCabin, buildSurfaceRooms, liftDoorOffset, type RoomObstacle } from "./interior-layout.ts";
+import { blocksInterior, buildInteriorGalleries, buildLiftCabin, buildSurfaceRooms, liftDoorOffset, liftThreshold, recessLiftFloor, type RoomObstacle } from "./interior-layout.ts";
 import { buildStationDeck, stationDecks, stationWalkable } from "./station-decks.ts";
 import type { AddRoomBox } from "./interiors.ts";
+import { MAT } from "../world/world.ts";
+import type { WorldBox } from "../world/world-types.ts";
 
 function recordObstacles(){
   const obstacles: RoomObstacle[]=[];
@@ -49,11 +51,19 @@ test("surface rooms open onto the hall and the lift can be entered from its fron
     for(const side of [-1,1]) expectPassage(obstacles,{x:0,z},{x:side*13,z});
   }
   const lift={x:5.4,z:18};
-  buildLiftCabin(add,lift,5.25,0,0);
+  const threshold: {top?: number}={};
+  buildLiftCabin((x,y,z,w,h,d,color,material,solid,shape,angle)=>{
+    add(x,y,z,w,h,d,color,material,solid,shape,angle);
+    if(shape==="liftThreshold") threshold.top=y+h/2;
+  },lift,5.25,0,0,true);
+  expect(threshold.top).toBe(0);
   expectPassage(obstacles,{x:lift.x,z:lift.z+3},{x:lift.x,z:lift.z});
   expect(blocksInterior(obstacles,lift.x+1.77,0,lift.z,.24)).toBe(true);
-  expect(liftDoorOffset(0)).toBeGreaterThan(liftDoorOffset(.5));
-  expect(liftDoorOffset(0)).toBe(liftDoorOffset(1));
+  expect(liftDoorOffset(0)).toBe(1);
+  expect(liftDoorOffset(.115)).toBeCloseTo(.5);
+  expect(liftDoorOffset(.5)).toBe(0);
+  expect(liftDoorOffset(.885)).toBeCloseTo(.5);
+  expect(liftDoorOffset(1)).toBe(1);
 });
 
 test("each station deck has reachable rooms and an open lift approach",()=>{
@@ -62,6 +72,35 @@ test("each station deck has reachable rooms and an open lift approach",()=>{
     expect(deck.rooms.length).toBeGreaterThan(5);
     expect(stationWalkable(deck,deck.lift.x,deck.lift.z)).toBe(true);
     for(const room of deck.rooms) expect(stationWalkable(deck,room.door.x,room.door.z)).toBe(true);
+  }
+});
+
+test("the sill opening cuts only the floor under the lift threshold",()=>{
+  const floorAt=(boxes: WorldBox[],x: number,z: number)=>boxes.some(box=>{
+    const dx=x-box.x,dz=z-box.z,c=Math.cos(box.angle),s=Math.sin(box.angle);
+    const u=(dx*c-dz*s)/box.w,v=(dx*s+dz*c)/box.d;
+    const opening=box.floorOpening;
+    return Math.abs(u)<.5 && Math.abs(v)<.5 &&
+      !(opening && u>opening.left && u<opening.right && v>opening.back && v<opening.front);
+  });
+  for(const type of [0,1,2] as const){
+    const boxes: WorldBox[]=[];
+    const {lift}=buildStationDeck(type,0,(x,y,z,w,h,d,color,material,_solid,shape="",angle=0)=>{
+      if(material===MAT.deck) boxes.push({x,y,z,w,h,d,color,material,shape,angle,roll:0,storey:0});
+    });
+    const recessed=boxes.map(box=>recessLiftFloor(box,lift));
+    expect(recessed).toHaveLength(boxes.length);
+    for(const [index,box] of recessed.entries()){
+      const {floorOpening,...original}=box;
+      expect(original).toEqual(boxes[index]);
+    }
+    const z=lift.z+liftThreshold.z;
+    for(const dx of [-1.4,0,1.4]) for(const dz of [-.24,0,.24]){
+      expect(floorAt(boxes,lift.x+dx,z+dz)).toBe(true);
+      expect(floorAt(recessed,lift.x+dx,z+dz)).toBe(false);
+    }
+    expect(floorAt(recessed,lift.x,z-.30)).toBe(true);
+    expect(floorAt(recessed,lift.x,z+.30)).toBe(true);
   }
 });
 

@@ -12,7 +12,7 @@ import { fogDatum } from "./atmosphere-nodes.ts";
 import { BOX_POINTS, shapes } from "../world/geometry.ts";
 import { horizon } from "./horizon.ts";
 import {
-  flowingTraffic, nearbyFires, pedestrians, powerBolts, trafficClasses, walkerSprite,
+  fireFlames, flowingTraffic, pedestrians, powerBolts, trafficClasses, walkerSprite,
 } from "../game/inhabitants.ts";
 import { floorAltitude, interior, interiorScene } from "../game/interiors.ts";
 import { orbitSectors, orbitTrafficParts } from "../game/orbit.ts";
@@ -27,9 +27,10 @@ import { residentParts, residentSprite, residentSpriteCell } from "../game/resid
 import { trainParts, trainVisual } from "../game/transit.ts";
 import { SIZE, TOP } from "../world/world-constants.ts";
 import { MAT, clamp, hash, lerp, levelAt, smoothstep } from "../world/world.ts";
+import type { FloorOpening } from "../world/world-types.ts";
 
 type CanvasPolygon = {
-  points: number[]; depth: number; fill: string; kind: number; distance: number;
+  points: number[]; hole?: number[]; depth: number; fill: string; kind: number; distance: number;
   minX: number; maxX: number; minY: number; maxY: number; side: number; fog: number;
   width: number; height: number; warm: boolean; closeSeam: boolean; fixedShading: boolean;
 };
@@ -221,7 +222,25 @@ function canvasRenderer(): Renderer {
     projectOrbitLights(distance,limb,world);
     ctx.globalAlpha=1;
   }
-  function box(x: number,y: number,z: number,w: number,h: number,d: number,paint: number,kind: number,angle=0,shape="",roll=0,storey=0,pitch=0){
+  function projectFloorOpening({left,right,back,front}: FloorOpening){
+    const start=corners[3],east=corners[2],south=corners[7];
+    const vertices=[[left,back],[right,back],[right,front],[left,front]].map(([x,z])=>
+      start.map((value,axis)=>value+(x+.5)*(east[axis]-value)+(z+.5)*(south[axis]-value)));
+    const points: number[]=[];
+    const add=(x: number,y: number,z: number)=>points.push(centerX+x*focal/z,centerY-y*focal/z);
+    for(let i=0;i<vertices.length;i++){
+      const a=vertices[i],b=vertices[(i+1)%vertices.length];
+      if(a[2]>=NEAR) add(a[0],a[1],a[2]);
+      if((a[2]<NEAR)!==(b[2]<NEAR)){
+        const t=(NEAR-a[2])/(b[2]-a[2]);
+        add(lerp(a[0],b[0],t),lerp(a[1],b[1],t),NEAR);
+      }
+    }
+    return points.length>=6?points:undefined;
+  }
+  function box(x: number,y: number,z: number,w: number,h: number,d: number,paint: number,kind: number,angle=0,shape="",roll=0,storey=0,pitch=0,
+    clipping?: {top?: number; floor?: FloorOpening}){
+    const clipTop=clipping?.top;
     const dx=x-camera.position.x,dy=y-camera.position.y,dz=z-camera.position.z;
     const distance=Math.hypot(dx,dy,dz);
     const radius=.5*Math.hypot(w,h,d);
@@ -277,8 +296,23 @@ function canvasRenderer(): Renderer {
         minX=Math.min(minX,px);maxX=Math.max(maxX,px);
         minY=Math.min(minY,py);maxY=Math.max(maxY,py);
       };
-      for(let i=0;i<fCount;i++){
-        const a=corners[f[i]],b=corners[f[(i+1)%fCount]];
+      let clipped: number[][]|undefined;
+      if(clipTop!==undefined){
+        clipped=[];
+        for(let i=0;i<fCount;i++){
+          const a=f[i],b=f[(i+1)%fCount];
+          const from=source[a][1],to=source[b][1];
+          if(from<=clipTop) clipped.push(corners[a]);
+          if((from<=clipTop)!==(to<=clipTop)){
+            const t=(clipTop-from)/(to-from);
+            clipped.push(corners[a].map((value,axis)=>lerp(value,corners[b][axis],t)));
+          }
+        }
+      }
+      const count=clipped?.length??fCount;
+      for(let i=0;i<count;i++){
+        const next=(i+1)%count;
+        const a=clipped?clipped[i]:corners[f[i]],b=clipped?clipped[next]:corners[f[next]];
         if(a[2]>=NEAR) push(a[0],a[1],a[2]);
         if((a[2]<NEAR)!==(b[2]<NEAR)){
           const t=(NEAR-a[2])/(b[2]-a[2]);
@@ -289,7 +323,8 @@ function canvasRenderer(): Renderer {
       const dot=normal[0]*-.36+normal[1]*.83+normal[2]*.42;
       const light=(kind===MAT.light?1.32:(.43+lightLevel.value*.36+Math.max(0,dot)*.41))*(1-tier*.56);
       const tint=objects?.paint?.[side]??[1,1,1];
-      allFaces.push({points,depth:depth*2/points.length,fill:rgb(
+      const hole=side===3 && clipping?.floor?projectFloorOpening(clipping.floor):undefined;
+      allFaces.push({points,hole,depth:depth*2/points.length,fill:rgb(
         lerp(Math.min(r*light*Math.max(.17,tint[0]),255),lerp(fogRed*airTint,16,lowerFog),haze),
         lerp(Math.min(g*light*Math.max(.17,tint[1]),255),lerp(fogGreen*airTint,23,lowerFog),haze),
         lerp(Math.min(b*light*Math.max(.17,tint[2]),255),lerp(fogBlue*airTint,34,lowerFog),haze)
@@ -324,6 +359,12 @@ function canvasRenderer(): Renderer {
     ctx.moveTo(p.points[0],p.points[1]);
     for(let i=2;i<p.points.length;i+=2) ctx.lineTo(p.points[i],p.points[i+1]);
     ctx.closePath();
+    if(p.hole){
+      ctx.moveTo(p.hole[0],p.hole[1]);
+      for(let i=2;i<p.hole.length;i+=2) ctx.lineTo(p.hole[i],p.hole[i+1]);
+      ctx.closePath();
+    }
+    const fillRule=p.hole?"evenodd":"nonzero";
     ctx.fillStyle=p.fill;
     if(p.kind===MAT.glazing){
       ctx.globalAlpha=.30;
@@ -331,7 +372,7 @@ function canvasRenderer(): Renderer {
       ctx.globalAlpha=1;
       return;
     }
-    ctx.fill();
+    ctx.fill(fillRule);
     if(p.closeSeam){
       ctx.strokeStyle=p.fill;
       ctx.lineWidth=.85;
@@ -360,7 +401,7 @@ function canvasRenderer(): Renderer {
         const pavement=p.side===3 && p.width>20;
         ctx.globalAlpha=(p.kind===MAT.grating?.52:p.kind===MAT.glasswall?.45:pavement?.28:.76)*(1-p.fog);
         ctx.fillStyle=pattern;
-        ctx.fill();
+        ctx.fill(fillRule);
         ctx.globalAlpha=1;
         ctx.globalCompositeOperation="source-over";
       }
@@ -425,14 +466,15 @@ function canvasRenderer(): Renderer {
       if(!room){background();spaceBackground();}
       allFaces.length=0;
       if(renderScene===interiorScene && interior){
-        const {building,floor,center,lift,liftDoors}=interior;
+        const {building,floor,center,lift,liftDoor}=interior;
         const c=Math.cos(building.heading),s=Math.sin(building.heading),y=floorAltitude(building,floor)-origin.y;
         for(const b of interior.boxes) box(center.x-origin.x+b.x*c+b.z*s,y+b.y,
-          center.z-origin.z+b.z*c-b.x*s,b.w,b.h,b.d,b.color,b.material,b.angle+building.heading,b.shape,b.roll);
-        if(liftDoors?.visible) for(const side of [-1,1]){
-          const x=lift.x+side*liftDoors.offset,z=lift.z+1.79;
-          box(center.x-origin.x+x*c+z*s,y+liftDoors.height/2,center.z-origin.z+z*c-x*s,
-            1.48,liftDoors.height,.13,0xffffff,MAT.steel,building.heading,"bulkheadDoor");
+          center.z-origin.z+b.z*c-b.x*s,b.w,b.h,b.d,b.color,b.material,b.angle+building.heading,b.shape,b.roll,0,0,
+          b.floorOpening?{floor:b.floorOpening}:undefined);
+        if(liftDoor && liftDoor.offset<1){
+          const x=lift.x,z=liftDoor.z;
+          box(center.x-origin.x+x*c+z*s,y+liftDoor.y,center.z-origin.z+z*c-x*s,
+            liftDoor.width,liftDoor.height,liftDoor.depth,0xffffff,MAT.steel,building.heading,"liftDoor",0,0,0,{top:1-liftDoor.y/liftDoor.height});
         }
         for(const worker of interior.workers){
           const yaw=worker.yaw+building.heading;
@@ -508,8 +550,8 @@ function canvasRenderer(): Renderer {
             part.w,part.h,part.d,part.color,MAT.steel,person.yaw,part.shape,0,0,part.pitch);
         }
       }
-      for(const fire of nearbyFires){
-        box(fire.x-origin.x,.91+fire.pulse*.52-origin.y,fire.z-origin.z,1.4,fire.pulse*1.12,1.38,0xf38752,MAT.light,.45,"steeple");
+      for(const {x,y,z,w,h,d,yaw,roll} of fireFlames){
+        box(x-origin.x,y-origin.y,z-origin.z,w,h,d,0xffffff,MAT.light,yaw,"campfireFlame",roll);
       }
       if(vehicle.visible) for(const part of vehicle.children){
         if(!(part instanceof THREE.Mesh) || !(part.material instanceof THREE.MeshBasicMaterial)) continue;

@@ -11,7 +11,7 @@ import * as world from "./world.ts";
 test("Forma models fit their render boxes and triangle budgets",()=>{
   const budgets={speeder:270,shuttle:330,orbitalCourier:260,orbitalFreighter:390,speederChassis:220,speederNacelle:240,
     courier:184,liner:340,freighter:272,scrapHeap:160,scrapPlating:84,scrapEngine:144,scrapTank:96,scrapCrate:88,
-    bulkheadDoor:224,dockActuator:208,ringArmor:180,cargoPod:212,towerIntake:352,
+    bulkheadDoor:224,liftDoor:248,liftThreshold:144,campfireFlame:192,dockActuator:208,ringArmor:180,cargoPod:212,towerIntake:352,
     marketPortal:240,marketBench:88,marketCargo:132,marketCabinet:168,
     repairPortal:260,repairStand:176,civicPortal:230,civicTerminal:190};
   for(const [name,budget] of Object.entries(budgets)){
@@ -247,6 +247,28 @@ function hitsDeck(shape: string, origin: Vector3, direction: Vector3, reach=Infi
     ray.intersectTriangle(vertices[first],vertices[rest[i]],vertices[last],true,hit)!==null &&
     origin.distanceTo(hit)<=reach));
 }
+
+test("the lift door teeth fit inside seven separate floor recesses",()=>{
+  const door=shapes.liftDoor;
+  const toothVertices=new Set(door.faces.flatMap((face,i)=>door.paint?.[i][0]===.75?face:[]));
+  const down=new Vector3(0,-1,0);
+  expect(toothVertices.size).toBe(56);
+  for(const index of toothVertices){
+    const [x,,z]=door.points[index];
+    const above=new Vector3(x,.51,z*.244/.52);
+    expect(hitsDeck("liftThreshold",above,down,.90)).toBe(false);
+    expect(hitsDeck("liftThreshold",above,down,1.01)).toBe(true);
+  }
+  for(let i=-3;i<3;i++){
+    const above=new Vector3((i+.5)*.39/2.96,.51,0);
+    expect(hitsDeck("liftThreshold",above,down,.02)).toBe(true);
+  }
+  const up=new Vector3(0,1,0);
+  for(let i=-3;i<=3;i++) for(const dx of [-.175,.175]) for(const z of [-.101,.101]){
+    const below=new Vector3((i*.39+dx)/2.96,-.49,z/.244);
+    expect(hitsDeck("liftDoor",below,up,.06)).toBe(true);
+  }
+});
 
 for(const shape of ["streetDeck","streetDeckOpening","streetDeckLow","shaftFoundation","atriumPanel"]){
   test(`${shape} covers exposed slab edges from all four sides`, () => {

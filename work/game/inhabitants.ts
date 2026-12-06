@@ -20,7 +20,7 @@ import {
 
 type Pedestrian = Position & { yaw: number; dist: number; phase: number; kind: number; pose: ResidentPose };
 type Car = Position & { yaw: number; dist: number; kind: number; tint: number };
-type Fire = HorizontalPoint & { pulse: number };
+type Flame = Position & { w: number; h: number; d: number; yaw: number; roll: number };
 
 const deviceMemory=(navigator as Navigator & { deviceMemory?: number }).deviceMemory;
 const lightDevice=(navigator.hardwareConcurrency||6)<=4 || (deviceMemory||8)<=4 || matchMedia("(pointer:coarse)").matches;
@@ -28,7 +28,13 @@ const walkerLimit=lightDevice?24:42;
 const detailedWalkers=lightDevice?5:9;
 const trafficLimit=lightDevice?102:192;
 const worldRadius=lightDevice?3:4;
-let pedestrians: Pedestrian[]=[], flowingTraffic: Car[]=[], nearbyFires: Fire[]=[];
+let pedestrians: Pedestrian[]=[], flowingTraffic: Car[]=[];
+const fireFlames: Flame[]=[];
+const flameTongues=[
+  [0,0,1.08,1.30,.88],
+  [-.33,.06,.65,.89,.58],
+  [.32,.15,.55,.72,.49],
+];
 let powerBolts: ReturnType<typeof activePowerBolts>=[];
 const powerMeshes=webgl?new THREE.InstancedMesh(hullMesh,new THREE.MeshBasicMaterial({color:0xffffff}),256):null;
 if(powerMeshes){
@@ -43,7 +49,7 @@ const runnerBatches: THREE.InstancedMesh[][]=[];
 const distantWalkers: THREE.Sprite[]=[];
 const walkerMaterials: THREE.SpriteMaterial[][]=[];
 let nextWalkUpdate=0, walkerBand=-1, walkerRoom: typeof interior=null, walkOriginX=Infinity, walkOriginZ=Infinity;
-const flameBatches: THREE.InstancedMesh[]=[];
+let flameBatch: THREE.InstancedMesh | undefined;
 const trafficBatches: THREE.InstancedMesh[]=[];
 let trafficLights: THREE.InstancedMesh | undefined;
 const trafficClasses=[
@@ -85,13 +91,11 @@ function preparePeople() {
     }
     runnerBatches.push(poses);
   }
-  for(const tint of [0xe87d4b,0xffcb71]){
-    const batch=new THREE.InstancedMesh(makeGeometry("steeple"),new THREE.MeshBasicMaterial({color:tint}),32);
-    batch.frustumCulled=false;
-    batch.count=0;
-    scene.add(batch);
-    flameBatches.push(batch);
-  }
+  const firePaint=new THREE.MeshBasicMaterial({vertexColors:true});
+  flameBatch=new THREE.InstancedMesh(makeGeometry("campfireFlame"),firePaint,32*flameTongues.length);
+  flameBatch.frustumCulled=false;
+  flameBatch.count=0;
+  scene.add(flameBatch);
   const atlas=loader.load(walkSheet);
   atlas.colorSpace=THREE.SRGBColorSpace;
   const {width,height,pixelsPerUnit,columns,rows,phases,directions}=residentSprite;
@@ -376,13 +380,20 @@ function inhabit(now: number,p: Position){
   }
   const skylanesVisible=updateSkylanes(now,p,band);
   flowingTraffic=orbitViewActive || skylanesVisible?[]:visibleCars(p,now);
-  nearbyFires=[];
+  fireFlames.length=0;
   if(band===0 && p.y<63){
     for(const sector of sectors.values()) for(const fire of sector.fires){
       const x=fire.x+sector.ox,z=fire.z+sector.oz;
       if(Math.hypot(x-p.x,z-p.z)>105) continue;
-      const pulse=1+.22*Math.sin(now*11+x)+.16*Math.sin(now*17+z);
-      nearbyFires.push({x,z,pulse});
+      const heading=x*.83+z*.37,sin=Math.sin(heading),cos=Math.cos(heading);
+      for(const [index,[dx,dz,w,height,d]] of flameTongues.entries()){
+        const phase=heading+index*2.39,yaw=heading+index*2.1;
+        const h=height*(1+.21*Math.sin(now*9.5+phase)+.12*Math.sin(now*16.7-phase));
+        const roll=.23*Math.sin(now*6.4+phase);
+        const lean=Math.sin(roll)*h/2;
+        fireFlames.push({x:x+dx*cos+dz*sin-lean*Math.cos(yaw),y:.94+Math.cos(roll)*h/2,
+          z:z+dz*cos-dx*sin+lean*Math.sin(yaw),w,h,d,yaw,roll});
+      }
     }
   }
   const powerLevel=THEMED_LEVELS.find(level=>level.id==="power");
@@ -424,18 +435,18 @@ function inhabit(now: number,p: Position){
   for(const poses of runnerBatches) for(const batch of poses){
     if(batch.count) batch.instanceMatrix.needsUpdate=true;
   }
-  flameBatches.forEach((batch,index)=>{
-    batch.count=0;
-    turnMatrix.rotation.set(0,now*.6+index*.8,Math.sin(now*9)*.12);
-    for(const fire of nearbyFires.slice(0,32)){
-      const h=fire.pulse*(index===0?1.27:.85);
-      turnMatrix.scale.set(index===0?1.38:.75,h,index===0?1.29:.68);
-      turnMatrix.position.set(fire.x-origin.x,.94+h/2-origin.y,fire.z-origin.z);
+  if(flameBatch){
+    flameBatch.count=Math.min(flameBatch.instanceMatrix.count,fireFlames.length);
+    for(let i=0;i<flameBatch.count;i++){
+      const {x,y,z,w,h,d,yaw,roll}=fireFlames[i];
+      turnMatrix.rotation.set(0,yaw,roll,"YXZ");
+      turnMatrix.scale.set(w,h,d);
+      turnMatrix.position.set(x-origin.x,y-origin.y,z-origin.z);
       turnMatrix.updateMatrix();
-      batch.setMatrixAt(batch.count++,turnMatrix.matrix);
+      flameBatch.setMatrixAt(i,turnMatrix.matrix);
     }
-    if(batch.count) batch.instanceMatrix.needsUpdate=true;
-  });
+    if(flameBatch.count) flameBatch.instanceMatrix.needsUpdate=true;
+  }
   turnMatrix.rotation.set(0,0,0);
   for(const batch of trafficBatches) batch.count=0;
   trafficLights.count=0;
@@ -475,6 +486,6 @@ function inhabit(now: number,p: Position){
 }
 
 export {
-  lightDevice, worldRadius, pedestrians, flowingTraffic, nearbyFires, powerBolts, trafficClasses,
+  lightDevice, worldRadius, pedestrians, flowingTraffic, fireFlames, powerBolts, trafficClasses,
   walkerSprite, inhabit,
 };

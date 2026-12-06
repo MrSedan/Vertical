@@ -1,5 +1,7 @@
 import * as THREE from "three/webgpu";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { shapes } from "../world/geometry.ts";
+import type { FloorOpening } from "../world/world-types.ts";
 
 const hullMesh = new THREE.BoxGeometry(1,1,1);
 const shapeCache=new Map<string, THREE.BufferGeometry>();
@@ -31,4 +33,11 @@ function makeGeometry(name: string){
 const solidTint=new Float32Array(hullMesh.attributes.position.count*3).fill(1);
 hullMesh.setAttribute("aTint",new THREE.Float32BufferAttribute(solidTint,3));
 
-export { hullMesh, makeGeometry };
+function makeRecessedFloorGeometry({left,right,back,front}: FloorOpening){
+  const panels=[[-.5,left,-.5,.5],[right,.5,-.5,.5],[left,right,-.5,back],[left,right,front,.5]];
+  const parts=panels.filter(([x0,x1,z0,z1])=>x1-x0>1e-7 && z1-z0>1e-7)
+    .map(([x0,x1,z0,z1])=>hullMesh.clone().scale(x1-x0,1,z1-z0).translate((x0+x1)/2,0,(z0+z1)/2));
+  return parts.length?mergeGeometries(parts):null;
+}
+
+export { hullMesh, makeGeometry, makeRecessedFloorGeometry };

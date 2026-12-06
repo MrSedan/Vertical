@@ -1,8 +1,9 @@
 import { buildStationRoomVisual } from "../render/station-visuals.ts";
 import { present, renderLinear } from "../render/effects.ts";
 import * as THREE from "three/webgpu";
+import { positionLocal, uniform } from "three/tsl";
 import {
-  blocksInterior, buildInteriorGalleries, buildLiftCabin, buildSurfaceRooms, interiorFloor, interiorWorkers, liftDoorOffset,
+  blocksInterior, buildInteriorGalleries, buildLiftCabin, buildSurfaceRooms, interiorFloor, interiorWorkers, liftDoorOffset, liftThreshold, recessLiftFloor,
   type RoomPlatform, type RoomWorker,
 } from "./interior-layout.ts";
 import { createInteriorWorker } from "./interior-workers.ts";
@@ -42,7 +43,7 @@ type Interior = {
   workerModels: ReturnType<typeof createInteriorWorker>[];
   activityTime: number;
   lift: Pick<Position, "x" | "z">;
-  liftDoors: { height: number; offset: number; visible: boolean; meshes: THREE.Mesh[] } | null;
+  liftDoor: { width: number; height: number; depth: number; offset: number; y: number; z: number; mesh: THREE.Mesh | null } | null;
   width: number;
   height: number;
   depth: number;
@@ -59,7 +60,9 @@ interiorScene.add(new THREE.HemisphereLight(0xebf0f3,0x69717d,1.65));
 const roomLight=new THREE.DirectionalLight(0xffe6bf,1.2);
 roomLight.position.set(-5,12,6);
 interiorScene.add(roomLight);
-const cabinDoorPaint=new THREE.MeshLambertMaterial({vertexColors:true});
+const cabinDoorTop=uniform(.5);
+const cabinDoorPaint=new THREE.MeshLambertNodeMaterial({vertexColors:true,alphaTest:.5});
+cabinDoorPaint.opacityNode=positionLocal.y.lessThanEqual(cabinDoorTop).select(1,0);
 let interior: Interior | null=null;
 
 function entranceNear(p: Position){
@@ -131,7 +134,8 @@ function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=f
   const lift=deck?.lift??{x:Math.min(megablock?9.8:5.4,width-2.7),z:depth-6};
   const platforms=deck || prison || surfaceBuilding?[]:buildInteriorGalleries(add,width,depth,h,metal,light);
   const finish=()=>{
-    if(building.floors>1) buildLiftCabin(add,lift,h,metal,light);
+    if(building.floors>1) buildLiftCabin(add,lift,h,metal,light,true);
+    const roomBoxes=building.floors>1?boxes.map(box=>recessLiftFloor(box,lift)):boxes;
     const workers=deck?[]:interiorWorkers(obstacles,width,depth,randomFor(state.seed,building.cx,building.cz,building.id+"/work/"+floor));
     const workerModels=webgl?workers.map(createInteriorWorker):[];
     const cityRole=webgl?cityInteriorRole(building,floor,h):null;
@@ -139,23 +143,25 @@ function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=f
     const stationVisuals=webgl && orbital && !deck?buildStationRoomVisual(building.use,w,d,h,isExit):null;
     const glazedRear=cityRole==="hangar" || cityRole==="concourse";
     const dome=stationVisuals!==null && building.use==="view";
-    const renderBoxes=glazedRear || dome?boxes.filter(box=>{
+    const renderBoxes=glazedRear || dome?roomBoxes.filter(box=>{
       if(glazedRear && box.z===-depth && (box.material===MAT.concrete || box.material===MAT.steel)) return false;
       return !dome || box.y!==h && (!platforms.length || box.y!==h*.77 && box.y!==h-(h-h*.77)/1.6);
-    }):boxes;
+    }):roomBoxes;
     const sector={mesh:new THREE.Group(),bands:[renderBoxes,[],[],[],[],[],[]]};
-    const liftDoors=building.floors>1?{height:Math.min(3.14,h-.49),offset:0,visible:false,meshes:[] as THREE.Mesh[]}:null;
+    const liftDoor=building.floors>1?{width:liftThreshold.width,height:Math.min(3.14,h-.49),depth:liftThreshold.doorDepth,
+      offset:1,y:0,z:lift.z+liftThreshold.z,mesh:null as THREE.Mesh|null}:null;
     if(webgl){
       drawBands(sector,0);
       if(cityVisuals) sector.mesh.add(cityVisuals.group);
       if(stationVisuals) sector.mesh.add(stationVisuals.group);
       for(const model of workerModels) sector.mesh.add(model.group);
-      if(liftDoors) for(let i=0;i<2;i++){
-        const mesh=new THREE.Mesh(makeGeometry("bulkheadDoor"),cabinDoorPaint);
-        mesh.scale.set(1.48,liftDoors.height,.13);
+      if(liftDoor){
+        const mesh=new THREE.Mesh(makeGeometry("liftDoor"),cabinDoorPaint);
+        mesh.scale.set(liftDoor.width,liftDoor.height,liftDoor.depth);
+        mesh.position.set(lift.x,0,liftDoor.z);
         mesh.visible=false;
         sector.mesh.add(mesh);
-        liftDoors.meshes.push(mesh);
+        liftDoor.mesh=mesh;
       }
       interiorScene.add(sector.mesh);
     }
@@ -165,7 +171,7 @@ function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=f
       (deck?stationWalkable(deck,saved.x,saved.z):Math.abs(saved.x)<width && Math.abs(saved.z)<depth) &&
       interiorFloor(platforms,saved.x,saved.z,saved.y+.43)===saved.y &&
       !blocksInterior(obstacles,saved.x,saved.y,saved.z,.24)?{...saved}:spawn;
-    interior={building,floor,sector,boxes,obstacles,platforms,workers,workerModels,activityTime:0,lift,liftDoors,width,height:h,depth,center,exits,deck,cityVisuals,stationVisuals,p};
+    interior={building,floor,sector,boxes:roomBoxes,obstacles,platforms,workers,workerModels,activityTime:0,lift,liftDoor,width,height:h,depth,center,exits,deck,cityVisuals,stationVisuals,p};
     state.inside={id:building.id,cx:building.cx,cz:building.cz,band:building.band,floor,orbit:building.orbit};
     resetInput();
     state.yaw=p===spawn?fromLift?Math.PI:0:savedYaw;
@@ -579,8 +585,9 @@ function renderExteriorFromRoom(dt: number,now: number){
   vehicle.rotation.set(0,s.yaw+Math.PI,0);
   renderRail(null);
   hiddenOwner.value=building.owner;
-  roomClipCenter.value.set(center.x-origin.x,roomY-origin.y+height/2,center.z-origin.z);
-  roomClipSize.value.set(width+.04,height/2+.03,depth+.04);
+  const underfloor=interior.liftDoor?liftThreshold.height:0;
+  roomClipCenter.value.set(center.x-origin.x,roomY-origin.y+(height-underfloor)/2,center.z-origin.z);
+  roomClipSize.value.set(width+.04,(height+underfloor)/2+.03,depth+.04);
   roomClipHeading.value.set(Math.cos(building.heading),Math.sin(building.heading));
   renderExterior(p,dt,now);
   roomClipSize.value.y=0;
@@ -598,13 +605,15 @@ function renderInterior(now: number){
   interior.activityTime=now;
   interior.cityVisuals?.update(now);
   interior.stationVisuals?.update(now/1000);
-  const {building,floor,sector,workerModels,center,lift,liftDoors}=interior;
-  if(liftDoors){
-    liftDoors.visible=floorTrip!==null;
-    liftDoors.offset=liftDoorOffset(floorTrip?clamp((now-floorTrip.started)/floorTrip.duration,0,1):0);
-    for(const [i,mesh] of liftDoors.meshes.entries()){
-      mesh.visible=liftDoors.visible;
-      if(mesh.visible) mesh.position.set(lift.x+(i===0?-1:1)*liftDoors.offset,liftDoors.height/2,lift.z+1.79);
+  const {building,floor,sector,workerModels,center,liftDoor}=interior;
+  if(liftDoor){
+    liftDoor.offset=floorTrip?liftDoorOffset((now-floorTrip.started)/floorTrip.duration):1;
+    // The Forma door skin starts .16 m above the tooth tips in the 3.14 m model.
+    liftDoor.y=liftDoor.height*(.5+liftDoor.offset-.16/3.14);
+    if(liftDoor.mesh){
+      liftDoor.mesh.visible=liftDoor.offset<1;
+      liftDoor.mesh.position.y=liftDoor.y;
+      cabinDoorTop.value=1-liftDoor.y/liftDoor.height;
     }
   }
   for(const model of workerModels) model.update(now);
