@@ -2,7 +2,7 @@ import * as THREE from "three/webgpu";
 import { NodeMaterial, QuadMesh, type WebGPURenderer } from "three/webgpu";
 import {
   Break, Fn, If, Loop, emissive, float, getScreenPosition, getViewPosition, hash, ivec2,
-  luminance, mrt, normalView, output, positionView, renderOutput, screenUV, smoothstep, texture, textureLoad, uniform,
+  luminance, mrt, normalView, output, positionView, renderOutput, roughness, screenUV, smoothstep, texture, textureLoad, uniform,
   uniformArray, vec2, vec3, vec4, viewZToPerspectiveDepth, type Node, type ShaderNodeObject,
 } from "three/tsl";
 import { CSMShadowNode } from "three/addons/csm/CSMShadowNode.js";
@@ -97,10 +97,17 @@ function buildPipeline(renderer: WebGPURenderer,camera: THREE.PerspectiveCamera)
   renderer.setClearStencil(1);
   hdr.depthTexture=new THREE.DepthTexture(1,1,THREE.UnsignedInt248Type);
   hdr.depthTexture.format=THREE.DepthStencilFormat;
-  const mrtOutput=mrt({output,emissive,surface:vec4(normalView.mul(.5).add(.5),positionView.z.negate())});
+  const surfaceOutput=Fn((builder?: THREE.NodeBuilder)=>{
+    const material=builder?.material;
+    if(material?.depthWrite===false) return vec4(0);
+    const standard=material instanceof THREE.MeshStandardMaterial || material instanceof THREE.MeshStandardNodeMaterial;
+    const finish=standard?roughness:float(1);
+    // Store roughness in the normal's length, leaving alpha for view-space depth.
+    return vec4(normalView.mul(finish.add(1)),positionView.z.negate());
+  })();
+  const mrtOutput=mrt({output,emissive,surface:surfaceOutput});
   const color=texture(hdr.textures[0]);
   const emission=texture(hdr.textures[1]);
-  const normal=texture(hdr.textures[2]);
   const size=uniform(bufferSize);
   const proj=uniform(camera.projectionMatrix);
   const invProj=uniform(camera.projectionMatrixInverse);
@@ -108,10 +115,11 @@ function buildPipeline(renderer: WebGPURenderer,camera: THREE.PerspectiveCamera)
   // Keep view-space depth with the normal, independent of the depth-buffer encoding.
   const near=uniform(camera.near),far=uniform(camera.far);
   type Value=ShaderNodeObject<Node>;
-  const viewZ=Fn(([uv]:[Value])=>{
+  const surfaceAt=Fn(([uv]:[Value])=>{
     const point=ivec2(uv.mul(size).clamp(vec2(0),size.sub(1)));
-    return textureLoad(hdr.textures[2],point).a.negate();
+    return textureLoad(hdr.textures[2],point);
   });
+  const viewZ=(uv: Value)=>surfaceAt(uv).a.negate();
   const viewPosition=Fn(([uv,z]:[Value,Value])=>getViewPosition(uv,viewZToPerspectiveDepth(z,near,far),invProj));
   const screenMargin=(uv: Value)=>{
     const edge=uv.min(uv.oneMinus());
@@ -119,12 +127,12 @@ function buildPipeline(renderer: WebGPURenderer,camera: THREE.PerspectiveCamera)
   };
   const occlusion=hdrTarget();
   const aoPass=quad(Fn(()=>{
-    const z=viewZ(screenUV).toVar();
+    const surface=surfaceAt(screenUV).toVar();
+    const z=surface.a.negate();
     const visibility=float(1).toVar();
     If(z.lessThan(-.46).and(z.greaterThan(-155)),()=>{
       const center=viewPosition(screenUV,z).toVar();
-      // Use explicit LOD when the shader samples inside a per-pixel branch.
-      const direction=texture(hdr.textures[2],screenUV,0).rgb.mul(2).sub(1).normalize().toVar();
+      const direction=surface.rgb.normalize().toVar();
       const angle=hash(screenUV.dot(vec2(9178,4219))).mul(Math.PI*2);
       const axis=vec3(angle.cos(),angle.sin(),.3);
       const tangent=axis.sub(direction.mul(axis.dot(direction))).normalize();
@@ -186,9 +194,12 @@ function buildPipeline(renderer: WebGPURenderer,camera: THREE.PerspectiveCamera)
     for(const [index,glow] of bloom.entries()) final.addAssign(glow.mul(.26/(1+index*.47)));
 
     If(uniforms.ssr.greaterThan(0),()=>{
-      const z=viewZ(screenUV);
-      const n=normal.uv(screenUV).rgb.mul(2).sub(1).normalize();
-      If(n.dot(uniforms.worldUp).greaterThan(.82).and(z.lessThan(near.negate())).and(z.greaterThan(-95)),()=>{
+      const surface=surfaceAt(screenUV).toVar();
+      const z=surface.a.negate();
+      const reflection=smoothstep(.16,.48,surface.rgb.length().sub(1)).oneMinus().toVar();
+      const n=surface.rgb.normalize().toVar();
+      If(reflection.greaterThan(0).and(n.dot(uniforms.worldUp).greaterThan(.82))
+        .and(z.lessThan(near.negate())).and(z.greaterThan(-95)),()=>{
         const position=viewPosition(screenUV,z).toVar();
         const direction=position.normalize().reflect(n).toVar();
         const start=position.add(n.mul(.06)).toVar();
@@ -214,7 +225,7 @@ function buildPipeline(renderer: WebGPURenderer,camera: THREE.PerspectiveCamera)
             const hitUV=getScreenPosition(hit,proj).toVar();
             const error=viewZ(hitUV).sub(hit.z).abs().toVar();
             If(error.lessThan(.25),()=>{
-              const strength=smoothstep(0,29,back).oneMinus().mul(.23)
+              const strength=smoothstep(0,29,back).oneMinus().mul(reflection).mul(.23)
                 .mul(smoothstep(0,.06,screenMargin(hitUV)))
                 .mul(smoothstep(.08,.25,error).oneMinus());
               final.assign(final.mix(texture(hdr.textures[0],hitUV,0).rgb,strength));

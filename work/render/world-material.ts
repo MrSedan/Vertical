@@ -33,9 +33,11 @@ function worldMaterial(textures: SurfaceTextures,glazing=false){
     return float(1);
   })();
   material.metalnessNode=glazing?float(.18):emissive.select(0,steel.select(.85,glass.select(.36,.05)));
-  material.roughnessNode=glazing?float(MATERIAL_TRANSPARISTEEL.roughness):glass.select(.10,steel.select(
-    MATERIAL_DURASTEEL.roughness,MATERIAL_DURACRETE.roughness
-  ));
+  material.roughnessNode=glazing?float(MATERIAL_TRANSPARISTEEL.roughness):glass.select(.10,
+    kind.equal(MAT.tower).select(.64,kind.equal(MAT.panel).select(.54,
+      steel.select(MATERIAL_DURASTEEL.roughness,MATERIAL_DURACRETE.roughness)
+    ))
+  );
   material.colorNode=Fn(()=>{
     const dimensions=attribute("aDimensions","vec3");
     const normal=normalGeometry.abs();
