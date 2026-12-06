@@ -8,7 +8,7 @@
 <!-- CODEXSAVER:BEGIN -->
 ---
 version: "1.0"
-project_name: "Vertical"
+project_name: "vertical"
 codexsaver_profile: "full"
 ---
 
