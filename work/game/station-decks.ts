@@ -110,7 +110,6 @@ function buildStationDeck(type: StationType,floor: number,add: AddRoomBox): Stat
   };
   const endHatch=(x: number,z: number,width: number)=>{
     sideWall(point(x-width/2,z),point(x+width/2,z));
-    if(floor!==0) return;
     add(x,1.9,z-.41,6.6,3.8,.24,metal,MAT.steel);
     add(x,3.86,z-.56,6.8,.14,.12,light,MAT.light);
     add(x,4.69,z-.59,3.6,.96,.18,0xffffff,MAT.sign+14);
@@ -147,7 +146,7 @@ function buildStationDeck(type: StationType,floor: number,add: AddRoomBox): Stat
     const lean=Math.tan(skew),diagonalHalf=corridorWidth/(2*Math.cos(skew));
     patch(hub.x,hub.z,92,94);
     sideWall(point(-46,ringCenter-47),point(46,ringCenter-47),opening(92,46+47*lean,diagonalHalf));
-    sideWall(point(-46,ringCenter+47),point(46,ringCenter+47),opening(92,46,corridorWidth/2));
+    sideWall(point(-46,ringCenter+47),point(46,ringCenter+47),floor===0?opening(92,46,corridorWidth/2):undefined);
     sideWall(point(-46,ringCenter-47),point(-46,ringCenter+47),opening(94,47-46*lean,diagonalHalf));
     sideWall(point(46,ringCenter-47),point(46,ringCenter+47),opening(94,47+46*lean,diagonalHalf));
     for(const x of [-34,34]) for(const z of [-35,35]){
@@ -155,8 +154,10 @@ function buildStationDeck(type: StationType,floor: number,add: AddRoomBox): Stat
       add(x,height*.71,ringCenter+z,3.9,.26,3.9,light,MAT.light,false,"octRim");
     }
     furnishRingHub(add,crew,ringCenter,height,light);
-    corridor(point(0,ringCenter+46),point(0,stationDeckHatchZ),corridorWidth);
-    endHatch(0,stationDeckHatchZ,corridorWidth);
+    if(floor===0){
+      corridor(point(0,ringCenter+46),point(0,stationDeckHatchZ),corridorWidth);
+      endHatch(0,stationDeckHatchZ,corridorWidth);
+    }
     const vertex=(i: number,r: number)=>point(Math.sin(i*Math.PI*2/ringSegments)*r,ringCenter+Math.cos(i*Math.PI*2/ringSegments)*r);
     const trim=10.4/Math.cos(Math.PI/ringSegments);
     for(let i=0;i<ringSegments;i++){
@@ -186,7 +187,7 @@ function buildStationDeck(type: StationType,floor: number,add: AddRoomBox): Stat
   if(type===1){
     const center=-90,rx=168,rz=216,halfEntry=8.5;
     const at=(a: number,r=1)=>point(rx*r*Math.sin(a),center+rz*r*Math.cos(a));
-    const entryAngle=Math.asin(halfEntry/rx),entryZ=at(entryAngle).z;
+    const entryAngle=floor===0?Math.asin(halfEntry/rx):0;
     const span=Math.PI*2-entryAngle*2,bays=48;
     areas.push({x:0,z:center,w:rx*2-.5,d:rz*2-.5,angle:0,ellipse:true});
     add(0,-.3,center,rx*2,.6,rz*2,metal,MAT.deck,false,"tradeHallFloor");
@@ -204,10 +205,12 @@ function buildStationDeck(type: StationType,floor: number,add: AddRoomBox): Stat
       const p=at(entryAngle+i*span/bays,.746),q=at(entryAngle+(i+1)*span/bays,.746);
       line(p,q,.021,.18,.042,light,MAT.light);
     }
-    const right=at(entryAngle),left=at(-entryAngle);
-    sideWall(left,right,[0,1],11.6,0);
-    corridor(point(0,entryZ-.35),point(0,stationDeckHatchZ),halfEntry*2);
-    endHatch(0,stationDeckHatchZ,halfEntry*2);
+    if(floor===0){
+      const right=at(entryAngle),left=at(-entryAngle);
+      sideWall(left,right,[0,1],11.6,0);
+      corridor(point(0,right.z-.35),point(0,stationDeckHatchZ),halfEntry*2);
+      endHatch(0,stationDeckHatchZ,halfEntry*2);
+    }
     furnishTradeHall(add,crew,at,center,rx,rz,floor,light);
     return {areas,rooms,crew,lift:point(13,-104)};
   }
@@ -220,15 +223,19 @@ function buildStationDeck(type: StationType,floor: number,add: AddRoomBox): Stat
     start=x+26;
   }
   sideWall(point(start,-532.5),point(275,-532.5));
-  const yardCorridorWidth=17;
-  const innerWall=100-yardCorridorWidth/2;
+  if(floor===0){
+    const yardCorridorWidth=17;
+    const innerWall=100-yardCorridorWidth/2;
+    for(const side of [-1,1]){
+      corridor(point(side*100,-509.4),point(side*100,shipyardDeckHatchZ),yardCorridorWidth);
+      endHatch(side*100,shipyardDeckHatchZ,yardCorridorWidth);
+      sideWall(point(side*innerWall,-507.5),point(side*275,-507.5),[0,yardCorridorWidth/(275-innerWall)]);
+    }
+    sideWall(point(-innerWall,-507.5),point(innerWall,-507.5));
+  }else sideWall(point(-275,-507.5),point(275,-507.5));
   for(const side of [-1,1]){
-    corridor(point(side*100,-509.4),point(side*100,shipyardDeckHatchZ),yardCorridorWidth);
-    endHatch(side*100,shipyardDeckHatchZ,yardCorridorWidth);
-    sideWall(point(side*innerWall,-507.5),point(side*275,-507.5),[0,yardCorridorWidth/(275-innerWall)]);
     sideWall(point(side*275,-507.5),point(side*275,-532.5));
   }
-  sideWall(point(-innerWall,-507.5),point(innerWall,-507.5));
   return {areas,rooms,crew,lift:point(0,-518)};
 }
 

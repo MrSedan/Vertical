@@ -151,6 +151,18 @@ test("the furnished entry decks keep their routes from the hatches to the lift",
   }
 });
 
+test("only decks with an exit extend into the external hatch corridors",()=>{
+  const corridors=[
+    {type:0,points:[{x:0,z:-30},{x:0,z:100}]},
+    {type:1,points:[{x:0,z:145}]},
+    {type:2,points:[{x:-100,z:-455},{x:100,z:-455}]},
+  ] as const;
+  for(const {type,points} of corridors) for(const [floor] of stationDecks[type].entries()){
+    const deck=buildStationDeck(type,floor,()=>{});
+    for(const {x,z} of points) expect(stationWalkable(deck,x,z)).toBe(floor===0);
+  }
+});
+
 test("the sill opening cuts only the floor under the lift threshold",()=>{
   const floorAt=(boxes: WorldBox[],x: number,z: number)=>boxes.some(box=>{
     const dx=x-box.x,dz=z-box.z,c=Math.cos(box.angle),s=Math.sin(box.angle);
@@ -219,7 +231,7 @@ test("keeps all station deck floors, obstacles, room entrances and lift points",
     const {add,obstacles}=recordObstacles();
     return {deck:buildStationDeck(type,floor,add),obstacles};
   }));
-  expect(gameplayFingerprint(geometry)).toBe("67675385ee5a99c34c9b17ddae24accef7662478b82f41e30c85b87c6592affb");
+  expect(gameplayFingerprint(geometry)).toBe("8aee7f815ecc3dec1da8f684adf77e3f717c32599aa63c37d65c45c51514597a");
 });
 
 test("keeps the surface room and lift clearance",()=>{
