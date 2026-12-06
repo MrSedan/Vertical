@@ -575,7 +575,7 @@ function roomContainsWalker(x: number,z: number,padding=.65){
 function renderExteriorFromRoom(dt: number,now: number){
   if(!interior) return;
   const p=roomView(interior);
-  const {building,width,height,depth,center}=interior;
+  const {building,width,height,depth,center,deck}=interior;
   stream(p.x,p.y,p.z);
   walkingCamera(p.x-origin.x,p.y-origin.y,p.z-origin.z,state.yaw+interior.building.heading);
   const s=state.ship;
@@ -586,10 +586,13 @@ function renderExteriorFromRoom(dt: number,now: number){
   vehicle.rotation.set(0,s.yaw+Math.PI,0);
   renderRail(null);
   hiddenOwner.value=building.owner;
-  const underfloor=interior.liftDoor?liftThreshold.height:0;
-  roomClipCenter.value.set(center.x-origin.x,roomY-origin.y+(height-underfloor)/2,center.z-origin.z);
-  roomClipSize.value.set(width+.04,(height+underfloor)/2+.03,depth+.04);
-  roomClipHeading.value.set(Math.cos(building.heading),Math.sin(building.heading));
+  // The trade hall's hull is hidden by owner. Its rectangular bounds also contain the hangar.
+  if(!deck?.areas.some(area=>area.ellipse)){
+    const underfloor=interior.liftDoor?liftThreshold.height:0;
+    roomClipCenter.value.set(center.x-origin.x,roomY-origin.y+(height-underfloor)/2,center.z-origin.z);
+    roomClipSize.value.set(width+.04,(height+underfloor)/2+.03,depth+.04);
+    roomClipHeading.value.set(Math.cos(building.heading),Math.sin(building.heading));
+  }
   renderExterior(p,dt,now);
   roomClipSize.value.y=0;
   hiddenOwner.value=0;
