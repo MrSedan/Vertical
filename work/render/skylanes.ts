@@ -5,8 +5,8 @@ import {
 } from "three/webgpu";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
-  Fn,If,attribute,instanceIndex,ivec2,materialColor,mrt,normalView,output,positionGeometry,
-  positionLocal,positionViewDirection,smoothstep,textureLoad,vec3,vec4,
+  Fn,If,attribute,cameraFar,cameraNear,depth,instanceIndex,ivec2,materialColor,modelViewProjection,mrt,normalView,output,
+  perspectiveDepthToLogarithmicDepth,positionGeometry,positionLocal,positionViewDirection,smoothstep,textureLoad,vec3,vec4,
 } from "three/tsl";
 import { randomFor } from "../world/world.ts";
 import { SIZE } from "../world/world-constants.ts";
@@ -172,7 +172,12 @@ function createSkylanes(hull: BufferGeometry){
   const gateFace=new PlaneGeometry(16,6);
   const gateGeometry=mergeGeometries([gateFace,gateFace.clone().rotateY(Math.PI)])!;
   const gateMaterial=new MeshBasicNodeMaterial({color:0x00e1ff,transparent:true,opacity:.25,
-    depthTest:false,depthWrite:false,stencilWrite:true,stencilFunc:NotEqualStencilFunc,stencilWriteMask:0});
+    depthTest:true,depthWrite:false,stencilWrite:true,stencilFunc:NotEqualStencilFunc,stencilWriteMask:0});
+  // Three r170 skips logarithmic depth setup when depthWrite is false.
+  gateMaterial.colorNode=Fn(()=>{
+    depth.assign(perspectiveDepthToLogarithmicDepth(modelViewProjection().w,cameraNear,cameraFar)).append();
+    return materialColor;
+  })();
   gateMaterial.mrtNode=mrt({emissive:vec4(0),surface:vec4(0)});
   let gates: InstancedMesh<BufferGeometry,MeshBasicNodeMaterial>;
 

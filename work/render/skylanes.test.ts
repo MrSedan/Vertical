@@ -93,10 +93,10 @@ test("gates occur every 250 meters along each spline",()=>{
   expect(batch.gates.material.opacity).toBe(.25);
 });
 
-test("skylane gates remain visible over buildings and respect the aerocar stencil",()=>{
+test("skylane gates respect building depth and the aerocar stencil",()=>{
   const batch=createSkylanes(new BoxGeometry());
   batch.update("fixture",anchor,0,new Vector3(anchor.x,anchor.y,anchor.z));
-  expect(batch.gates.material.depthTest).toBe(false);
+  expect(batch.gates.material.depthTest).toBe(true);
   expect(batch.gates.material.depthWrite).toBe(false);
   expect(batch.gates.material.side).toBe(FrontSide);
   expect(batch.gates.material.stencilWrite).toBe(true);
