@@ -1,7 +1,9 @@
 import { expect,test } from "bun:test";
+import { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from "three/webgpu";
+import { makeGeometry } from "../render/shape-geometry.ts";
 import { gameplayFingerprint } from "../tools/gameplay-fixture.ts";
 import { blocksInterior, buildInteriorGalleries, buildLiftCabin, buildSurfaceRooms, liftDoorOffset, liftThreshold, recessLiftFloor, type RoomObstacle } from "./interior-layout.ts";
-import { buildStationDeck, stationDecks, stationWalkable } from "./station-decks.ts";
+import { buildStationDeck, shipyardDeckHatchZ, stationDeckHatchZ, stationDeckHeights, stationDecks, stationWalkable, stationWorkers } from "./station-decks.ts";
 import type { AddRoomBox } from "./interiors.ts";
 import { MAT } from "../world/world.ts";
 import type { WorldBox } from "../world/world-types.ts";
@@ -44,6 +46,22 @@ test("every ring deck has a continuous promenade and all room openings are on it
   }
 });
 
+test("the trade hub has one oval hall with a clear promenade around the market",()=>{
+  for(const [floor] of stationDecks[1].entries()){
+    const {add,obstacles}=recordObstacles();
+    const deck=buildStationDeck(1,floor,add);
+    expect(deck.rooms).toHaveLength(0);
+    for(let i=0;i<96;i++){
+      const angle=i*Math.PI/48,x=128*Math.sin(angle),z=-90+164*Math.cos(angle);
+      expect(stationWalkable(deck,x,z)).toBe(true);
+      expect(blocksInterior(obstacles,x,0,z,.24)).toBe(false);
+    }
+    for(const x of [-145,145]) for(const z of [-280,100]){
+      expect(stationWalkable(deck,x,z)).toBe(false);
+    }
+  }
+});
+
 test("surface rooms open onto the hall and the lift can be entered from its front",()=>{
   const {add,obstacles}=recordObstacles();
   buildSurfaceRooms(add,19,24,5.25,0,0,0,4);
@@ -66,12 +84,70 @@ test("surface rooms open onto the hall and the lift can be entered from its fron
   expect(liftDoorOffset(1)).toBe(1);
 });
 
-test("each station deck has reachable rooms and an open lift approach",()=>{
+test("station decks keep their lifts accessible and enclosures have wide entrances",()=>{
   for(const type of [0,1,2] as const) for(const [floor] of stationDecks[type].entries()){
-    const deck=buildStationDeck(type,floor,()=>{});
-    expect(deck.rooms.length).toBeGreaterThan(5);
+    const {add,obstacles}=recordObstacles();
+    const deck=buildStationDeck(type,floor,add);
+    buildLiftCabin(add,deck.lift,20,0,0,true);
+    if(type!==1) expect(deck.rooms.length).toBeGreaterThan(5);
     expect(stationWalkable(deck,deck.lift.x,deck.lift.z)).toBe(true);
-    for(const room of deck.rooms) expect(stationWalkable(deck,room.door.x,room.door.z)).toBe(true);
+    expectPassage(obstacles,{x:deck.lift.x,z:deck.lift.z+3},deck.lift);
+    for(const room of deck.rooms){
+      expect(stationWalkable(deck,room.door.x,room.door.z)).toBe(true);
+      expectPassage(obstacles,room.door,room);
+      for(const side of [-1,1]){
+        const x=room.door.x+5*side*Math.sin(room.angle),z=room.door.z+5*side*Math.cos(room.angle);
+        expect(stationWalkable(deck,x,z)).toBe(true);
+        expect(blocksInterior(obstacles,x,0,z,.24)).toBe(false);
+      }
+    }
+  }
+});
+
+test("station deck roofs leave room for tall halls below the next floor",()=>{
+  for(const type of [0,1,2] as const){
+    const roofs: number[]=[];
+    buildStationDeck(type,0,(_x,y,_z,w,h,d,_color,material,_solid,shape)=>{
+      if(material===MAT.panel && y>8 && w>=16 && d>=16 && (h<1 || shape==="tradeHallVault")) roofs.push(y+h/2);
+    });
+    expect(Math.max(...roofs)).toBeGreaterThan(17);
+    expect(Math.max(...roofs)).toBeLessThan(stationDeckHeights[1]-.6);
+  }
+});
+
+test("station crews work at clear positions on every deck",()=>{
+  for(const type of [0,1,2] as const) for(const [floor] of stationDecks[type].entries()){
+    const {add,obstacles}=recordObstacles();
+    const deck=buildStationDeck(type,floor,add);
+    buildLiftCabin(add,deck.lift,20,0,0,true);
+    const workers=stationWorkers(deck,obstacles,()=>.42);
+    expect(workers.length).toBeGreaterThanOrEqual(Math.max(8,deck.rooms.length));
+    for(const worker of workers){
+      expect(stationWalkable(deck,worker.x,worker.z)).toBe(true);
+      expect(blocksInterior(obstacles,worker.x,worker.y,worker.z,.33)).toBe(false);
+    }
+  }
+});
+
+test("the furnished entry decks keep their routes from the hatches to the lift",()=>{
+  const routes=[
+    [[0,stationDeckHatchZ-2.1],[0,-108],[19,-111],[19,-115]],
+    [[0,stationDeckHatchZ-2.1],[0,-101],[13,-101]],
+    [[-100,shipyardDeckHatchZ-2.1],[-100,-516],[100,-516],[100,shipyardDeckHatchZ-2.1]],
+  ];
+  for(const type of [0,1,2] as const){
+    const {add,obstacles}=recordObstacles();
+    const deck=buildStationDeck(type,0,add);
+    buildLiftCabin(add,deck.lift,20,0,0,true);
+    const path=routes[type].map(([x,z])=>({x,z}));
+    if(type===2) path.push({x:100,z:-516},{x:0,z:-516});
+    path.push(deck.lift);
+    for(let i=1;i<path.length;i++){
+      const a=path[i-1],b=path[i];
+      expect(stationWalkable(deck,a.x,a.z)).toBe(true);
+      expect(stationWalkable(deck,(a.x+b.x)/2,(a.z+b.z)/2)).toBe(true);
+      expectPassage(obstacles,a,b);
+    }
   }
 });
 
@@ -86,7 +162,7 @@ test("the sill opening cuts only the floor under the lift threshold",()=>{
   for(const type of [0,1,2] as const){
     const boxes: WorldBox[]=[];
     const {lift}=buildStationDeck(type,0,(x,y,z,w,h,d,color,material,_solid,shape="",angle=0)=>{
-      if(material===MAT.deck) boxes.push({x,y,z,w,h,d,color,material,shape,angle,roll:0,storey:0});
+      if(!shape && Math.abs(y+h/2)<.15) boxes.push({x,y,z,w,h,d,color,material,shape,angle,roll:0,storey:0});
     });
     const recessed=boxes.map(box=>recessLiftFloor(box,lift));
     expect(recessed).toHaveLength(boxes.length);
@@ -108,7 +184,7 @@ test("station passage walls cover the edges of connecting corridors",()=>{
   const joins=[
     {type:0,x:8.85,z:-83},
     {type:0,x:46,z:-111.4},
-    {type:1,x:138,z:-112},
+    {type:1,x:8.85,z:146},
     {type:2,x:108.9,z:-507.5},
   ] as const;
   for(const {type,x,z} of joins){
@@ -118,12 +194,32 @@ test("station passage walls cover the edges of connecting corridors",()=>{
   }
 });
 
+test("the ring hub portal closes both upper corners and leaves the center open",()=>{
+  const arches: Mesh[]=[];
+  const material=new MeshBasicMaterial({side:DoubleSide});
+  buildStationDeck(0,0,(x,y,z,w,h,d,_color,_material,_solid,shape,angle=0)=>{
+    if(shape!=="stationPortalInfill" || Math.abs(z+83)>.5) return;
+    const model=new Mesh(makeGeometry(shape),material);
+    model.position.set(x,y,z);
+    model.scale.set(w,h,d);
+    model.rotation.y=angle;
+    model.updateMatrixWorld();
+    arches.push(model);
+  });
+  const covered=(x: number,y: number)=>new Raycaster(new Vector3(x,y,-80),new Vector3(0,0,-1),0,4)
+    .intersectObjects(arches).length>0;
+  expect(covered(-7.6,13)).toBe(true);
+  expect(covered(7.6,13)).toBe(true);
+  expect(covered(0,13)).toBe(false);
+  material.dispose();
+});
+
 test("keeps all station deck floors, obstacles, room entrances and lift points",()=>{
   const geometry=([0,1,2] as const).map(type=>stationDecks[type].map((_,floor)=>{
     const {add,obstacles}=recordObstacles();
     return {deck:buildStationDeck(type,floor,add),obstacles};
   }));
-  expect(gameplayFingerprint(geometry)).toBe("a1c78e2bce37c31fd3180fedb908be1c1ed2fc3188fba69bdd43d7bbdc2a1eda");
+  expect(gameplayFingerprint(geometry)).toBe("67675385ee5a99c34c9b17ddae24accef7662478b82f41e30c85b87c6592affb");
 });
 
 test("keeps the surface room and lift clearance",()=>{

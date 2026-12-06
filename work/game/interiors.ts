@@ -9,7 +9,7 @@ import {
 import { createInteriorWorker } from "./interior-workers.ts";
 import { buildCityInteriorVisuals, cityInteriorRole } from "./interior-visuals.ts";
 import { districtRoomHeight, furnishCityRoom } from "./city-interiors.ts";
-import { buildStationDeck, stationWalkable, type StationDeck } from "./station-decks.ts";
+import { buildStationDeck, stationDeckHeight, stationWalkable, stationWorkers, type StationDeck } from "./station-decks.ts";
 import { horizontalCandidates } from "../world/collision-index.ts";
 import { storeyHeight } from "../world/districts.ts";
 import { ORBIT_EDGE, VACUUM_Y, nearbyStationDeck, orbitPressurized } from "./orbit.ts";
@@ -108,7 +108,7 @@ function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=f
   const isStationDeck=building.stationDeck!==undefined;
   const w=isStationDeck?1100:Math.max(14,(section?.w??building.w)*size);
   const d=isStationDeck?1260:Math.max(17,(section?.d??building.d)*size);
-  const h=isStationDeck?9.2:surfaceBuilding && section?(building.floorHeight??storeyHeight)-.55:
+  const h=isStationDeck?stationDeckHeight+.55:surfaceBuilding && section?(building.floorHeight??storeyHeight)-.55:
     program?districtRoomHeight(program,floor):orbital?10.3:
     isExit && (w>50 && d>50 || megablock)?12.8:megablock || building.type===21?7.55:simple?3.85:5.25;
   const width=w/2,depth=d/2;
@@ -136,7 +136,8 @@ function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=f
   const finish=()=>{
     if(building.floors>1) buildLiftCabin(add,lift,h,metal,light,true);
     const roomBoxes=building.floors>1?boxes.map(box=>recessLiftFloor(box,lift)):boxes;
-    const workers=deck?[]:interiorWorkers(obstacles,width,depth,randomFor(state.seed,building.cx,building.cz,building.id+"/work/"+floor));
+    const crewSeed=randomFor(state.seed,building.cx,building.cz,building.id+"/work/"+floor);
+    const workers=deck?stationWorkers(deck,obstacles,crewSeed):interiorWorkers(obstacles,width,depth,crewSeed);
     const workerModels=webgl?workers.map(createInteriorWorker):[];
     const cityRole=webgl?cityInteriorRole(building,floor,h):null;
     const cityVisuals=cityRole?buildCityInteriorVisuals(cityRole,{width:w,depth:d,height:h}):null;
