@@ -529,12 +529,14 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
       floors:1,floorHeight:6,...bridge,section:[{until:0,...bridge}],
       type:28,use:"skybridge",pad,walkIn:true},()=>{
       drawBridge();
-      add(hatch,top+2.6,z+.85,6.6,.38,4.7,level.metal,MAT.steel);
-      add(hatch,top+1.23,z-1.42,6.5,2.46,.38,level.wall,MAT.concrete,true);
-      for(const side of [-1,1]) add(hatch+side*2.9,top+1.22,z+.8,.46,2.44,4.6,level.wall,MAT.concrete,true);
-      add(hatch,top+1.2,z+2.79,4.5,2.4,.32,0x40525c,MAT.steel);
-      add(hatch,top+2.49,z+3.21,4.8,.15,.37,accent,MAT.light);
-      if(detailed) add(hatch,top+3,z+2.96,2.6,.56,.14,0xffffff,MAT.sign+12);
+      add(hatch,top+2.65,z+.55,6.6,.38,4.2,level.metal,MAT.steel);
+      add(hatch,top+1.23,z-1.42,6.5,2.46,.38,0x596c78,MAT.panel,true);
+      for(const side of [-1,1]){
+        add(hatch+side*2.9,top+1.22,z+.8,.46,2.44,4.6,0x596c78,MAT.panel,true);
+        add(hatch+side*2.89,top+2.08,z+3.46,.12,.43,.075,0xffc48b,MAT.light);
+      }
+      add(hatch,top+1.51,z+2.93,6.6,3.02,1.08,0xaec0cd,MAT.panel,false,false,0,"canyonBridgeEntrance");
+      if(detailed) add(hatch,top+2.58,z+3.49,2.50,.39,.09,0xffffff,MAT.sign+12);
     });
   }
   for(const s of [-1,1]){
@@ -578,7 +580,7 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
     floorHeight:8.4,floorHeights:hallLink?[-6,0,8.4]:undefined,...hall,section:hallSections,
     doors:hallLink?[{x:-45,y:top,z,floor:lobbyFloor},{...hallLink,heading:Math.PI,link:bridgeId}]:undefined,
     type:28,pad:{...bay,y:landing},walkIn:true},()=>{
-    if(hallLink) add(-77,galleryY+3,z+lowerOffset,hall.d,6,hall.w,level.wall,MAT.panel,true);
+    if(hallLink) add(-77,galleryY+3,z+lowerOffset,hall.d,6,hall.w,0x8297a4,MAT.panel,true,false,0,"canyonHallUnderpass");
     add(-77,top+9.4,z,hall.d,18.8,hall.w,level.wall,technical?MAT.panel:MAT.glasswall,true);
     add(-74,top+19.2,z,64,3.8,30,level.metal,MAT.steel);
     add(-46.8,top+2.55,z,.45,5.1,10.6,0x40525c,MAT.steel);
@@ -590,7 +592,9 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
   docks.push({...bay,x:wx,y:elevation,z:wz+bay.z,deckTower:true,canyon:index,band,yaw:0});
   places.push({id:cx+":"+cz+":"+band+":air-canyon:"+index,x:wx,z:wz+bay.z,y:elevation,
     title:"Причал над каньоном",type:28,level:band,w:bay.w,d:bay.d,cx:wx,cz:wz+bay.z});
-  streets.push({a:{x:-42,z,y:top},b:{x:42,z,y:top},program:"canyon",band});
+  // Keep pedestrian traffic behind the entrance pavilion and inside the bridge rails.
+  const walkZ=hatch===undefined?z:z-6.5;
+  streets.push({a:{x:-42,z:walkZ,y:top},b:{x:42,z:walkZ,y:top},program:"canyon",band});
 }
 
 const towerRoofDoorInset=6.2;

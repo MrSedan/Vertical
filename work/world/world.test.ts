@@ -15,7 +15,7 @@ test("Forma models fit their render boxes and triangle budgets",()=>{
     ridgeBankTower:100,ridgePavilionBase:64,ridgePavilionUpper:80,ridgeTowerWing:64,
     ridgeCascadeBase:64,ridgeCascadeShoulder:64,ridgeCascadeUpper:100,
     marketPortal:240,marketBench:88,marketCargo:132,marketCabinet:168,
-    repairPortal:260,repairStand:176,civicPortal:230,civicTerminal:190};
+    repairPortal:260,repairStand:176,civicPortal:230,civicTerminal:190,canyonHallUnderpass:460,canyonBridgeEntrance:520};
   for(const [name,budget] of Object.entries(budgets)){
     const shape=shapes[name];
     expect(shape?.preserveWinding).toBe(true);
@@ -205,7 +205,7 @@ test("builds the same starting sector from a saved seed", () => {
 
   expect(sector.shaft).toEqual({ x: 0, z: -122, r: 76 });
   expect(sector.shuttleDock?.id).toBe("port:0:0");
-  expect(sector.bands.map(band => band.length)).toEqual([2126, 3292, 4695, 4600, 4444, 4789, 1362]);
+  expect(sector.bands.map(band => band.length)).toEqual([2129, 3297, 4701, 4608, 4449, 4796, 1362]);
   expect(world.buildSector("vertical-regression", 0, 0, true)).toEqual(sector);
 });
 
@@ -412,7 +412,7 @@ test("the upper shaft galleries keep clearance from the dock edge to the termina
 
 const sectorBaseline = [
   ["starting sector","vertical-regression",0,0,"21300b04cace6a60a52db13950be13abee90f27713eeb6f21501222956b702b5","7c7d300859b20c9f656298e511be5e2e05e2542d5aaaec15a8d214456c67e282"],
-  ["ridge canyon","vertical-regression",-5,-3,"2bd702e0fb17f4bc52959ea593498a3a026023115c30a2e97afe188d9e2465f1","7ca5935140feacfeac5fddbcbaaab2e29b84b156d884148d5b30e6d1cb9d1f7a"],
+  ["ridge canyon","vertical-regression",-5,-3,"97119c184d8ee576dccbc7c8e4ce9fb6992246152581e80f2b82df1cd382417e","ecb87cfe52755ba14ce100715c9eb84e0be7eb83b173736665edfb4659e748ad"],
   ["shaft sector","vertical-regression",-3,-1,"9f2ec370de16c4183ecb56349318fd9dadc35524432f0b0bff941a292b8dbb7e","09a16d72aa4a8d87f923f1dda966e59e2d3243fb4cad50e8e4bdbb7419e9793d"],
   ["lower decks","bridge-coverage",-1,-2,"ac83902d836be5c697ee898cae46a22f6aa7f77600912df1f4264217a35edb8f","02dc34fc74a2d7bf7aa32436e4dc961b35b20fad01e3931c4800a8eb2757c6a9"],
 ] as const;
@@ -506,7 +506,21 @@ test("docked canyon bridges connect both skyscrapers and the transfer hall",()=>
     const hallLink=gallery.doors!.find(door=>door.link===hall.id)!;
     expect([hallExit.x,hallExit.y,hallExit.z,hallExit.floor]).toEqual([hallLink.x,hallLink.y,hallLink.z,0]);
     expect(hall.y+hall.floorHeights![0]).toBeCloseTo(gallery.baseY!);
+    const casing=sector.solids[hall.band].find(box=>box.owner===hall.owner && box.shape==="canyonHallUnderpass")!;
+    expect(casing).toBeDefined();
+    expect(casing.y-casing.h/2).toBeCloseTo(hallExit.y);
+    expect([casing.w,casing.d]).toEqual([hall.d,hall.w]);
     expect(gallery.baseY).toBeCloseTo(gallery.y-6);
+    const facade=sector.bands.flat().find(box=>box.owner===gallery.owner && box.shape==="canyonBridgeEntrance")!;
+    expect(facade).toBeDefined();
+    const route=sector.districtStreets.find(street=>street.band===hall.band && street.program==="canyon" &&
+      Math.abs(street.a.y+LEVELS[hall.band].y-gallery.y)<.04)!;
+    expect(route).toBeDefined();
+    const pavilion=sector.solids[hall.band].filter(box=>box.owner===gallery.owner && box.y-box.h/2>=gallery.y-.03);
+    expect(pavilion.length).toBeGreaterThan(0);
+    for(const box of [facade,...pavilion]){
+      expect(Math.max(route.a.z,route.b.z)).toBeLessThan(box.z-box.d/2-.4);
+    }
     expect(gallery.section?.[0].w).toBeGreaterThan(100);
     const links=gallery.doors!.filter(door=>door.link && door.link!==hall.id);
     expect(links).toHaveLength(2);
