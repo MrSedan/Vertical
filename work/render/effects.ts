@@ -93,7 +93,10 @@ function buildPipeline(renderer: WebGPURenderer,camera: THREE.PerspectiveCamera)
   hdr.textures[0].name="output";
   hdr.textures[1].name="emissive";
   hdr.textures[2].name="surface";
-  hdr.depthTexture=new THREE.DepthTexture(1,1,THREE.UnsignedIntType);
+  hdr.stencilBuffer=true;
+  renderer.setClearStencil(1);
+  hdr.depthTexture=new THREE.DepthTexture(1,1,THREE.UnsignedInt248Type);
+  hdr.depthTexture.format=THREE.DepthStencilFormat;
   const mrtOutput=mrt({output,emissive,surface:vec4(normalView.mul(.5).add(.5),positionView.z.negate())});
   const color=texture(hdr.textures[0]);
   const emission=texture(hdr.textures[1]);

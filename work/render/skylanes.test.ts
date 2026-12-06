@@ -1,7 +1,8 @@
 import { expect,test } from "bun:test";
-import { BoxGeometry,InstancedMesh,Matrix4,Vector3 } from "three/webgpu";
+import { BoxGeometry,FrontSide,InstancedMesh,Matrix4,Mesh,NotEqualStencilFunc,Vector3,ZeroStencilOp } from "three/webgpu";
 import { createMatrixComposer } from "./instance-matrices.ts";
 import { createSkylaneRoutes,createSkylanes,sampleSkylane } from "./skylanes.ts";
+import { buildSpeeder } from "./speeder.ts";
 
 const anchor={x:-2200,y:50000,z:-1320};
 
@@ -90,6 +91,22 @@ test("gates occur every 250 meters along each spline",()=>{
   }
   expect(batch.gates.count).toBe(index);
   expect(batch.gates.material.opacity).toBe(.25);
+});
+
+test("skylane gates remain visible over buildings and respect the aerocar stencil",()=>{
+  const batch=createSkylanes(new BoxGeometry());
+  batch.update("fixture",anchor,0,new Vector3(anchor.x,anchor.y,anchor.z));
+  expect(batch.gates.material.depthTest).toBe(false);
+  expect(batch.gates.material.depthWrite).toBe(false);
+  expect(batch.gates.material.side).toBe(FrontSide);
+  expect(batch.gates.material.stencilWrite).toBe(true);
+  expect(batch.gates.material.stencilFunc).toBe(NotEqualStencilFunc);
+  expect(batch.gates.material.stencilWriteMask).toBe(0);
+  const hull=buildSpeeder().group.children[0];
+  if(!(hull instanceof Mesh) || Array.isArray(hull.material)) throw new Error("Missing aerocar hull");
+  expect(hull.material.stencilWrite).toBe(true);
+  expect(hull.material.stencilZPass).toBe(ZeroStencilOp);
+  expect(batch.gates.renderOrder).toBeGreaterThan(hull.renderOrder);
 });
 
 test("the WASM and JavaScript buffers remain equivalent after shifting the origin",async()=>{

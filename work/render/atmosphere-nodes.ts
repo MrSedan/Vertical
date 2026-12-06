@@ -49,7 +49,8 @@ function installAtmosphere(scene: Scene,orbitTexture: Texture){
       .add(warmSolar.mul(cirrus).mul(.125))
       .add(warmSolar.mul(smoothstep(.99965,.99979,cosTheta)).mul(8));
     const azimuth=atan2(ray.x,ray.z);
-    const cells=vec2(azimuth,ray.y).mul(135);
+    // The shader hash converts its seed to uint, so keep both cell coordinates positive.
+    const cells=vec2(azimuth.add(Math.PI),ray.y.add(1)).mul(vec2(848/(2*Math.PI),135));
     const seed=hash(cells.floor().dot(vec2(12497,8423)));
     const star=smoothstep(.95,.995,seed).mul(smoothstep(.018,.10,cells.fract().sub(.5).length()).oneMinus());
     const night=mix(vec3(.018,.035,.065),vec3(.002,.006,.02),above).add(star.mul(.38));

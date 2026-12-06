@@ -48,6 +48,12 @@ function buildSpeeder(){
     emitters.push(put(band,lamp(0x459cef,4),x,-.69,-.66,1,1,1));
     beams.push(put(exhaustGeometry,ion,x,-1.12,-.66,1,1,1));
   }
+  for(const part of group.children){
+    if(!(part instanceof THREE.Mesh) || part.material===ion) continue;
+    part.renderOrder=1;
+    part.material.stencilWrite=true;
+    part.material.stencilZPass=THREE.ZeroStencilOp;
+  }
   function update(seconds: number,acceleration: number){
     for(const [index,beam] of beams.entries()){
       beam.visible=acceleration>.02;

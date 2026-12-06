@@ -1,8 +1,9 @@
 import {
   AdditiveBlending,BufferGeometry,CatmullRomCurve3,Color,DataTexture,DoubleSide,DynamicDrawUsage,Float32BufferAttribute,
-  FloatType,Group,InstancedBufferAttribute,InstancedMesh,MeshBasicNodeMaterial,Object3D,PlaneGeometry,
+  FloatType,Group,InstancedBufferAttribute,InstancedMesh,MeshBasicNodeMaterial,NotEqualStencilFunc,Object3D,PlaneGeometry,
   RGBAFormat,Vector3,
 } from "three/webgpu";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   Fn,If,attribute,instanceIndex,ivec2,materialColor,mrt,normalView,output,positionGeometry,
   positionLocal,positionViewDirection,smoothstep,textureLoad,vec3,vec4,
@@ -167,10 +168,13 @@ function createSkylanes(hull: BufferGeometry){
   headlights.instanceMatrix=traffic.instanceMatrix;
   group.add(headlights);
 
-  const gateGeometry=new PlaneGeometry(16,6);
-  const gateMaterial=new MeshBasicNodeMaterial({color:0x00e1ff,transparent:true,opacity:.25,depthWrite:false,side:DoubleSide});
-  gateMaterial.forceSinglePass=true;
-  let gates: InstancedMesh<PlaneGeometry,MeshBasicNodeMaterial>;
+  // Use two front faces so both directions get the same stencil test in WebGPU.
+  const gateFace=new PlaneGeometry(16,6);
+  const gateGeometry=mergeGeometries([gateFace,gateFace.clone().rotateY(Math.PI)])!;
+  const gateMaterial=new MeshBasicNodeMaterial({color:0x00e1ff,transparent:true,opacity:.25,
+    depthTest:false,depthWrite:false,stencilWrite:true,stencilFunc:NotEqualStencilFunc,stencilWriteMask:0});
+  gateMaterial.mrtNode=mrt({emissive:vec4(0),surface:vec4(0)});
+  let gates: InstancedMesh<BufferGeometry,MeshBasicNodeMaterial>;
 
   const boxes=Array.from({length:SPEEDERS},()=>({x:0,y:0,z:0,w:1,h:1,d:1,angle:0,roll:0}));
   const speeders=boxes.map((_,index)=>({lane:index%heights.length,phase:0}));
@@ -203,6 +207,7 @@ function createSkylanes(hull: BufferGeometry){
       gates=new InstancedMesh(gateGeometry,gateMaterial,routes.reduce((sum,route)=>sum+Math.ceil(route.length/GATE_INTERVAL),0));
       gates.name="Skylane gates";
       gates.frustumCulled=false;
+      gates.renderOrder=2;
       group.add(gates);
     }
     if(changed || !gateOrigin.equals(origin)){

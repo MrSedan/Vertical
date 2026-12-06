@@ -1,5 +1,5 @@
 diff --git a/build/three.webgpu.js b/build/three.webgpu.js
-index 188b36cd12ce00624a4e045a533311d5ac7b381e..9a20612b89b69087dd0b5ffb66c6df65a751cb77 100644
+index 188b36cd12ce00624a4e045a533311d5ac7b381e..040dd2c72ecfee2c773bc5252c7af084e5dbf31e 100644
 --- a/build/three.webgpu.js
 +++ b/build/three.webgpu.js
 @@ -36817,7 +36817,7 @@ class NodeMaterialObserver {
@@ -307,7 +307,17 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..9a20612b89b69087dd0b5ffb66c6df65
  		this.transformFeedbackCache = {};
  		this.discard = false;
  		this.trackTimestamp = ( parameters.trackTimestamp === true );
-@@ -70763,7 +70849,7 @@ class WebGLBackend extends Backend {
+@@ -70602,1 +70688,2 @@ class WebGLBackend extends Backend {
+-			if ( depth ) this.state.setDepthMask( true );
++			if ( depth ) this.state.setDepthMask( true );
++			if ( stencil ) this.state.setStencilMask( 0xff );
+@@ -70625,1 +70712,1 @@ class WebGLBackend extends Backend {
+-					gl.clearBufferfi( gl.DEPTH_STENCIL, 0, 1, 0 );
++					gl.clearBufferfi( gl.DEPTH_STENCIL, 0, 1, this.renderer.getClearStencil() );
+@@ -70633,1 +70720,1 @@ class WebGLBackend extends Backend {
+-					gl.clearBufferiv( gl.STENCIL, 0, [ 0 ] );
++					gl.clearBufferiv( gl.STENCIL, 0, [ this.renderer.getClearStencil() ] );
+@@ -70763,7 +70850,7 @@ class WebGLBackend extends Backend {
  
  		let vaoGPU = renderObject.staticVao;
  
@@ -316,7 +326,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..9a20612b89b69087dd0b5ffb66c6df65
  
  			const vaoKey = this._getVaoKey( renderObject.getIndex(), renderObject.getAttributes() );
  
-@@ -71370,6 +71456,20 @@ class WebGLBackend extends Backend {
+@@ -71370,6 +71457,20 @@ class WebGLBackend extends Backend {
  
  	destroyAttribute( attribute ) {
  
@@ -337,7 +347,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..9a20612b89b69087dd0b5ffb66c6df65
  		this.attributeUtils.destroyAttribute( attribute );
  
  	}
-@@ -71670,6 +71770,17 @@ class WebGLBackend extends Backend {
+@@ -71670,6 +71771,17 @@ class WebGLBackend extends Backend {
  
  		this.vaoCache[ key ] = vaoGPU;
  
@@ -355,7 +365,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..9a20612b89b69087dd0b5ffb66c6df65
  		return { vaoGPU, staticVao };
  
  	}
-@@ -73927,7 +74038,7 @@ class WGSLNodeBuilder extends NodeBuilder {
+@@ -73927,7 +74039,7 @@ class WGSLNodeBuilder extends NodeBuilder {
  
  			} else if ( type === 'buffer' || type === 'storageBuffer' || type === 'indirectStorageBuffer' ) {
  
@@ -364,7 +374,7 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..9a20612b89b69087dd0b5ffb66c6df65
  
  			} else {
  
-@@ -74618,7 +74729,7 @@ ${ flowData.code }
+@@ -74618,7 +74730,7 @@ ${ flowData.code }
  				const bufferSnippet = `\t${ uniform.name } : array< ${ bufferTypeSnippet }${ bufferCountSnippet } >\n`;
  				const bufferAccessMode = bufferNode.isStorageBufferNode ? `storage, ${ this.getStorageAccess( bufferNode ) }` : 'uniform';
  
@@ -373,6 +383,9 @@ index 188b36cd12ce00624a4e045a533311d5ac7b381e..9a20612b89b69087dd0b5ffb66c6df65
  
  			} else {
  
+@@ -76721,1 +76833,1 @@ class WebGPUBackend extends Backend {
+-				depthStencilAttachment.stencilClearValue = renderContext.clearStencilValue;
++				depthStencilAttachment.stencilClearValue = this.renderer.getClearStencil();
 diff --git a/examples/jsm/csm/CSMFrustum.js b/examples/jsm/csm/CSMFrustum.js
 index cd5268d0cdd9355a13cb6c298fc9b577b1fd93ce..960c2bd0d298cf832b5819c5c54794715cc52653 100644
 --- a/examples/jsm/csm/CSMFrustum.js
@@ -723,7 +736,7 @@ index 987f59181039e3c0b3c809515a8562dcfde1b3bc..f33ca95cc73e5fd5df934024224164e8
  		this.onDispose();
  
 diff --git a/src/renderers/webgl-fallback/WebGLBackend.js b/src/renderers/webgl-fallback/WebGLBackend.js
-index 697204bf57deaf426d9d66891bae3e3c4fb1f393..102196bdb955921bbbfe05746099593775c93f49 100644
+index 697204bf57deaf426d9d66891bae3e3c4fb1f393..8ee2e27ecff5fbacbdd59de5734c24882087b4e2 100644
 --- a/src/renderers/webgl-fallback/WebGLBackend.js
 +++ b/src/renderers/webgl-fallback/WebGLBackend.js
 @@ -67,6 +67,7 @@ class WebGLBackend extends Backend {
@@ -734,7 +747,17 @@ index 697204bf57deaf426d9d66891bae3e3c4fb1f393..102196bdb955921bbbfe057460995937
  		this.transformFeedbackCache = {};
  		this.discard = false;
  		this.trackTimestamp = ( parameters.trackTimestamp === true );
-@@ -666,7 +667,7 @@ class WebGLBackend extends Backend {
+@@ -505,1 +506,2 @@ class WebGLBackend extends Backend {
+-			if ( depth ) this.state.setDepthMask( true );
++			if ( depth ) this.state.setDepthMask( true );
++			if ( stencil ) this.state.setStencilMask( 0xff );
+@@ -528,1 +530,1 @@ class WebGLBackend extends Backend {
+-					gl.clearBufferfi( gl.DEPTH_STENCIL, 0, 1, 0 );
++					gl.clearBufferfi( gl.DEPTH_STENCIL, 0, 1, this.renderer.getClearStencil() );
+@@ -536,1 +538,1 @@ class WebGLBackend extends Backend {
+-					gl.clearBufferiv( gl.STENCIL, 0, [ 0 ] );
++					gl.clearBufferiv( gl.STENCIL, 0, [ this.renderer.getClearStencil() ] );
+@@ -666,7 +668,7 @@ class WebGLBackend extends Backend {
  
  		let vaoGPU = renderObject.staticVao;
  
@@ -743,7 +766,7 @@ index 697204bf57deaf426d9d66891bae3e3c4fb1f393..102196bdb955921bbbfe057460995937
  
  			const vaoKey = this._getVaoKey( renderObject.getIndex(), renderObject.getAttributes() );
  
-@@ -1273,6 +1274,20 @@ class WebGLBackend extends Backend {
+@@ -1273,6 +1275,20 @@ class WebGLBackend extends Backend {
  
  	destroyAttribute( attribute ) {
  
@@ -764,7 +787,7 @@ index 697204bf57deaf426d9d66891bae3e3c4fb1f393..102196bdb955921bbbfe057460995937
  		this.attributeUtils.destroyAttribute( attribute );
  
  	}
-@@ -1573,6 +1588,17 @@ class WebGLBackend extends Backend {
+@@ -1573,6 +1589,17 @@ class WebGLBackend extends Backend {
  
  		this.vaoCache[ key ] = vaoGPU;
  
@@ -810,6 +833,13 @@ index 01e14f964bc7bfc669a67f39b269a97b9214033c..e62540e2f3ba35f0c3b0d730e989094c
  
  				bindings.push( buffer );
  
+diff --git a/src/renderers/webgpu/WebGPUBackend.js b/src/renderers/webgpu/WebGPUBackend.js
+index 9d695aae17a1930963d87023c8c15503a261ae29..23052aaa0ad470810be641cf961c5462bd907b4c 100644
+--- a/src/renderers/webgpu/WebGPUBackend.js
++++ b/src/renderers/webgpu/WebGPUBackend.js
+@@ -428,1 +428,1 @@ class WebGPUBackend extends Backend {
+-				depthStencilAttachment.stencilClearValue = renderContext.clearStencilValue;
++				depthStencilAttachment.stencilClearValue = this.renderer.getClearStencil();
 diff --git a/src/renderers/webgpu/nodes/WGSLNodeBuilder.js b/src/renderers/webgpu/nodes/WGSLNodeBuilder.js
 index aec75e74d231ec63a48e963624e59316f37822c3..1481614b6be95d8d841b7b1c960713a2eb208046 100644
 --- a/src/renderers/webgpu/nodes/WGSLNodeBuilder.js
