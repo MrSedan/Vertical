@@ -3,7 +3,7 @@ import { present, renderLinear } from "../render/effects.ts";
 import * as THREE from "three/webgpu";
 import { positionLocal, uniform } from "three/tsl";
 import {
-  blocksInterior, buildInteriorGalleries, buildLiftCabin, buildSurfaceRooms, interiorFloor, interiorWorkers, liftDoorOffset, liftThreshold, recessLiftFloor,
+  blocksInterior, buildInteriorGalleries, buildLiftCabin, buildSurfaceRooms, interiorFloor, interiorWorkers, liftDoorOffset, liftThreshold, recessLiftFloor, windowBayBlocked,
   type RoomPlatform, type RoomWorker,
 } from "./interior-layout.ts";
 import { createInteriorWorker } from "./interior-workers.ts";
@@ -32,6 +32,8 @@ type AddRoomBox = (
   solid?: boolean,shape?: string,angle?: number,
 ) => void;
 
+type RoomExit = { door: Door; local: Position; nx: number; nz: number };
+
 type Interior = {
   building: Building;
   floor: number;
@@ -48,7 +50,7 @@ type Interior = {
   height: number;
   depth: number;
   center: HorizontalPoint;
-  exits: { door: Door; local: Position }[];
+  exits: RoomExit[];
   deck: StationDeck | null;
   cityVisuals: ReturnType<typeof buildCityInteriorVisuals> | null;
   stationVisuals: ReturnType<typeof buildStationRoomVisual>;
@@ -75,14 +77,14 @@ function entranceNear(p: Position){
   if(!sector || state.flying) return null;
   let nearest: Building | null=null,distance=5.8;
   for(const entries of [sector.entrances[band],sector.deckEntrances[band]]) for(const entry of entries){
-    if(Math.abs(p.y-entry.y)>2) continue;
+    if(entry.connector || Math.abs(p.y-entry.y)>2) continue;
     const approach=distances(p,entry);
     if(approach<distance){nearest=entry;distance=approach;}
   }
   return nearest;
 }
 
-function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=false){
+function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=false,arrivalLink?: string){
   const entryFloor=building.entryFloor??0;
   const saved=state.inside?.id===building.id && state.inside.floor===floor && !interior?state.inside.position:null;
   const savedYaw=state.yaw,savedPitch=state.pitch;
@@ -92,10 +94,10 @@ function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=f
   const station=[2,7,20].includes(building.type);
   const prison=building.type===9;
   const industrial=[1,6,8,10,14,15,21].includes(building.type) || building.band===1 || building.band===2;
-  const megablock=building.type===18;
+  const megablock=building.type===18,canyonBank=building.use==="canyon-bank";
   const isExit=building.doors?.some(door=>door.floor===floor)??floor===entryFloor;
   const civic=building.type===3 || building.type===17;
-  const use=megablock?(isExit?"street":["homes","work","services"][floor%3])
+  const use=canyonBank?["homes","work","services"][hash(building.id+"/"+floor)%3]:megablock?(isExit?"street":["homes","work","services"][floor%3])
     :industrial?"work":station?"transit":civic?"garden":floor===entryFloor?"lobby":
       ["homes","work","services"][hash(building.id+"/"+floor)%3];
   const type=station?0:industrial?1:civic?2:simple?3:hash(building.id)%4;
@@ -103,27 +105,39 @@ function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=f
   const wall=orbital?0x455b70:prison?0x48515b:tones[type], metal=orbital?0x344653:prison?0x303c49:[0x435361,0x5f554d,0x50645e,0x514b4c][type];
   const light=orbital?0x9fe5fa:prison?0xc0e4ea:station?0xa9dfe4:industrial?0xffbe83:0xffd49d;
   const surfaceBuilding=building.band===TOP && !orbital;
-  const size=building.large?.84:simple?.57:surfaceBuilding?.90:.83;
   const section=building.section?.find(part=>floor<=part.until);
   const isStationDeck=building.stationDeck!==undefined;
-  const w=isStationDeck?1100:Math.max(14,(section?.w??building.w)*size);
-  const d=isStationDeck?1260:Math.max(17,(section?.d??building.d)*size);
-  const h=isStationDeck?stationDeckHeight+.55:surfaceBuilding && section?(building.floorHeight??storeyHeight)-.55:
-    program?districtRoomHeight(program,floor):orbital?10.3:
+  const w=isStationDeck?1100:orbital?Math.max(14,building.w*.83):section?Math.max(8,section.w-2):Math.max(14,building.w-2);
+  const d=isStationDeck?1260:orbital?Math.max(17,building.d*.83):section?Math.max(9,section.d-2):Math.max(17,building.d-2);
+  const roomHeight=program?districtRoomHeight(program,floor):orbital?10.3:
     isExit && (w>50 && d>50 || megablock)?12.8:megablock || building.type===21?7.55:simple?3.85:5.25;
+  const pitch=building.floorHeight??(building.band===0?4.3:storeyHeight);
+  const heightToNext=building.floorHeights && floor+1<building.floors?
+    building.floorHeights[floor+1]-building.floorHeights[floor]:pitch;
+  const h=isStationDeck?stationDeckHeight+.55:
+    building.connector || section && !program?pitch-.55:
+    !orbital && building.type!==20 && (section || building.floorHeight)?Math.min(roomHeight,heightToNext-.35):roomHeight;
   const width=w/2,depth=d/2;
   const sin=Math.sin(building.heading),cos=Math.cos(building.heading);
   const doors=(building.doors??[{x:building.x,y:building.y,z:building.z,floor:entryFloor}]).filter(door=>door.floor===floor);
-  const entry=doors.find(door=>door.x===building.x && door.z===building.z)??doors[0];
-  const center=isStationDeck?{x:building.centerX,z:building.centerZ}:entry?
-    {x:entry.x-sin*depth,z:entry.z-cos*depth}:
+  const entry=arrivalLink?doors.find(door=>door.link===arrivalLink):
+    doors.find(door=>door.x===building.x && door.z===building.z)??doors.find(door=>!door.link)??doors[0];
+  const center=section || isStationDeck || !entry?
     {x:building.centerX+(section?.x??0)*cos+(section?.z??0)*sin,
-      z:building.centerZ-(section?.x??0)*sin+(section?.z??0)*cos};
-  const exits=doors.map(door=>{
+      z:building.centerZ-(section?.x??0)*sin+(section?.z??0)*cos}:
+    {x:entry.x-sin*depth,z:entry.z-cos*depth};
+  const exits: RoomExit[]=doors.map(door=>{
     const dx=door.x-center.x,dz=door.z-center.z;
-    return {door,local:{x:dx*cos-dz*sin,y:0,z:dx*sin+dz*cos}};
+    const relative=(door.heading??building.heading)-building.heading;
+    const nx=Math.round(Math.sin(relative)),nz=Math.round(Math.cos(relative));
+    const local={x:dx*cos-dz*sin,y:0,z:dx*sin+dz*cos};
+    if(!isStationDeck){
+      local.x=nx?nx*width:clamp(local.x,-width+2.6,width-2.6);
+      local.z=nz?nz*depth:clamp(local.z,-depth+2.6,depth-2.6);
+    }
+    return {door,local,nx,nz};
   });
-  const insideEntry=exits.find(exit=>exit.door===entry)?.local;
+  const insideEntry=exits.find(exit=>exit.door===entry);
   const boxes: WorldBox[]=[],obstacles: Interior["obstacles"]=[];
   const add: AddRoomBox=(x,y,z,w,h,d,color,material,solid=false,shape="",angle=0)=>{
     const box={x,y,z,w,h,d,color,material,shape,angle,roll:0,storey:0};
@@ -132,20 +146,21 @@ function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=f
   };
   const deck=building.stationDeck===undefined?null:buildStationDeck(building.stationDeck,floor,add);
   const lift=deck?.lift??{x:Math.min(megablock?9.8:5.4,width-2.7),z:depth-6};
-  const platforms=deck || prison || surfaceBuilding?[]:buildInteriorGalleries(add,width,depth,h,metal,light);
+  const platforms=deck || prison || surfaceBuilding || building.use==="skybridge" || building.connector || exits.some(exit=>exit.door.link)?[]:buildInteriorGalleries(add,width,depth,h,metal,light);
+  const cityRole=webgl?cityInteriorRole(building,floor,h):null;
+  const glazedRear=cityRole==="hangar" || cityRole==="concourse";
+  const blockedWindows=new Set<WorldBox>();
   const finish=()=>{
     if(building.floors>1) buildLiftCabin(add,lift,h,metal,light,true);
     const roomBoxes=building.floors>1?boxes.map(box=>recessLiftFloor(box,lift)):boxes;
     const crewSeed=randomFor(state.seed,building.cx,building.cz,building.id+"/work/"+floor);
     const workers=deck?stationWorkers(deck,obstacles,crewSeed):interiorWorkers(obstacles,width,depth,crewSeed);
     const workerModels=webgl?workers.map(createInteriorWorker):[];
-    const cityRole=webgl?cityInteriorRole(building,floor,h):null;
     const cityVisuals=cityRole?buildCityInteriorVisuals(cityRole,{width:w,depth:d,height:h}):null;
     const stationVisuals=webgl && orbital && !deck?buildStationRoomVisual(building.use,w,d,h,isExit):null;
-    const glazedRear=cityRole==="hangar" || cityRole==="concourse";
     const dome=stationVisuals!==null && building.use==="view";
     const renderBoxes=glazedRear || dome?roomBoxes.filter(box=>{
-      if(glazedRear && box.z===-depth && (box.material===MAT.concrete || box.material===MAT.steel)) return false;
+      if(glazedRear && !blockedWindows.has(box) && box.z===-depth && (box.material===MAT.concrete || box.material===MAT.steel)) return false;
       return !dome || box.y!==h && (!platforms.length || box.y!==h*.77 && box.y!==h-(h-h*.77)/1.6);
     }):roomBoxes;
     const sector={mesh:new THREE.Group(),bands:[renderBoxes,[],[],[],[],[],[]]};
@@ -167,15 +182,15 @@ function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=f
       interiorScene.add(sector.mesh);
     }
     const spawn=fromLift || !insideEntry?{x:lift.x,y:0,z:lift.z+1.1}:
-      {x:insideEntry.x,y:0,z:insideEntry.z-2.1};
+      {x:insideEntry.local.x-insideEntry.nx*2.1,y:0,z:insideEntry.local.z-insideEntry.nz*2.1};
     const p=saved && [saved.x,saved.y,saved.z].every(Number.isFinite) &&
       (deck?stationWalkable(deck,saved.x,saved.z):Math.abs(saved.x)<width && Math.abs(saved.z)<depth) &&
       interiorFloor(platforms,saved.x,saved.z,saved.y+.43)===saved.y &&
       !blocksInterior(obstacles,saved.x,saved.y,saved.z,.24)?{...saved}:spawn;
     interior={building,floor,sector,boxes:roomBoxes,obstacles,platforms,workers,workerModels,activityTime:0,lift,liftDoor,width,height:h,depth,center,exits,deck,cityVisuals,stationVisuals,p};
-    state.inside={id:building.id,cx:building.cx,cz:building.cz,band:building.band,floor,orbit:building.orbit};
+    state.inside={id:building.id,cx:building.cx,cz:building.cz,band:building.band,floor,entryFloor:building.entryFloor,orbit:building.orbit};
     resetInput();
-    state.yaw=p===spawn?fromLift?Math.PI:0:savedYaw;
+    state.yaw=p===spawn?fromLift?Math.PI:insideEntry?Math.atan2(insideEntry.nx,insideEntry.nz):0:savedYaw;
     state.pitch=p===spawn?0:savedPitch;
     updateHUD();
     save();
@@ -195,60 +210,102 @@ function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=f
   }else{
     add(0,h,0,w+.3,.6,d+.3,wall,MAT.steel);
   }
+  const sill=orbital?.86:prison?2.04:1.04;
+  const header=Math.max(sill,Math.min(h-.25,orbital?7.2:prison?2.94:program?h*.76:3.72));
+  const opening=1.67,doorHeight=3.1;
+  const roomY=floorAltitude(building,floor);
+  for(const [nx,nz] of [[-1,0],[1,0],[0,-1],[0,1]]){
+    const limit=nx?depth:width;
+    const wallExits=exits.filter(exit=>exit.nx===nx && exit.nz===nz)
+      .sort((a,b)=>nx?a.local.z-b.local.z:a.local.x-b.local.x);
+    const strip=(start: number,end: number,bottom: number,top: number,material: number)=>{
+      if(end-start<.001 || top-bottom<.001) return;
+      const middle=(start+end)/2,length=end-start;
+      add(nx?nx*width:middle,(top+bottom)/2,nz?nz*depth:middle,nx?.42:length,top-bottom,nx?length:.42,
+        material===MAT.concrete?wall:metal,material);
+    };
+    const segment=(start: number,end: number)=>{
+      if(simple && nx===0 || building.connector && building.floors===1 || nz>0){
+        strip(start,end,0,h,MAT.concrete);
+        return;
+      }
+      strip(start,end,0,sill,MAT.concrete);
+      strip(start,end,header,h,MAT.concrete);
+      for(let at=start;at<end-.001;at+=6.7){
+        const edge=Math.min(at+6.7,end);
+        const blocked=windowBayBlocked(at,edge,(along,outward)=>{
+          const x=nx?nx*(width+outward):along,z=nz?nz*(depth+outward):along;
+          return collision(center.x+x*cos+z*sin,center.z-x*sin+z*cos,
+            roomY+sill+.1,roomY+header-.1,Math.min(.4,(edge-at)/2),building.owner);
+        });
+        if(blocked){
+          // The custom rear glazing replaces the standard wall, including the sill.
+          const behindGlazing=glazedRear && nz<0;
+          const previousSize=boxes.length;
+          strip(at,edge,behindGlazing?0:sill,behindGlazing?h:header,MAT.concrete);
+          if(boxes.length>previousSize) blockedWindows.add(boxes[boxes.length-1]);
+        }else strip(at,Math.min(at+.39,edge),sill,header,MAT.steel);
+      }
+    };
+    let start=-limit;
+    for(const exit of wallExits){
+      const at=nx?exit.local.z:exit.local.x;
+      segment(start,at-opening);
+      strip(Math.max(start,at-opening),at+opening,doorHeight,h,MAT.concrete);
+      start=Math.max(start,at+opening);
+      const {x,z}=exit.local,angle=Math.atan2(nx,nz);
+      for(const side of [-1,1]){
+        add(x+side*opening*nz-nx*.26,1.54,z-side*opening*nx-nz*.26,.27,3.08,.56,metal,MAT.steel,false,"",angle);
+      }
+      add(x-nx*.22,1.52,z-nz*.22,3.28,3.04,.25,metal,MAT.panel,false,"",angle);
+      add(x-nx*.34,3.08,z-nz*.34,3.32,.19,.38,light,MAT.light,false,"",angle);
+      if(h>=3.65) add(x-nx*.36,3.36,z-nz*.36,2.55,.47,.12,0xffffff,MAT.sign+14,false,"",angle);
+    }
+    segment(start,limit);
+  }
+  if(building.use==="skybridge"){
+    add(0,.026,0,w-2,.05,4,metal,MAT.grating);
+    for(let x=-width+5;x<width;x+=9){
+      add(x,h-.31,0,2.4,.13,1.1,light,MAT.light);
+      for(const side of [-1,1]){
+        add(x,.031,side*2,.18,.06,.36,light,MAT.light);
+        if(!exits.some(exit=>Math.abs(x-exit.local.x)<4)){
+          add(x,.63,side*(depth-2.7),2.6,1.26,.62,metal,MAT.steel,true,"propBench");
+        }
+      }
+    }
+    finish();
+    return;
+  }
+  if(building.connector && building.floors===1){
+    for(let z=-depth+4;z<depth;z+=8){
+      for(const side of [-1,1]) add(side*(width-1.6),h-.37,z,.23,.12,3,light,MAT.light);
+    }
+    finish();
+    return;
+  }
   if(!simple && !prison){
     for(const side of [-1,1]){
       for(const row of [-.70,-.34,.10,.55]){
         const x=side*(width-.91),z=depth*row;
+        if(exits.some(exit=>exit.nx===side && Math.abs(z-exit.local.z)<2.7)) continue;
         add(x,h*.48,z,1.56,h*.96,1.48,metal,MAT.steel,true,"facadePier");
         add(x-side*.77,h*.65,z,.24,h*.40,.49,light,MAT.light);
       }
       add(side*width*.66,h-.55,0,Math.min(w*.17,8),.54,d-.7,metal,MAT.panel);
     }
   }
-  const sill=orbital?.86:prison?2.04:simple?1.24:1.04,
-    header=program?Math.min(h-.55,floor===0?h*.72:h*.76):orbital?7.2:prison?2.94:simple?2.54:3.72;
-  for(const x of [-width,width]){
-    add(x,sill/2,0,.42,sill,d,wall,MAT.concrete);
-    add(x,(h+header)/2,0,.42,h-header,d,wall,MAT.concrete);
-    for(let i=0;i<=Math.ceil(d/6.7);i++){
-      const z=lerp(-depth,depth,i/Math.ceil(d/6.7));
-      add(x,(header+sill)/2,z,.49,header-sill,.45,metal,MAT.steel);
-    }
-    add(x,sill,0,.67,.085,d,metal,MAT.steel);
-  }
-  if(isExit){
-    for(const side of [-1,1]) add(side*(width+1.67)/2,h/2,depth,width-1.67,h,.42,wall,MAT.concrete);
-    add(0,(h+3.1)/2,depth,3.34,h-3.1,.42,wall,MAT.concrete);
-  }else add(0,h/2,depth,w,h,.42,wall,MAT.concrete);
-  if(simple){
-    add(0,h/2,-depth,w,h,.42,wall,MAT.concrete);
-  }else{
-    add(0,sill/2,-depth,w,sill,.42,wall,MAT.concrete);
-    add(0,(h+header)/2,-depth,w,h-header,.42,wall,MAT.concrete);
-    for(let i=0;i<=Math.ceil(w/7);i++){
-      const x=lerp(-width,width,i/Math.ceil(w/7));
-      add(x,(header+sill)/2,-depth,.52,header-sill,.49,metal,MAT.steel);
-    }
-    add(0,sill,-depth,w,.085,.67,metal,MAT.steel);
-  }
-
-  if(isExit){
-    for(const side of [-1,1]){
-      add(side*1.66,1.54,depth-.26,.27,3.08,.56,metal,MAT.steel);
-      add(side*1.49,1.55,depth-.34,.075,2.88,.10,light,MAT.light);
-    }
-    add(0,1.52,depth-.22,3.28,3.04,.25,metal,MAT.panel);
-    add(0,3.08,depth-.36,3.32,.19,.38,light,MAT.light);
-    add(0,3.36,depth-.36,2.55,.47,.12,0xffffff,MAT.sign+14);
-  }
+  const furnishingsStart=boxes.length;
   const rng=randomFor(state.seed,building.cx,building.cz,building.id+"/inside/"+floor);
-  if(surfaceBuilding && !(program==="civic" && isExit)){
+  if(canyonBank && use==="homes" || surfaceBuilding && !(program==="civic" && isExit)){
     buildSurfaceRooms(add,width,depth,h,wall,metal,light,floor);
+  }else if(program && floor>2 && !isExit){
+    furnishLargeFloor(add,w,d,h,["work","services","homes"][floor%3],wall,metal,light,rng);
   }else if(program){
     furnishCityRoom(add,w,d,h,building,floor,wall,metal,light,rng);
   }else if(orbital){
     furnishOrbitRoom(add,w,d,h,building.use,wall,metal,light,rng);
-  }else if(megablock || building.type===20 || building.type===21 || (building.w>41 && building.type<0)){
+  }else if(canyonBank || megablock || building.type===20 || building.type===21 || (building.w>41 && building.type<0)){
     furnishLargeFloor(add,w,d,h,use,wall,metal,light,rng);
   }else if(building.type>=8){
     if(building.type===11){
@@ -391,6 +448,21 @@ function openBuilding(building: Building,floor=building.entryFloor??0,fromLift=f
       for(const s of [-1,1]) add(s*w*.34,1.95,-depth+.29,.37,3.9,.37,light,MAT.light);
     }
   }
+  for(let i=boxes.length-1;i>=furnishingsStart;i--){
+    const box=boxes[i];
+    if(box.y+box.h/2<=.08 || box.y-box.h/2>=2.1) continue;
+    const blocksExit=exits.some(({local,nx,nz,door})=>{
+      const reach=door.link?(nx?width:depth):4;
+      const halfX=(Math.abs(Math.cos(box.angle))*box.w+Math.abs(Math.sin(box.angle))*box.d)/2;
+      const halfZ=(Math.abs(Math.sin(box.angle))*box.w+Math.abs(Math.cos(box.angle))*box.d)/2;
+      return Math.abs(box.x-local.x+nx*reach/2)<halfX+(nx?reach/2:1.7)
+        && Math.abs(box.z-local.z+nz*reach/2)<halfZ+(nz?reach/2:1.7);
+    });
+    if(!blocksExit) continue;
+    boxes.splice(i,1);
+    const obstacle=obstacles.indexOf(box);
+    if(obstacle>=0) obstacles.splice(obstacle,1);
+  }
   finish();
 }
 
@@ -507,7 +579,16 @@ function leaveBuilding(){
   const room=interior,exit=room && exitNear(room);
   if(!exit) return;
   const {door}=exit;
-  const {heading}=room.building,sin=Math.sin(heading),cos=Math.cos(heading);
+  if(door.link){
+    const {building}=room;
+    const sector=sectors.get(chunkKey(building.cx,building.cz));
+    const destination=sector?.entrances[building.band].find(entry=>entry.id===door.link)
+      ??sector?.deckEntrances[building.band].find(entry=>entry.id===door.link);
+    const arrival=destination?.doors?.find(candidate=>candidate.link===building.id);
+    if(destination && arrival) openBuilding(destination,arrival.floor,false,building.id);
+    return;
+  }
+  const heading=door.heading??room.building.heading,sin=Math.sin(heading),cos=Math.cos(heading);
   stream(door.x,door.y,door.z);
   for(const distance of [.56,1.15,1.7]){
     const x=door.x+sin*distance,z=door.z+cos*distance;
@@ -529,6 +610,7 @@ function leaveBuilding(){
 function roomAction(){
   if(!interior || interior.p.y>.45) return "";
   const {p,lift,building}=interior;
+  if(exitNear(interior)?.door.link) return "exit";
   if(building.floors>1 && Math.abs(p.x-lift.x)<2.05 && p.z>=lift.z-1.3 && p.z<=lift.z+3.1) return "lift";
   if(exitNear(interior)) return "exit";
   return "";
@@ -552,6 +634,9 @@ function moveInterior(x: number,z: number){
 function floorAltitude(building: Building,floor: number){
   const entry=building.doors?.[0];
   if(building.floorHeights && entry) return entry.y+building.floorHeights[floor];
+  if(building.baseY!==undefined) return building.baseY+floor*(building.floorHeight??storeyHeight);
+  const door=building.doors?.find(door=>door.floor===floor && !door.link);
+  if(door) return door.y;
   return building.y+(floor-(building.entryFloor??0))*(building.floorHeight??(building.band===0?4.3:storeyHeight));
 }
 
@@ -630,7 +715,7 @@ function renderInterior(now: number){
 }
 
 export {
-  interiorScene, interior, entranceNear, openBuilding, discardRoom, leaveBuilding, roomAction,
+  interiorScene, interior, entranceNear, exitNear, openBuilding, discardRoom, leaveBuilding, roomAction,
   moveInterior, floorAltitude, roomContainsWalker, renderExteriorFromRoom, renderInterior,
 };
 

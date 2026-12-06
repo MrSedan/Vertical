@@ -77,8 +77,8 @@ type DistrictPoint = [number, number, number?];
 type CityTheme = Extract<ThemedLevel, { district: DistrictProgram }>;
 type BlockEntry = { floor?: number; offset?: number; pad?: LandingPad; walkIn?: boolean };
 type BlockOptions = {
-  floorHeight?: number; base?: number; title?: string; program?: BuildingProgram; floors?: number;
-  sections?: number[][] | null; blank?: boolean; shape?: string; roof?: string;
+  floorHeight?: number; lobbyHeight?: number; base?: number; title?: string; program?: BuildingProgram;
+  blank?: boolean; shape?: string; roof?: string;
 };
 
 function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,theme: CityTheme,shaft: Shaft | null,core: HorizontalPoint | null,y: number,streetFloor: (x: number,z: number)=>number,gap: number,detailed: boolean,docks: ThemeDock[],places: Place[],streets: Omit<DistrictStreet, "band">[]){
@@ -125,16 +125,25 @@ function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: n
   const block=(name: string,u: number,z: number,w: number,d: number,h: number,styles: number[],entries: BlockEntry[],options: BlockOptions={})=>{
     const v=Math.sign(u)||1,face=u-v*w/2;
     const floorHeight=options.floorHeight??8.4;
+    const lobbyHeight=options.lobbyHeight??floorHeight;
+    const floorOffset=(floor: number)=>floor===0?0:lobbyHeight+(floor-1)*floorHeight;
     const base=options.base??.14;
     const doors=entries.map(({floor=0,offset=0,pad,walkIn})=>({
-      x:side*(face-v*1.6),z:z+offset,y:y+base+floor*floorHeight,floor,pad,walkIn
+      x:side*(face-v*1.6),z:z+offset,y:y+base+floorOffset(floor),floor,pad,walkIn
     }));
     const first=doors[0];
     const colors=styles;
+    const floors=1+Math.floor((h-lobbyHeight)/floorHeight);
+    const setback=1+Math.round((h*.56-lobbyHeight)/floorHeight);
+    const floorHeights=options.lobbyHeight?Array.from({length:floors},(_,floor)=>floorOffset(floor)-floorOffset(first.floor)):undefined;
+    const section=[
+      {until:setback-1,w:d,d:w},
+      {until:floors-1,w:d*.94,d:w*.91,x:-side*v*3,z:-w*.045},
+    ];
     attach({id:id+":"+name,title:options.title??title,type:theme.type,program:options.program??program,
-      floors:options.floors??3,entryFloor:first.floor,floorHeight,x:first.x,y:first.y,z:first.z,
+      floors,entryFloor:first.floor,floorHeight,floorHeights,x:first.x,y:first.y,z:first.z,
       centerX:side*u,centerZ:z,heading:-side*v*Math.PI/2,w:d-6,d:w-6,large:true,
-      pad:centralPad,walkIn:true,doors,sections:options.sections},build=>{
+      pad:centralPad,walkIn:true,doors,section},build=>{
       const volume: AddBox=(a,b,c,...params)=>build(side*a,y+b,c,...params);
       volume(u,base-2.9,z,w,5.8,d,metal,MAT.concrete,true,true);
       volume(u,base+h*.28,z,w,h*.56,d,colors[0],options.blank?MAT.panel:MAT.tower,true,false,
@@ -267,7 +276,7 @@ function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: n
     path([0,70,.212],[0,166,.212],10,false);
     path([0,121,.214],[42,121,.214],8,false);
     slab(0,179,56,15,.202,4);
-    block("hall",106,199,119,34,32,palette(0x81676b,0x776072),[{}],{title:"Старый лифтовый холл"});
+    block("hall",106,199,119,34,32,palette(0x81676b,0x776072),[{}],{title:"Старый лифтовый холл",lobbyHeight:14});
     path([0,179,.205],[32,198,.205],11);
     path([32,198,.205],[45,199,.205],10,false);
     put(-137,60,106,88,120,166,0x655766,MAT.glasswall,true,false,0,"oct");
@@ -307,7 +316,7 @@ function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: n
   const near=(nearby: number)=>palette(nearby,privateCourt?0x9293ae:closed?0x625e61:0x7a776e);
   block("east",main,z,w,depth,(privateCourt?104:137)+heightBump,near(privateCourt?0x777e9a:0x6b7573),
     [{},{floor:1,offset:26}],{floorHeight:upper-.14,title:closed?"Пропускной зал":privateCourt?"Дипломатический корпус":"Жилой вестибюль",
-      sections:closed?[[0,1],[1,2]]:null,roof:privateCourt?"observatory":"vault"});
+      roof:privateCourt?"observatory":"vault"});
   block("west",-main,z+8,w,depth,privateCourt?122:102,near(privateCourt?0x82879e:0x777466),
     [{offset:-19},{floor:1,offset:18}],{floorHeight:upper-.14,title:closed?"Дома закрытого сектора":privateCourt?"Гостевое крыло":"Жилой корпус"});
   path([0,z,.191],[border-1.6,z,.191],10);

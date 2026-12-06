@@ -205,7 +205,7 @@ test("builds the same starting sector from a saved seed", () => {
 
   expect(sector.shaft).toEqual({ x: 0, z: -122, r: 76 });
   expect(sector.shuttleDock?.id).toBe("port:0:0");
-  expect(sector.bands.map(band => band.length)).toEqual([2105, 3257, 4653, 4580, 4415, 4754, 1362]);
+  expect(sector.bands.map(band => band.length)).toEqual([2126, 3292, 4695, 4600, 4444, 4789, 1362]);
   expect(world.buildSector("vertical-regression", 0, 0, true)).toEqual(sector);
 });
 
@@ -411,10 +411,10 @@ test("the upper shaft galleries keep clearance from the dock edge to the termina
 });
 
 const sectorBaseline = [
-  ["starting sector","vertical-regression",0,0,"75e57b59388c7dd622be2aa404cfc0a07bb20850076e7e18a50e497101cad8ff","ceb6d16088fb7352128cac9b6920e9107144e2bc76f625de7636a34f0421069a"],
-  ["ridge canyon","vertical-regression",-5,-3,"9c615079d6caf0da30e6227fe6f5fce016d848db937e0cf7bb29c20b0f753442","cf49a7ef06c05a9e5c193f3ac67aaae87f2f1ca74d7296ef33feb45e12bccec1"],
-  ["shaft sector","vertical-regression",-3,-1,"5bd6d30011dcc3fa4cce24ea85a14aa8030af437bc4320f45a088e64f3ae00d3","2b66f4e60e7ea9fd0148d71e67a021855813ef81e6d0cdf27f37adda208d4f0b"],
-  ["lower decks","bridge-coverage",-1,-2,"77fef468f0347575cf63fcdb88a509bfc792a84eb8eded9c182e8eb247e4faee","92f669c6dd5c21e7eae8e127f21d2cb100a88d7385b013de99738786849a27ad"],
+  ["starting sector","vertical-regression",0,0,"21300b04cace6a60a52db13950be13abee90f27713eeb6f21501222956b702b5","7c7d300859b20c9f656298e511be5e2e05e2542d5aaaec15a8d214456c67e282"],
+  ["ridge canyon","vertical-regression",-5,-3,"2bd702e0fb17f4bc52959ea593498a3a026023115c30a2e97afe188d9e2465f1","7ca5935140feacfeac5fddbcbaaab2e29b84b156d884148d5b30e6d1cb9d1f7a"],
+  ["shaft sector","vertical-regression",-3,-1,"9f2ec370de16c4183ecb56349318fd9dadc35524432f0b0bff941a292b8dbb7e","09a16d72aa4a8d87f923f1dda966e59e2d3243fb4cad50e8e4bdbb7419e9793d"],
+  ["lower decks","bridge-coverage",-1,-2,"ac83902d836be5c697ee898cae46a22f6aa7f77600912df1f4264217a35edb8f","02dc34fc74a2d7bf7aa32436e4dc961b35b20fad01e3931c4800a8eb2757c6a9"],
 ] as const;
 
 for (const [label,seed,cx,cz,coarse,detail] of sectorBaseline) {
@@ -437,4 +437,112 @@ test("keeps the original level and transport thresholds",()=>{
     expect(world.levelAt(boundary)).toBe(index+1);
   }
   expect(LEVELS.map(level=>level.y)).toEqual([0,3600,9600,17800,27800,38900,50000]);
+});
+
+test("district buildings expose occupied upper floors and follow their exterior setbacks",()=>{
+  const {deckEntrances}=world.buildSector("vertical-regression",0,0,true);
+  const archives=deckEntrances.flat().find(building=>building.id.endsWith(":buried:archives"))!;
+  expect(archives.floors).toBe(10);
+  expect(archives.section?.[0].w).toBe(132);
+  expect(archives.section?.at(-1)?.w).toBeCloseTo(132*.94);
+});
+
+test("industrial and podium links have paired doors on served floors",()=>{
+  const {entrances}=world.buildSector("bridge-coverage",-1,-2,true);
+  const links=entrances.flat().filter(building=>building.connector);
+  expect(links.some(link=>link.band<=2)).toBe(true);
+  expect(links.some(link=>link.band>=3)).toBe(true);
+  for(const link of links){
+    expect(link.doors).toHaveLength(2);
+    const targets=link.doors!.map(door=>door.link);
+    expect(new Set(targets).size).toBe(2);
+    for(const target of targets){
+      const building=entrances[link.band].find(entry=>entry.id===target)!;
+      const door=building.doors!.find(door=>door.link===link.id)!;
+      expect(door.floor).toBeGreaterThanOrEqual(0);
+      expect(door.floor).toBeLessThan(building.floors);
+      expect(Math.abs(door.y-link.y)).toBeLessThanOrEqual(5.8);
+      expect(building.section?.find(part=>door.floor<=part.until)).toBeDefined();
+    }
+  }
+});
+
+test("canyon transfer hall windows follow the exterior footprint",()=>{
+  const {bands,deckEntrances}=world.buildSector("vertical-regression",-5,-3,true);
+  const halls=deckEntrances.flat().filter(building=>building.title==="Пересадочный зал");
+  expect(halls.length).toBeGreaterThan(0);
+  for(const hall of halls){
+    const shell=bands.flat().find(box=>box.owner===hall.owner && box.h===18.8)!;
+    expect(hall.section?.at(-1)).toEqual({until:hall.floors-1,w:shell.d,d:shell.w});
+  }
+});
+
+test("overlapping tower tiers leave a walkable approach to a hanging tower door",()=>{
+  const sector=world.buildSector("123-456",0,2,true);
+  const entry=sector.deckEntrances.flat().find(building=>building.id==="0:2:5:deck:8:-1:1:1")!;
+  const pad=entry.pad!,z=entry.z-sector.oz,padding=.34;
+  for(let f=0;f<=1;f+=.025){
+    const x=pad.x+(entry.x-pad.x)*f-sector.ox;
+    const blockers=sector.solids[entry.band].filter(box=>{
+      if(entry.y+.38>=box.y+box.h/2 || entry.y+1.69<=box.y-box.h/2) return false;
+      const dx=x-box.x,dz=z-box.z,c=Math.cos(box.angle),s=Math.sin(box.angle);
+      return Math.abs(dx*c-dz*s)<box.w/2+padding && Math.abs(dx*s+dz*c)<box.d/2+padding && footprintHit(box,x,z,padding);
+    });
+    expect(blockers).toHaveLength(0);
+    expect(sector.surfaces[entry.band].some(box=>box.owner===entry.owner && Math.abs(box.y+box.h/2-entry.y)<.2 &&
+      Math.abs(x-box.x)<box.w/2 && Math.abs(z-box.z)<box.d/2)).toBe(true);
+  }
+});
+
+test("docked canyon bridges connect both skyscrapers and the transfer hall",()=>{
+  const sector=world.buildSector("vertical-regression",-5,-3,true);
+  const halls=sector.deckEntrances.flat().filter(building=>building.title==="Пересадочный зал");
+  expect(halls.length).toBeGreaterThan(0);
+  for(const hall of halls){
+    const gallery=sector.deckEntrances[hall.band].find(building=>building.id===hall.id.replace(/:hall$/,":bridge"));
+    if(!gallery) continue;
+    expect(hall.floors).toBe(3);
+    const hallExit=hall.doors!.find(door=>door.link===gallery.id)!;
+    const hallLink=gallery.doors!.find(door=>door.link===hall.id)!;
+    expect([hallExit.x,hallExit.y,hallExit.z,hallExit.floor]).toEqual([hallLink.x,hallLink.y,hallLink.z,0]);
+    expect(hall.y+hall.floorHeights![0]).toBeCloseTo(gallery.baseY!);
+    expect(gallery.baseY).toBeCloseTo(gallery.y-6);
+    expect(gallery.section?.[0].w).toBeGreaterThan(100);
+    const links=gallery.doors!.filter(door=>door.link && door.link!==hall.id);
+    expect(links).toHaveLength(2);
+    for(const door of links){
+      const tower=sector.deckEntrances[hall.band].find(building=>building.id===door.link)!;
+      const arrival=tower.doors!.find(candidate=>candidate.link===gallery.id)!;
+      expect([arrival.x,arrival.y,arrival.z]).toEqual([door.x,door.y,door.z]);
+      expect(Math.cos(arrival.heading!-door.heading!)).toBeCloseTo(-1);
+      expect(arrival.floor).toBeGreaterThan(0);
+      expect(arrival.floor).toBeLessThan(tower.floors-1);
+      expect(tower.floors).toBeGreaterThan(20);
+      expect(sector.solids[hall.band].some(box=>box.owner===tower.owner && box.h>100)).toBe(true);
+    }
+    expect(sector.surfaces[hall.band].some(box=>box.owner===gallery.owner && box.shape==="bridgeKeel" &&
+      Math.abs(box.y+box.h/2-gallery.y)<.04)).toBe(true);
+  }
+  expect(halls.some(hall=>sector.deckEntrances[hall.band].some(building=>building.id===hall.id.replace(/:hall$/,":bridge")))).toBe(true);
+});
+
+test("every enterable canyon bridge connects both banks and keeps its trim below the windows",()=>{
+  const sector=world.buildSector("vertical-regression",0,-1,true);
+  const entries=sector.deckEntrances.flat();
+  const galleries=entries.filter(building=>building.use==="skybridge");
+  expect(galleries.some(gallery=>!entries.some(entry=>entry.id===gallery.id.replace(/:bridge$/,":hall") &&
+    entry.title==="Пересадочный зал"))).toBe(true);
+  for(const gallery of galleries){
+    const links=gallery.doors!.filter(door=>door.link && !door.link.endsWith(":hall"));
+    expect(links).toHaveLength(2);
+    for(const door of links){
+      const building=entries.find(entry=>entry.id===door.link)!;
+      expect(building.doors?.some(other=>other.link===gallery.id && other.y===door.y)).toBe(true);
+      expect(building.floors).toBeGreaterThan(20);
+      expect(building.program).toBeUndefined();
+    }
+    const strips=sector.bands.flat().filter(box=>box.owner===gallery.owner && box.material===world.MAT.light && box.w>15 && box.d<=.28+.0001);
+    expect(strips.length).toBeGreaterThan(0);
+    for(const strip of strips) expect(strip.y+strip.h/2).toBeLessThan(gallery.baseY!);
+  }
 });

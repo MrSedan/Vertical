@@ -531,7 +531,7 @@ function orbitPressurized(p: Position){
   return Boolean(s && Math.abs(p.y-s.y)<6);
 }
 function orbitSpans(x: number,z: number,minY: number,maxY: number,r: number,list: "solids" | "floors",
-  visit: (top: number,bottom: number) => boolean){
+  visit: (top: number,bottom: number) => boolean,ignoreOwner?: number){
   const cx=orbitCoord(x),cz=orbitCoord(z);
   for(let dx=-1;dx<=1;dx++) for(let dz=-1;dz<=1;dz++){
     const sector=orbitSectors.get(chunkKey(cx+dx,cz+dz));
@@ -539,6 +539,7 @@ function orbitSpans(x: number,z: number,minY: number,maxY: number,r: number,list
     for(const s of sector.stations){
       if(Math.abs(x-s.x)>620+r || Math.abs(z-s.z)>685+r || maxY<s.y-172 || minY>s.y+280) continue;
       for(const b of s[list]){
+        if(ignoreOwner!==undefined && b.owner===ignoreOwner) continue;
         const top=b.y+b.h/2,bottom=b.y-b.h/2;
         if(top<minY || bottom>maxY) continue;
         const u=x-sector.ox-b.x,v=z-sector.oz-b.z;
@@ -551,8 +552,8 @@ function orbitSpans(x: number,z: number,minY: number,maxY: number,r: number,list
   }
   return false;
 }
-function orbitCollision(x: number,z: number,bottom: number,top: number,r: number){
-  return orbitSpans(x,z,bottom,top,r,"solids",(roof,base)=>bottom<roof-.012 && top>base+.012);
+function orbitCollision(x: number,z: number,bottom: number,top: number,r: number,ignoreOwner?: number){
+  return orbitSpans(x,z,bottom,top,r,"solids",(roof,base)=>bottom<roof-.012 && top>base+.012,ignoreOwner);
 }
 function orbitSurface(x: number,z: number,maxY: number){
   let y=-Infinity;

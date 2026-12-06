@@ -9,7 +9,7 @@ import {
   STOP_Z, TOP,
 } from "./world-constants.ts";
 import {
-  CITY_FLOOR, DISTRICT_DEPTH, MAT, SURFACE_DECK, SURFACE_DEPTH, THEMED_LEVELS, WASTE_LIMIT, hash,
+  CITY_FLOOR, DISTRICT_DEPTH, MAT, SURFACE_DECK, SURFACE_DEPTH, THEMED_LEVELS, WASTE_LIMIT, buildingKey, hash,
   lerp, levelAt, randomFor,
 } from "./world.ts";
 import type {
@@ -418,6 +418,7 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
   const accent=level.light;
   const shell=technical?MAT.panel:MAT.tower;
   const seam=lerp(-38,38,r());
+  const banks: {side: number; inner: number; outer: number; z: number; d: number; bottom: number; top: number; boxes: WorldBox[]}[]=[];
   for(const s of [-1,1]){
     const junction=canyonJunction(seed,cx+Number(s>0),cz,band,index);
     const opening=junction??(seam+s*13);
@@ -441,7 +442,9 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
       // The service cores touch the deck. The wider blocks leave the lower access ways clear.
       if(foot) wall(176,216,-.001,.43,end*204,25,frame,MAT.steel);
       wall(face+inset,back,foot?.18:.36,.61,z,d,faceColor,shell,technical?"industrialShell":"civicShell");
-      wall(face,back+2,foot?.36:.375,.78,z+end*4,d-14,frame,shell,height>.55?"facadePier":"towerShoulder");
+      const first=solids.length,base=foot?.36:.375;
+      wall(face,back+2,base,.78,z+end*4,d-14,frame,shell,height>.55?"facadePier":"towerShoulder");
+      banks.push({side:s,inner:face,outer:back+2,z:z+end*4,d:d-14,bottom:y+span*base,top:y+span*.78,boxes:solids.slice(first)});
       wall(face+17,back+2,.75,roof?1.002:.91,z-end*8,d-21,faceColor,technical?MAT.steel:MAT.glasswall,height>.55?"spireCrown":"civicShell");
       if(roof){
         wall(face-9,216,.941,1.001,z,d+2,frame,MAT.steel);
@@ -475,12 +478,12 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
   }
   if(lowerAtrium || upperAtrium) return;
 
-  const crossing=(z: number,at: number,d: number,thickness: number,color: number,material: number,width=201)=>{
+  const crossing=(z: number,at: number,d: number,thickness: number,color: number,material: number,width=201,lightHeight=.76)=>{
     const bottom=y+span*at-thickness;
     add(0,bottom+thickness/2,z,width,thickness,d,color,material,true,true,0,"bridgeKeel",0,true);
     if(detailed){
       for(const side of [-1,1]){
-        add(0,bottom+thickness*.76,z+side*d*.5,width-7,.73,.28,accent,MAT.light);
+        add(0,bottom+thickness*lightHeight,z+side*d*.5,width-7,.73,.28,accent,MAT.light);
         for(const x of [-.37,-.19,0,.19,.37]){
           add(width*x,bottom+thickness*.63,z+side*d*.466,2.3,thickness*.64,d*.068,level.wall,MAT.steel);
         }
@@ -493,17 +496,68 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
     absoluteTop+6>b && absoluteTop<t && l<maxX && r>minX && n<z+back && f>z-front) &&
     !solids.some(box=>box.y-box.h/2<absoluteTop+2.2 && box.y+box.h/2>absoluteTop+.08 &&
       box.x-box.w/2<maxX && box.x+box.w/2>minX && box.z-box.d/2<z+back && box.z+box.d/2>z-front);
+  const reachesBothBanks=(z: number)=>[-1,1].every(side=>banks.some(bank=>
+    bank.side===side && Math.abs(z-bank.z)<bank.d/2-5));
   const preferred=seam+80;
   const stop=!shaft && (cx+cz+index)%3===0?[preferred,preferred+21,preferred-21,139,49,22,157]
-    .find(test=>open(test,8,8,-47,43) && open(test,0,50,-29,29)):undefined;
-  const z=stop??preferred;
+    .find(test=>reachesBothBanks(test) && open(test,8,8,-47,43) && open(test,0,50,-29,29)):undefined;
+  const z=stop??[preferred,preferred+21,preferred-21,139,49,22,157,-110].find(reachesBothBanks)??preferred;
   const hasDock=stop!==undefined;
-  crossing(z,.70,31,18,level.metal,technical?MAT.panel:MAT.glasswall);
+  const bridgeWidth=201,bridgeDepth=31,bridgeThickness=18;
+  const drawBridge=()=>crossing(z,.70,bridgeDepth,bridgeThickness,level.metal,technical?MAT.panel:MAT.glasswall,bridgeWidth,.35);
+  const crossingId=cx+":"+cz+":"+band+":air-canyon:"+index;
+  const bridgeId=crossingId+":bridge",hallId=crossingId+":hall";
+  const galleryY=top-6;
+  const towers=banks.filter(bank=>Math.abs(z-bank.z)<bank.d/2-5);
+  const west=towers.find(bank=>bank.side<0),east=towers.find(bank=>bank.side>0);
+  const hatch=west && east?[-20,20,0,-38,38].find(x=>open(z,4,8,x-4,x+4)):undefined;
+  const towerId=(side: number)=>crossingId+(side>0?":east":":west");
+  const hallLink=hasDock && west && east && hatch!==undefined?
+    {x:Math.max(-west.inner+5,-62),y:galleryY,z:z+bridgeDepth*.94/2-1,floor:0}:null;
+  if(hatch===undefined || !west || !east){
+    drawBridge();
+  }else{
+    const westEnd=-west.inner,eastEnd=east.inner;
+    const bridge={w:eastEnd-westEnd,d:bridgeDepth*.94};
+    const doors=[{x:hatch,y:top,z:z+3.1,floor:0},...[-1,1].map(side=>({
+      x:side<0?westEnd:eastEnd,y:galleryY,z,floor:0,heading:side*Math.PI/2,link:towerId(side),
+    }))];
+    if(hallLink) doors.push({...hallLink,heading:0,link:hallId});
+    const pad={x:0,y:top,z,w:30,d:18};
+    attach({id:bridgeId,title:"Галерея внутри моста",
+      x:hatch,y:top,z:z+3.1,centerX:(westEnd+eastEnd)/2,centerZ:z,heading:0,baseY:absoluteTop-6,doors,
+      floors:1,floorHeight:6,...bridge,section:[{until:0,...bridge}],
+      type:28,use:"skybridge",pad,walkIn:true},()=>{
+      drawBridge();
+      add(hatch,top+2.6,z+.85,6.6,.38,4.7,level.metal,MAT.steel);
+      add(hatch,top+1.23,z-1.42,6.5,2.46,.38,level.wall,MAT.concrete,true);
+      for(const side of [-1,1]) add(hatch+side*2.9,top+1.22,z+.8,.46,2.44,4.6,level.wall,MAT.concrete,true);
+      add(hatch,top+1.2,z+2.79,4.5,2.4,.32,0x40525c,MAT.steel);
+      add(hatch,top+2.49,z+3.21,4.8,.15,.37,accent,MAT.light);
+      if(detailed) add(hatch,top+3,z+2.96,2.6,.56,.14,0xffffff,MAT.sign+12);
+    });
+  }
   for(const s of [-1,1]){
     const runs=s>0 && hasDock?[[-98,-5],[5,98]]:[[-98,98]];
     for(const [a,b] of runs){
       add((a+b)/2,top+.91,z+s*14.9,b-a,1.82,.38,level.metal,MAT.steel,true);
       if(detailed) add((a+b)/2,top+1.85,z+s*14.9,b-a,.13,.30,accent,MAT.light);
+    }
+  }
+  if(hatch!==undefined && west && east){
+    for(const tower of [west,east]){
+      const {side,inner,outer,bottom,top:towerTop}=tower,heading=-side*Math.PI/2;
+      const dimensions={w:tower.d,d:outer-inner};
+      const floorHeight=storeyHeight,entryFloor=Math.floor((galleryY-bottom)/floorHeight);
+      const base=galleryY-entryFloor*floorHeight;
+      const floors=Math.floor((towerTop-base)/floorHeight);
+      const id=towerId(side),x=side*inner;
+      for(const box of tower.boxes) box.owner=buildingKey(id);
+      attach({id,title:side>0?"Восточный небоскрёб каньона":"Западный небоскрёб каньона",
+        use:"canyon-bank",x,y:galleryY,z,centerX:side*(inner+outer)/2,centerZ:tower.z,heading,entryFloor,
+        floors,floorHeight,...dimensions,section:[{until:floors-1,...dimensions}],
+        type:28,connector:true,walkIn:true,doors:[{x,y:galleryY,z,floor:entryFloor,heading,link:bridgeId}],
+        pad:{x,y:galleryY,z,w:7,d:9}},()=>{});
     }
   }
   if(!hasDock) return;
@@ -515,10 +569,17 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
   }
   const a={x:0,y:landing,z:bay.z},b={x:0,y:landing,z};
   districtSpan(add,a,b,9.3,level.metal,level.wall,accent,detailed,false);
-  attach({id:cx+":"+cz+":"+band+":air-canyon:"+index+":hall",title:"Пересадочный зал",program:"canyon",
-    x:-45,y:top,z,centerX:-77,centerZ:z,heading:Math.PI/2,floors:2,floorHeight:8.4,w:26,d:46,
+  const hall={w:28,d:60};
+  const lobbyFloor=Number(hallLink!==null),hallFloors=2+lobbyFloor;
+  const lowerOffset=hallLink?hallLink.z-z+hall.w/2-1:0;
+  const hallSections=[...(hallLink?[{until:0,...hall,x:-lowerOffset}]:[]),{until:hallFloors-1,...hall}];
+  attach({id:hallId,title:"Пересадочный зал",program:"canyon",use:"skybridge-terminal",
+    x:-45,y:top,z,centerX:-77,centerZ:z,heading:Math.PI/2,floors:hallFloors,entryFloor:lobbyFloor,
+    floorHeight:8.4,floorHeights:hallLink?[-6,0,8.4]:undefined,...hall,section:hallSections,
+    doors:hallLink?[{x:-45,y:top,z,floor:lobbyFloor},{...hallLink,heading:Math.PI,link:bridgeId}]:undefined,
     type:28,pad:{...bay,y:landing},walkIn:true},()=>{
-    add(-77,top+9.4,z,60,18.8,28,level.wall,technical?MAT.panel:MAT.glasswall,true);
+    if(hallLink) add(-77,galleryY+3,z+lowerOffset,hall.d,6,hall.w,level.wall,MAT.panel,true);
+    add(-77,top+9.4,z,hall.d,18.8,hall.w,level.wall,technical?MAT.panel:MAT.glasswall,true);
     add(-74,top+19.2,z,64,3.8,30,level.metal,MAT.steel);
     add(-46.8,top+2.55,z,.45,5.1,10.6,0x40525c,MAT.steel);
     add(-44.1,top+5.25,z,5.8,.58,13,level.metal,MAT.steel);
@@ -642,7 +703,7 @@ function buildCeilingPlant(add: AddBox,seed: string,cx: number,cz: number,band: 
   if(detailed) add(0,anchor-17.24,cross,194,.29,1.36,accent,MAT.light);
 }
 
-function buildDeckTowers(attach: AttachBuilding,seed: string,cx: number,cz: number,band: number,shaft: Shaft | null,core: HorizontalPoint | null,index: number,anchor: number,span: number,hanging: boolean,detailed: boolean,venueSide=0){
+function buildDeckTowers(attach: AttachBuilding,seed: string,cx: number,cz: number,band: number,shaft: Shaft | null,core: HorizontalPoint | null,index: number,anchor: number,span: number,hanging: boolean,detailed: boolean,venueSide=0,maxHeight=Infinity){
   const direction=hanging?-1:1;
   const r=randomFor(seed,cx,cz,"deck-towers/"+band+"/"+index+"/"+direction);
   const style=towerStyles[band],tint=style.wall,accent=style.trim;
@@ -657,7 +718,7 @@ function buildDeckTowers(attach: AttachBuilding,seed: string,cx: number,cz: numb
     const z=sz*lerp(82,138,r());
     const w=nearShaft?lerp(43,54,r()):Math.min(lerp(88,148,r()),2*(211-Math.abs(x)));
     const d=Math.min(lerp(89,145,r()),2*(211-Math.abs(z)));
-    const height=span*lerp(.49,.70,r());
+    const height=Math.min(span*lerp(.49,.70,r()),maxHeight);
     if(!hanging && (sx===venueSide || venueSide===2) && sz>0) continue;
     const shoulder=type===1?.83:.67;
     const tip=type===1?.54:.69;
@@ -952,7 +1013,16 @@ function buildIntermediateDecks(add: AddBox,attach: AttachBuilding,seed: string,
     if(technical) buildFactoryDeck(add,attach,seed,cx,cz,band,index,y,upper,shaft,core,venueSide,detailed);
     if(!technical && theme?.id!=="megablocks"){
       if(!theme) buildDeckServices(add,attach,seed,cx,cz,band,index,y,detailed);
-      buildDeckTowers(attach,seed,cx,cz,band,shaft,core,index,y,Math.min(span,upper*.86),false,detailed,theme?.id==="leisure"?2:venueSide);
+      const next=decks[index+1];
+      const nextTheme=next && THEMED_LEVELS.find(item=>item.band===band && item.index===next.index);
+      const hangingDrop=next?Math.min(span*.95,(next.y-next.depth-y)*.84):span*.52;
+      const hangingAnchor=next?next.y-next.depth:LEVELS[band+1].y-level.y+SURFACE_DECK-
+        (band+1===TOP?SURFACE_DEPTH:DISTRICT_DEPTH);
+      // Leave space below the lowest possible hanging tower, including its landing slab
+      // and the roof hatch of a tower rising from this deck.
+      const maxHeight=next?.atrium || nextTheme?.district?Infinity:hangingAnchor-y-hangingDrop*.70-10;
+      buildDeckTowers(attach,seed,cx,cz,band,shaft,core,index,y,Math.min(span,upper*.86),false,detailed,
+        theme?.id==="leisure"?2:venueSide,maxHeight);
       const drop=index===0?(complexAt(seed,cx,cz,band)?91:193):Math.min(span*.95,lower*.84);
       buildDeckTowers(attach,seed,cx,cz,band,shaft,core,index,y-depth,drop,true,detailed);
     }

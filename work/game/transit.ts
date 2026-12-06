@@ -250,7 +250,6 @@ function startFloorTrip(floor: number){
   if(!interior) return;
   const {building,floor:currentFloor}=interior;
   if(!Number.isInteger(floor) || floor<0 || floor>=building.floors) return;
-  if(building.sections && !building.sections.some(section=>section.includes(currentFloor) && section.includes(floor))) return;
   if(floor===currentFloor){closePanel(true);return;}
   const duration=850+Math.min(850,Math.abs(floor-currentFloor)*24);
   floorTrip={building,floor,started:performance.now(),duration};

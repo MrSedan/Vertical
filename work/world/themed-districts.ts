@@ -136,7 +136,14 @@ function buildMegablock(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
   const wall=theme.wall,slab=0x5d6771,accent=theme.color;
   const id=cx+":"+cz+":"+theme.id,title=SITES[18].name;
   const ox=cx*SIZE,oz=cz*SIZE,elevation=LEVELS[theme.band].y+y+.14;
-  const rise=8.4,floors=27,face=28,frontZ=94;
+  const rise=8.4,face=28,frontZ=94;
+  const tiers=[
+    {bottom:0,top:81,w:176,d:174},
+    {bottom:79.5,top:173.5,w:162,d:153},
+    {bottom:173.5,top:225.5,w:140,d:132},
+  ];
+  const floors=Math.ceil(tiers[2].top/rise);
+  const section=tiers.map(({top,w,d})=>({until:Math.min(floors,Math.round(top/rise))-1,w:d,d:w}));
   const pier={x:0,z:30,w:72,d:56};
   docks.push({x:ox,y:elevation,z:oz+pier.z,w:pier.w,d:pier.d,theme:theme.id,yaw:Math.PI});
   places.push({id,x:ox+sx*24,y:elevation,z:oz+frontZ,level:theme.band,type:18,title,w:177,d:174,cx:ox+sx*116,cz:oz+frontZ});
@@ -199,11 +206,12 @@ function buildMegablock(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
   }
   attach({id,title,x:doors[0].x,y:y+.14,z:frontZ,centerX:sx*116,centerZ:frontZ,heading:-sx*Math.PI/2,
     floors,floorHeight:rise,w:173,d:175,large:true,type:18,pad,doors,walkIn:true,
-    section:[{until:9,w:173,d:175},{until:19,w:149,d:157},{until:26,w:127,d:135}]},build=>{
+    section},build=>{
     const mass: AddBox=(u,h,z,...params)=>build(sx*u,y+h,z,...params);
-    mass(116,40.5,frontZ,176,81,174,wall,MAT.tower,true,false,0,"industrialShell",0,false,null,-rise);
-    mass(116,126.5,frontZ,162,94,153,0x766d75,MAT.tower,true,false,0,"civicShell",0,false,null,-rise);
-    mass(116,199.5,frontZ,140,52,132,0x665d6c,MAT.glasswall,true,false,0,"oct");
+    for(const [index,{bottom,top,w,d}] of tiers.entries()){
+      mass(116,(bottom+top)/2,frontZ,w,top-bottom,d,[wall,0x766d75,0x665d6c][index],
+        index===2?MAT.glasswall:MAT.tower,true,false,0,["industrialShell","civicShell","oct"][index],0,false,null,index===2?0:-rise);
+    }
     for(const [z,u] of [[27,175],[142,165],[164,98]]){
       const size=34+r()*18,tower=142+r()*95;
       mass(u,tower*.5,z,size,tower,39,0x827279,MAT.tower,true,false,0,"oct",0,false,null,-rise);

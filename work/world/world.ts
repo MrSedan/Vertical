@@ -2,7 +2,7 @@ import { buildPublicSquare, publicSquareRamp } from "./city-districts.ts";
 import { addTerrace, buildComplex, buildComplexRoof, buildConcourse } from "./concourses.ts";
 import {
   buildCamp, buildIndustrialBlock, buildIndustrialLinks, buildJoinedPodiums, buildShack, buildTower,
-  districtBuilding, storeyHeight, surfaceTowerSections, towerStyles,
+  districtBuilding, storeyHeight, towerStyles,
 } from "./districts.ts";
 import type { DistrictLot, LandmarkLot, LandmarkType } from "./districts.ts";
 import { TERRACE_CROWN, TOWER_SHOULDER_ROOF_EDGE } from "./geometry.ts";
@@ -197,6 +197,7 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
       build(add);
       const localDoors: Door[]=building.doors??[{x:building.x,y:building.y,z:building.z,floor:building.entryFloor??0}];
       for(const door of localDoors){
+        if(door.link) continue;
         const pad=door.pad??building.pad;
         const approach=!(door.walkIn??building.walkIn);
         const shaftTerminal=building.type===20,pier=approach || shaftTerminal;
@@ -210,7 +211,7 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
       }
       if(detailed){
         const doors=localDoors.map(door=>({...door,x:ox+door.x,y:level.y+door.y,z:oz+door.z}));
-        for(const door of doors){
+        for(const door of doors.filter(door=>!door.link || building.connector)){
           const {x,y,z,floor}=door,entryBand=levelAt(y),pad=door.pad??building.pad;
           deckEntrances[entryBand].push({...building,x,y,z,entryFloor:floor,doors,cx,cz,band:entryBand,owner,walkIn:door.walkIn??building.walkIn,
             centerX:ox+building.centerX,centerZ:oz+building.centerZ,
@@ -321,10 +322,10 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
           const edge=b.x-sx*b.w*(roof?.62:1)/2;
           const face=roof?b.x-sx*b.w*.62*TOWER_SHOULDER_ROOF_EDGE:edge;
           const pad={x:edge-sx*22,y,z:b.z,w:45,d:27};
+          const section: NonNullable<Building["section"]>=[];
           attach({...b,x:face+sx*(roof?towerRoofDoorInset:-2.7),y,centerX:b.x,centerZ:b.z,heading:-sx*Math.PI/2,
-            entryFloor,floorHeight:storeyHeight,w:b.d*.69,d:b.w*.62,pad,
-            section:top?surfaceTowerSections(b):undefined},build=>{
-            buildTower(build,band,b,detailed);
+            entryFloor,floorHeight:storeyHeight,baseY:level.y,w:b.d,d:b.w,pad,section},build=>{
+            buildTower(build,band,b,detailed,section);
             if(detailed) buildTowerLanding(build,pad,face,sx,level.metal,towerStyles[band].trim,roof);
           });
           continue;
@@ -344,8 +345,13 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
           add(b.x,(b.raise-40)/2,b.z,b.w*.69,h,b.d*.66,level.metal,MAT.panel,true,false,0,"deckHaunch");
         }
         owner=buildingKey(b.id);
-        const building=top?{...b,w:b.d,d:b.w,section:b.type===-1?surfaceTowerSections(b):undefined}:b;
-        register(building,b.edge-side*1.6,b.z);
+        const section: NonNullable<Building["section"]>=[];
+        if(b.type===-1 && band<=2){
+          const setback=band===0?b.floors:Math.round(b.floors*.64);
+          section.push({until:setback-1,w:b.d,d:b.w});
+          if(setback<b.floors) section.push({until:b.floors-1,w:b.d*.94,d:b.w*.94});
+        }
+        register({...b,w:b.d,d:b.w,section:b.type===-1?section:undefined},b.edge-side*1.6,b.z);
         const raised: AddBox=(x,y,z,...args)=>add(x,y+b.raise,z,...args);
         if(b.type!==-1){
           buildLandmark(raised,b.type,b,side,level.wall,level.metal,detailed);
@@ -354,12 +360,28 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
         }else if(band<=2){
           buildIndustrialBlock(raised,band,b,detailed);
         }else{
-          buildTower(raised,band,b,detailed);
+          buildTower(raised,band,b,detailed,section);
         }
       }
       owner=0;
-      if(band===1 || band===2) buildIndustrialLinks(add,band,buildings,detailed);
-      if(band>=3 && !top) buildJoinedPodiums(add,band,buildings,detailed);
+      const registerLink: Parameters<typeof buildIndustrialLinks>[4]=(a,b,x,z0,z1,w,y)=>{
+        const id=a.id+":link";
+        const wy=level.y+y,wx=ox+x;
+        const doors: Door[]=[];
+        for(const [lot,z,heading] of [[a,z0,0],[b,z1,Math.PI]] as const){
+          const building=entrances[band].find(entry=>entry.id===lot.id);
+          if(!building) return;
+          const floor=clamp(Math.round((wy-building.y)/storeyHeight),0,building.floors-1);
+          building.doors??=[{x:building.x,y:building.y,z:building.z,floor:0}];
+          building.doors.push({x:wx,y:building.y+floor*storeyHeight,z:oz+z,floor,heading,link:id});
+          doors.push({x:wx,y:wy,z:oz+z,floor:0,heading:Math.PI-heading,link:lot.id});
+        }
+        entrances[band].push({id,title:"Межкорпусный переход",x:wx,y:wy,z:oz+z0,centerX:wx,centerZ:oz+(z0+z1)/2,
+          heading:0,floors:1,floorHeight:storeyHeight,w,d:z1-z0,type:-1,cx,cz,band,owner:0,doors,connector:true,
+          section:[{until:0,w,d:z1-z0}]});
+      };
+      if(band===1 || band===2) buildIndustrialLinks(add,band,buildings,detailed,registerLink);
+      if(band>=3 && !top) buildJoinedPodiums(add,band,buildings,detailed,registerLink);
       if(band===0) fires.push(...buildCamp(add,plan,home,detailed));
       if(square) buildPublicSquare(add,plan,detailed);
     }

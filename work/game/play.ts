@@ -12,7 +12,7 @@ import { updateShaftPresentation } from "../render/shaft-presentation.ts";
 import { updateHorizon } from "../render/horizon.ts";
 import { inhabit, worldRadius } from "./inhabitants.ts";
 import {
-  discardRoom, entranceNear, floorAltitude, interior, leaveBuilding, moveInterior, openBuilding,
+  discardRoom, entranceNear, exitNear, floorAltitude, interior, leaveBuilding, moveInterior, openBuilding,
   renderExteriorFromRoom, renderInterior, roomAction,
 } from "./interiors.ts";
 import { concoursePlan } from "../world/layout.ts";
@@ -60,7 +60,7 @@ type GameState = {
   log: Place[];
   cameraMotion?: boolean;
   orbitPort?: { cx: number; cz: number };
-  inside?: { id: string; cx: number; cz: number; band: number; floor: number; orbit?: boolean; position?: Position } | null;
+  inside?: { id: string; cx: number; cz: number; band: number; floor: number; entryFloor?: number; orbit?: boolean; position?: Position } | null;
 };
 
 type SavedGame = Omit<Partial<GameState>, "ship" | "yaw" | "pitch" | "flying"> & {
@@ -284,11 +284,12 @@ function terraceContains(box: WorldBox,x: number,z: number,y: number,padding: nu
   const scale=lerp(1,TERRACE_CROWN,clamp((y-(box.y-box.h/2))/box.h,0,1));
   return Math.abs(x)<box.w*.5*scale+padding && Math.abs(z)<box.d*.5*scale+padding;
 }
-function collision(x: number,z: number,bottom: number,top: number,r: number){
-  if(bottom>=ORBIT_EDGE) return orbitCollision(x,z,bottom,top,r);
+function collision(x: number,z: number,bottom: number,top: number,r: number,ignoreOwner?: number){
+  if(bottom>=ORBIT_EDGE) return orbitCollision(x,z,bottom,top,r,ignoreOwner);
   const first=levelAt(bottom),last=levelAt(top);
   for(let band=first;band<=last;band++){
-    if(spans(x,z,r,"solids",band,box=>bottom<box.y+box.h/2-.012 && top>box.y-box.h/2+.012,
+    if(spans(x,z,r,"solids",band,box=>(ignoreOwner===undefined || box.owner!==ignoreOwner) &&
+      bottom<box.y+box.h/2-.012 && top>box.y-box.h/2+.012,
       (box,forward,across)=>{
         if(box.shape.startsWith("streetDeck")){
           const ground=floorOf(box,forward,across);
@@ -557,7 +558,7 @@ function visiblePlace(){
     const sector=sectors.get(chunkKey(streamX+dx,streamZ+dz));
     if(!sector) continue;
     if(state.flying) for(const entry of sector.deckEntrances[levelAt(p.y)]){
-      if(entry.walkIn && entry.type===21) continue;
+      if(entry.connector || entry.walkIn && entry.type===21) continue;
       const pad=entry.pad;
       if(!pad) continue;
       const distance=Math.hypot(p.x-pad.x,p.z-pad.z,p.y-pad.y);
@@ -681,11 +682,12 @@ function updateHUD(){
     $("mode").textContent="ВНУТРИ";
     $("signal").hidden=true;
     $("shaft").hidden=true;
-    const exitName=building.galleryExit?"Выход на галерею":building.orbit?"Выход в ангар":"Выход на улицу";
+    const passage=action==="exit" && exitNear(interior)?.door.link;
+    const exitName=passage?"Переход":building.galleryExit?"Выход на галерею":building.orbit?"Выход в ангар":"Выход на улицу";
     $("prompt").textContent=action?(touch?"":"E · ")+(action==="exit"?exitName:liftWord):
       building.floors>1?guideArrow(interior.p,interior.lift)+" "+liftWord+" · "+Math.round(distances(interior.p,interior.lift))+" м":"";
     for(const id of ["touch-up","touch-down","touch-boost"]) $(id).hidden=true;
-    $("touch-use").textContent=action==="exit"?"Выйти":liftWord;
+    $("touch-use").textContent=action==="exit"?passage?"Перейти":"Выйти":liftWord;
     $("touch-use").hidden=!action;
     return;
   }
@@ -918,8 +920,9 @@ function start(reset=false){
       ?orbitSectors.get(chunkKey(cx,cz))?.stations.flatMap(s=>s.entries).find(b=>b.id===id)
       :sector?.entrances[band]?.find(b=>b.id===id)??sector?.deckEntrances[band]?.find(b=>b.id===id);
     if(building){
-      const target=clamp(floor|0,0,building.floors-1);
-      openBuilding(building,target,!building.doors?.some(door=>door.floor===target) && target!==(building.entryFloor??0));
+      const shift=building.use==="skybridge-terminal" || building.use==="canyon-bank"?(building.entryFloor??0)-(state.inside.entryFloor??0):0;
+      const target=clamp((floor|0)+shift,0,building.floors-1);
+      openBuilding(building,target,!building.doors?.some(door=>door.floor===target && !door.link) && target!==(building.entryFloor??0));
     }else state.inside=null;
   }
   updateHUD();

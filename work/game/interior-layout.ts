@@ -27,6 +27,16 @@ function blocksInterior(obstacles: Iterable<RoomObstacle>,x: number,y: number,z:
   return false;
 }
 
+function windowBayBlocked(from: number,to: number,blocked: (along: number,outward: number)=>boolean){
+  for(const fraction of [.14,.5,.86]){
+    const along=from+(to-from)*fraction;
+    for(const outward of [-.7,.3,1.3,2.3]){
+      if(blocked(along,outward)) return true;
+    }
+  }
+  return false;
+}
+
 function buildSurfaceRooms(add: AddRoomBox,width: number,depth: number,height: number,
   wall: number,metal: number,light: number,floor: number){
   const hall=Math.min(4.5,width*.32),back=-depth+.8,front=depth-10;
@@ -166,5 +176,5 @@ function interiorWorkerPhase(worker: RoomWorker,now: number){
   return time%5<3.8?Math.floor(time*5)%8:0;
 }
 
-export { blocksInterior, buildInteriorGalleries, buildLiftCabin, buildSurfaceRooms, interiorFloor, interiorWorkerPhase, interiorWorkers, liftDoorOffset, liftThreshold, recessLiftFloor };
+export { blocksInterior, buildInteriorGalleries, buildLiftCabin, buildSurfaceRooms, interiorFloor, interiorWorkerPhase, interiorWorkers, liftDoorOffset, liftThreshold, recessLiftFloor, windowBayBlocked };
 export type { RoomObstacle, RoomPlatform, RoomWorker };

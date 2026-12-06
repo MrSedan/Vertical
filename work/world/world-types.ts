@@ -4,7 +4,7 @@ import type { LEVELS } from "./world-constants.ts";
 type HorizontalPoint = { x: number; z: number };
 type Position = HorizontalPoint & { y: number };
 type LandingPad = Position & { w: number; d: number };
-type Door = Position & { floor: number; walkIn?: boolean; pad?: LandingPad };
+type Door = Position & { floor: number; walkIn?: boolean; pad?: LandingPad; heading?: number; link?: string };
 type Shaft = HorizontalPoint & { r: number };
 type ThemeDock = LandingPad & { theme?: ThemedLevel["id"]; yaw?: number; deckTower?: boolean; canyon?: number | "surface"; band?: number };
 type PowerTerminal = Position & { id: string; height: number };
@@ -46,7 +46,8 @@ type Building = LandingPad & {
   floorHeights?: number[];
   large?: boolean;
   section?: { until: number; w: number; d: number; x?: number; z?: number }[];
-  sections?: number[][] | null;
+  connector?: boolean;
+  baseY?: number;
   orbit?: boolean;
   stationDeck?: 0 | 1 | 2;
   galleryExit?: boolean;

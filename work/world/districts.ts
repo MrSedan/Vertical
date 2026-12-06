@@ -103,7 +103,9 @@ function buildIndustrialBlock(add: AddBox,band: number,b: DistrictLot,detailed: 
   if(detailed) add(edge-side*4.81,5.25,z,.21,1.8,11,0xffffff,MAT.sign+12);
 }
 
-function buildIndustrialLinks(add: AddBox,band: number,buildings: Lot[],detailed: boolean){
+type RegisterLink = (a: Lot,b: Lot,x: number,z0: number,z1: number,width: number,y: number)=>void;
+
+function buildIndustrialLinks(add: AddBox,band: number,buildings: Lot[],detailed: boolean,link: RegisterLink){
   const level=LEVELS[band],accent=level.light;
   for(const s of [-1,1]){
     const lots=buildings.filter(b=>Math.sign(b.x)===s).sort((a,b)=>a.z-b.z);
@@ -117,6 +119,7 @@ function buildIndustrialLinks(add: AddBox,band: number,buildings: Lot[],detailed
     if(d<9) continue;
     const z=(a+b)/2;
     const h=21+Math.min(north.floors,south.floors)*.92;
+    link(north,south,x,a,b,w,Math.floor(h*.55/storeyHeight)*storeyHeight);
     add(x,h*.5-2,z,w,h+4,d,level.wall,MAT.panel,true,true);
     add(x,h+6.03,z,w*.88,12,d*.94,level.metal,MAT.steel,true,false,0,band===1?"canopy":"vault");
     add(x,h*.72,z,w+.14,1.3,d+.13,level.metal,MAT.steel);
@@ -130,7 +133,7 @@ function buildIndustrialLinks(add: AddBox,band: number,buildings: Lot[],detailed
   }
 }
 
-function buildJoinedPodiums(add: AddBox,band: number,buildings: RaisedLot[],detailed: boolean){
+function buildJoinedPodiums(add: AddBox,band: number,buildings: RaisedLot[],detailed: boolean,link: RegisterLink){
   const level=LEVELS[band],accent=towerStyles[band].trim;
   for(const s of [-1,1]){
     const [a,b]=buildings.filter(lot=>Math.sign(lot.x)===s).sort((a,b)=>a.z-b.z);
@@ -142,6 +145,9 @@ function buildJoinedPodiums(add: AddBox,band: number,buildings: RaisedLot[],deta
     if(w<17 || d<32) continue;
     const x=s*(inside+outside)/2,z=(z0+z1)/2;
     const y=25+Math.min(a.raise,b.raise), h=band===4?20:14;
+    const bottom=y-h/2,top=y+h/2;
+    const floorY=bottom+(top-bottom-storeyHeight)/2;
+    link(a,b,x,z0,z1,w,floorY);
     const color=towerStyles[band].wall[(a.tone+b.tone)%4];
     add(x,y,z,w,h,d,color,band===3?MAT.steel:MAT.glasswall,true,true,0,band<=4?"oct":"observatory");
     add(x,y-h*.28,z,w*.98,1.08,d*.97,accent,MAT.light,false,false,0,"oct");
@@ -153,24 +159,7 @@ function buildJoinedPodiums(add: AddBox,band: number,buildings: RaisedLot[],deta
   }
 }
 
-function surfaceTowerSections(b: DistrictLot){
-  const {w,d,floors,kind}=b;
-  const section=(end: number,width: number,depth: number,x=0,z=0)=>
-    ({until:Math.round(floors*end)-1,w:d*width,d:w*depth,x,z});
-  const lobby={until:1,w:d,d:w};
-  if(b.airEntry) return [lobby,section(.72,.80,.85),section(1,.59,.56)];
-  const shapes=[
-    [section(.55,.88,.90),section(.79,.74,.72),section(1,.50,.53)],
-    [section(.76,.88,.88),section(1,.60,.59)],
-    [section(.76,.84,.80),section(1,.34,.82,Math.sign(b.x)*d*.255)],
-    [section(.44,.77,.78),section(1,.85,.85)],
-    [section(.42,.82,.82),section(.72,.65,.69),section(1,.50,.48)],
-    [section(.74,.82,.84),section(1,.55,.57)],
-  ];
-  return [lobby,...shapes[kind]];
-}
-
-function buildTower(add: AddBox,band: number,b: DistrictLot,detailed: boolean){
+function buildTower(add: AddBox,band: number,b: DistrictLot,detailed: boolean,sections: NonNullable<Building["section"]>){
   const level=LEVELS[band],side=Math.sign(b.x);
   const {w,d,x,z,kind,floors}=b;
   const front=x-side*w/2;
@@ -181,6 +170,7 @@ function buildTower(add: AddBox,band: number,b: DistrictLot,detailed: boolean){
   base(-9,18);
   if(!b.airEntry) add(front+side*3,-.87,z,23,2,19,level.metal,MAT.deck,true,true,0,"",0,true);
   const lobby=storeyHeight*2;
+  sections.push({until:1,w:d,d:w});
   const frontWall=(d-12)/2;
   for(const s of [-1,1]){
     add(front+side*2,lobby/2,z+s*(6+frontWall/2),4,lobby,frontWall,body,MAT.glasswall,true);
@@ -191,6 +181,9 @@ function buildTower(add: AddBox,band: number,b: DistrictLot,detailed: boolean){
   add(x,lobby-.65,z,w+1,1.3,d+1,level.metal,MAT.steel,true);
   const stack=(bottom: number,top: number,width: number,depth: number,shape="",dx=0,dz=0,paint=body,mat=MAT.tower)=>{
     if(top<=bottom) return;
+    if(kind!==2 || b.airEntry || band<3 || dz>0){
+      sections.push({until:Math.round(top/storeyHeight)-1,w:depth,d:width,x:side*dz,z:-side*dx});
+    }
     add(x+dx,(bottom+top)/2,z+dz,width,top-bottom,depth,paint,mat,true,true,0,shape,0,false,null,windowHeight);
   };
   const top=floors*storeyHeight;
@@ -233,7 +226,10 @@ function buildTower(add: AddBox,band: number,b: DistrictLot,detailed: boolean){
       const high=s>0?top:split(.76);
       stack(lobby,high,w*.93,d*(band===TOP?.44:.405),band===TOP?"ridgeTowerWing":"facadePier",0,s*d*.255);
     }
-    if(band===TOP) stack(lobby,split(.76),w*.60,d*.30,"oct",0,0,body,MAT.glasswall);
+    if(band===TOP){
+      stack(lobby,split(.76),w*.60,d*.30,"oct",0,0,body,MAT.glasswall);
+      sections.splice(1,0,{until:Math.round(floors*.76)-1,w:d*.89,d:w*.60});
+    }
     const deck=split(.43);
     add(x,deck-.59,z,w*.55,4.2,d*.83,level.metal,MAT.steel,true);
     if(band>=3) add(x,split(.76)+17,z,w*.20,42,d*.64,body,MAT.steel,false,false,Math.PI/2,"crownArch");
@@ -374,7 +370,7 @@ function buildCamp(add: AddBox,plan: ConcoursePlan,home: boolean,detailed: boole
 }
 
 export {
-  storeyHeight, towerStyles, dressTower, districtBuilding, buildIndustrialBlock, surfaceTowerSections,
+  storeyHeight, towerStyles, dressTower, districtBuilding, buildIndustrialBlock,
   buildIndustrialLinks, buildJoinedPodiums, buildTower, buildShack, buildCamp,
 };
 export type { DistrictLot, LandmarkLot, LandmarkType, RaisedLot };

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { districtRoomHeight, furnishCityRoom } from "./city-interiors.ts";
 import { buildSector, MAT, randomFor } from "../world/world.ts";
 import { TOP } from "../world/world-constants.ts";
-import { blocksInterior, buildInteriorGalleries, interiorFloor, interiorWorkerPhase, interiorWorkers } from "./interior-layout.ts";
+import { blocksInterior, buildInteriorGalleries, interiorFloor, interiorWorkerPhase, interiorWorkers, windowBayBlocked } from "./interior-layout.ts";
 import type { RoomObstacle } from "./interior-layout.ts";
 
 test("the market ramps reach the gallery on foot", () => {
@@ -78,4 +78,12 @@ test("workers stand clear of their counters and change pose", () => {
     const phases=new Set(Array.from({length:30},(_,i)=>interiorWorkerPhase(worker,i*150)));
     expect(phases.size).toBeGreaterThan(2);
   }
+});
+
+
+test("window bays detect exterior walls across the opening and keep a clear view",()=>{
+  const facade=(along: number,outward: number)=>along>=5 && along<=7 && outward>=.9 && outward<=1.7;
+  expect(windowBayBlocked(0,6.7,facade)).toBe(true);
+  expect(windowBayBlocked(7.5,14.2,facade)).toBe(false);
+  expect(windowBayBlocked(0,6.7,(_along,outward)=>outward>=4)).toBe(false);
 });

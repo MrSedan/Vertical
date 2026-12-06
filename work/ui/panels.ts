@@ -63,7 +63,6 @@ function openPanel(name: PanelName){
     const deckNames=building.stationDeck===undefined?undefined:stationDecks[building.stationDeck];
     $("panel-title").textContent=deckNames?"Лифт станции":"Лифт здания";
     const entries=building.doors?.map(door=>door.floor)??[building.entryFloor??0];
-    const available=building.sections?.filter(section=>section.includes(currentFloor)).flat();
     const floors=document.createElement("div");
     floors.className="floor-buttons";
     const addFloor=(floor: number)=>{
@@ -71,7 +70,6 @@ function openPanel(name: PanelName){
       button.type="button";
       const name=deckNames?.[floor]??(building.program?cityPrograms[building.program]?.[floor]:undefined);
       button.textContent=(floor+1)+(name?" · "+name:entries.includes(floor)?" · Вход":"");
-      if(available && !available.includes(floor)) button.disabled=true;
       button.setAttribute("aria-label","Этаж "+(floor+1)+(entries.includes(floor)?", вход":""));
       button.setAttribute("aria-current",floor===currentFloor?"true":"false");
       button.addEventListener("click",()=>startFloorTrip(floor));
@@ -402,6 +400,7 @@ function drawMap(){
         c.globalAlpha=1;
         c.fillStyle="#ffc48b";
         for(const entry of sector.entrances[layer]){
+          if(entry.connector) continue;
           c.beginPath();
           c.arc(fx(entry.x),fz(entry.z),2,0,Math.PI*2);
           c.fill();
