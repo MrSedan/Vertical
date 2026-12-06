@@ -231,6 +231,23 @@ test("the cargo facade closes its side bays and leaves the loading entrance open
   }
 });
 
+test("cargo terminal entry lights sit flush within the raised apron",()=>{
+  const sector=world.buildSector("vertical-regression",-2,1,true);
+  const terminal=sector.entrances[0].find(building=>building.type===1)!;
+  const parts=sector.bands[0].filter(box=>box.owner===terminal.owner);
+  const lights=parts.filter(box=>box.material===world.MAT.light && box.y<terminal.y+1);
+  expect(lights).toHaveLength(2);
+  for(const light of lights){
+    const apron=parts.find(box=>box.material===world.MAT.grating &&
+      Math.abs(box.x-light.x)+light.w/2<=box.w/2 && Math.abs(box.z-light.z)+light.d/2<=box.d/2);
+    expect(apron).toBeDefined();
+    const top=apron!.y+apron!.h/2;
+    expect(light.y-light.h/2).toBeLessThanOrEqual(top);
+    expect(light.y+light.h/2).toBeGreaterThan(top);
+    expect(light.y+light.h/2-top).toBeLessThan(.03);
+  }
+});
+
 test("concourses reach entrances and avoid terraces on shaft routes", () => {
   for(const [seed,cx,cz] of [["vertical-review",0,0],["vertical-review",-1,-1],["vertical-review",-2,0],
     ["vertical-regression",0,0],["bridge-coverage",-1,-2]] as const){

@@ -15,9 +15,9 @@ function buildLandmark(add: AddBox,type: LandmarkType,spot: HorizontalPoint,side
   addLocal(0,-18,0,126,22,129,concrete,MAT.concrete,true,false,0,"flare");
   addLocal(0,.21,0,147,.04,150,type===0?0x9b8676:0x9aa9a5,MAT.deck);
   if(!glazedEntry) addLocal(-66,.25,0,19,.045,40,0x758791,MAT.grating);
-  for(const z of [-20,20]){
-    strip(-72,.22,z,26,1);
-    if(!glazedEntry) addLocal(-72,1.6,z,.7,2.6,.7,trim,MAT.steel);
+  for(const z of [-19.5,19.5]){
+    addLocal(-65,glazedEntry?.234:.276,z,16,.032,.36,light,MAT.light);
+    if(!glazedEntry) addLocal(-72,1.57,z,.7,2.6,.7,trim,MAT.steel);
   }
 
   if(type===0){
