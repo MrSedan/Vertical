@@ -5,17 +5,16 @@ import {
 } from "three/webgpu";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
-  Fn,If,attribute,cameraFar,cameraNear,depth,instanceIndex,ivec2,materialColor,modelViewProjection,mrt,normalView,output,
+  Fn,If,attribute,cameraFar,cameraNear,depth,instanceIndex,ivec2,materialColor,modelViewProjection,mrt,normalView,output,positionView,
   perspectiveDepthToLogarithmicDepth,positionGeometry,positionLocal,positionViewDirection,smoothstep,textureLoad,vec3,vec4,
 } from "three/tsl";
 import { randomFor } from "../world/world.ts";
-import { SIZE } from "../world/world-constants.ts";
+import { SIZE, SKYLANE_HEIGHTS as heights } from "../world/world-constants.ts";
 import type { Position } from "../world/world-types.ts";
 import type { MatrixComposer } from "./instance-matrices.ts";
 
 const SPEEDERS=300,TRAIL_STEPS=13,TRAIL_LENGTH=14,GATE_INTERVAL=250;
 const CRUISE_SPEED=90/3.6,LAP_ANGLE=2*Math.PI,SPEED_WAVE=50/90/LAP_ANGLE;
-const heights=[89,101,186,225];
 const paint=[0x86bcbf,0xe29d66,0xaabbd0,0x966d68,0xddd4bd];
 const amber=new Color(0xfff0d0),red=new Color(0xff1818);
 
@@ -169,15 +168,23 @@ function createSkylanes(hull: BufferGeometry){
   group.add(headlights);
 
   // Use two front faces so both directions get the same stencil test in WebGPU.
-  const gateFace=new PlaneGeometry(16,6);
+  const gateMarks: BufferGeometry[]=[];
+  for(const x of [-1,1]) for(const y of [-1,1]){
+    gateMarks.push(new PlaneGeometry(2.2,.10).translate(x*6.9,y*3,0));
+    gateMarks.push(new PlaneGeometry(.10,.82).translate(x*8,y*2.59,0));
+  }
+  const gateFace=mergeGeometries(gateMarks)!;
   const gateGeometry=mergeGeometries([gateFace,gateFace.clone().rotateY(Math.PI)])!;
-  const gateMaterial=new MeshBasicNodeMaterial({color:0x00e1ff,transparent:true,opacity:.25,
+  for(const mark of gateMarks) mark.dispose();
+  gateFace.dispose();
+  const gateMaterial=new MeshBasicNodeMaterial({color:0x8dd3de,transparent:true,opacity:.36,
     depthTest:true,depthWrite:false,stencilWrite:true,stencilFunc:NotEqualStencilFunc,stencilWriteMask:0});
   // Three r170 skips logarithmic depth setup when depthWrite is false.
   gateMaterial.colorNode=Fn(()=>{
     depth.assign(perspectiveDepthToLogarithmicDepth(modelViewProjection().w,cameraNear,cameraFar)).append();
     return materialColor;
   })();
+  gateMaterial.opacityNode=smoothstep(230,520,positionView.z.negate()).oneMinus().mul(.36);
   gateMaterial.mrtNode=mrt({emissive:vec4(0),surface:vec4(0)});
   let gates: InstancedMesh<BufferGeometry,MeshBasicNodeMaterial>;
 

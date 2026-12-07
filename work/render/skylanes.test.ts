@@ -90,7 +90,8 @@ test("gates occur every 250 meters along each spline",()=>{
     expect(actual.distanceTo(sampleSkylane(route,distance,new Vector3()))).toBeLessThan(.001);
   }
   expect(batch.gates.count).toBe(index);
-  expect(batch.gates.material.opacity).toBe(.25);
+  expect(batch.gates.geometry.getAttribute("position").count).toBe(64);
+  expect(batch.gates.material.opacityNode).not.toBeNull();
 });
 
 test("skylane gates respect building depth and the aerocar stencil",()=>{
