@@ -3,15 +3,11 @@ import { LEVELS, TOP } from "./world-constants.ts";
 import { MAT, lerp } from "./world.ts";
 import type { AddBox } from "./world-types.ts";
 
-const tunnel = { width: 144, height: 192, center: 157, length: 76, openingWidth: 116, openingHeight: 172 };
+const tunnel = { width: 144, height: 192, center: 157, length: 124, openingWidth: 116, openingHeight: 172 };
 
-function skylaneBuildingBounds(band: number,span: number){
-  return {halfWidth:lerp(89,114,1-band/TOP),roof:span*.60};
-}
-
-function buildSkylaneBuilding(add: AddBox, band: number, y: number, z: number, span: number, detailed: boolean){
+function buildSkylaneTunnel(add: AddBox, band: number, y: number, z: number, span: number, left: number, right: number, detailed: boolean){
   const level=LEVELS[band],center=y+tunnel.center;
-  const {halfWidth,roof}=skylaneBuildingBounds(band,span);
+  const halfWidth=lerp(91,114,1-band/TOP),roof=span*.60;
   const halfOpening=tunnel.openingWidth/2;
   const slab=(tunnel.height-tunnel.openingHeight)/2;
   const plinth=center-tunnel.height/2;
@@ -21,7 +17,7 @@ function buildSkylaneBuilding(add: AddBox, band: number, y: number, z: number, s
     add(x,(top+bottom)/2,atZ,w,top-bottom,d,color,MAT.tower,true,false,0,shape,0,false,null,8.4);
   };
 
-  // Two continuous service cores support the occupied floors above the air corridor.
+  // The occupied floors around the bore continue into the existing canyon banks.
   for(const side of [-1,1]){
     const core=side*(halfOpening+halfWidth)/2;
     const w=halfWidth-halfOpening;
@@ -34,14 +30,14 @@ function buildSkylaneBuilding(add: AddBox, band: number, y: number, z: number, s
 
   add(0,plinth+slab/2,z,tunnel.width,slab,tunnel.length,level.metal,MAT.steel,true);
   add(0,lintel-slab/2,z,tunnel.width,slab,tunnel.length,level.metal,MAT.steel,true);
-  wall(0,lintel,shoulder,z,halfOpening*2+10,tunnel.length-9,"",level.wall);
-  wall(Math.sign(z)*11,shoulder,y+roof-15,z,halfWidth*1.35,tunnel.length*.78,"ridgeCascadeUpper",level.metal);
-  wall(Math.sign(z)*19,y+roof-15,y+roof,z,halfWidth*.89,tunnel.length*.52,"ridgePavilionUpper",level.wall);
+  const width=right-left,x=(right+left)/2;
+  wall(x,lintel,shoulder,z,width,tunnel.length,"",level.wall);
+  wall(x,shoulder-.3,y+roof,z,width*.86,tunnel.length*.92,"industrialShell",level.metal);
 
   for(const end of [-1,1]){
     const mouth=z+end*tunnel.length/2;
-    add(0,lintel+6,mouth,halfWidth*1.94,3.8,5.6,level.metal,MAT.steel);
-    add(0,lintel+5.7,mouth+end*2.88,halfWidth*1.82,.33,.23,level.light,MAT.light);
+    add(0,lintel+6,mouth,width*.98,3.8,5.6,level.metal,MAT.steel);
+    add(0,lintel+5.7,mouth+end*2.88,width*.96,.33,.23,level.light,MAT.light);
     const lobby=z+end*(tunnel.length-9)/2;
     add(0,lintel+31,lobby+end*.36,halfOpening*1.65,14,.80,0x7f9ca0,MAT.glasswall);
     if(!detailed) continue;
@@ -54,7 +50,7 @@ function buildSkylaneBuilding(add: AddBox, band: number, y: number, z: number, s
         end<0?Math.PI:0,"condensateManifold");
     }
     const crown=shoulder+3.4;
-    add(Math.sign(z)*11,crown,z+end*tunnel.length*.389,halfWidth*1.24,.55,.72,level.light,MAT.light);
+    add(x,crown,z+end*tunnel.length*.465,width*.82,.55,.72,level.light,MAT.light);
   }
 
   // The mezzanine carries service ducts between two independent traffic decks.
@@ -115,4 +111,4 @@ function dressCanyonFacade(add: AddBox, band: number, side: number, face: number
   }
 }
 
-export { buildSkylaneBuilding, dressCanyonFacade, skylaneBuildingBounds, tunnel };
+export { buildSkylaneTunnel, dressCanyonFacade, tunnel };

@@ -258,6 +258,9 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
         heading,y:level.y+(b.raise??0),owner});
     };
     if(!complex){
+      const upperLots=randomFor(seed,cx,cz,"upper-lots/"+band);
+      const upperSide=upperLots()<.5?-1:1,upperRow=upperLots()<.5?-1:1;
+      const secondLot=upperLots()<(top?.43:.68);
       for(const sx of [-1,1]) for(const sz of [-1,1]){
         if(poiType!==-1 && sx===placeSide && sz===placeRow){
           const record=SITES[poiType];
@@ -266,7 +269,10 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
           const floors=[2,4,6,9,10,19,8,7][poiType];
           lots.push({id,title,x:sx*120,z:sz*103,edge:sx*44,type:poiType,floors,w:151,d:154,kind:poiType===3?5:3});
           places.push({id,x:ox+sx*44,z:oz+sz*103,y:level.y,level:band,type:poiType,title,w:150,d:154,cx:ox+sx*120,cz:oz+sz*103});
-        }else{
+        }else if(band===0 && !home && !shaft && (poiType===-1 || sx!==placeSide)){
+          if(sz===1) lots.push(districtBuilding(seed,cx,cz,band,sx,0,null));
+        }else if(band<5 || sx===upperSide && sz===upperRow ||
+          secondLot && poiType===-1 && sx===-upperSide && sz===-upperRow){
           lots.push(districtBuilding(seed,cx,cz,band,sx,sz,shaft));
         }
       }
@@ -346,16 +352,18 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
         }
         owner=buildingKey(b.id);
         const section: NonNullable<Building["section"]>=[];
+        const megablock=band===0 && b.type===-1 && b.floors>2;
         if(b.type===-1 && band<=2){
-          const setback=band===0?b.floors:Math.round(b.floors*.64);
+          const setback=band===0 && !megablock?b.floors:Math.round(b.floors*.64);
           section.push({until:setback-1,w:b.d,d:b.w});
           if(setback<b.floors) section.push({until:b.floors-1,w:b.d*.94,d:b.w*.94});
         }
-        register({...b,w:b.d,d:b.w,section:b.type===-1?section:undefined},b.edge-side*1.6,b.z);
+        register({...b,w:b.d,d:b.w,section:b.type===-1?section:undefined,
+          ...(megablock?{floorHeight:storeyHeight,large:true}:{})},b.edge-side*1.6,b.z);
         const raised: AddBox=(x,y,z,...args)=>add(x,y+b.raise,z,...args);
         if(b.type!==-1){
           buildLandmark(raised,b.type,b,side,level.wall,level.metal,detailed);
-        }else if(band===0){
+        }else if(band===0 && !megablock){
           buildShack(raised,b,detailed);
         }else if(band<=2){
           buildIndustrialBlock(raised,band,b,detailed);

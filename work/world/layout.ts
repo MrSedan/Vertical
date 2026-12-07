@@ -1,6 +1,6 @@
 import type { RaisedLot } from "./districts.ts";
-import { STAIRS_START, STOP_X, TOP } from "./world-constants.ts";
-import { SURFACE_DECK, distances, lerp, randomFor, shaftIn } from "./world.ts";
+import { LEVELS, STAIRS_START, STOP_X, TOP } from "./world-constants.ts";
+import { SURFACE_DECK, distances, lerp, randomFor, shaftIn, smoothstep } from "./world.ts";
 import type { HorizontalPoint, LandingPad, Position, Shaft } from "./world-types.ts";
 
 type Complex = HorizontalPoint & { axis: "x" | "z"; join: 1 | -1; length: number; width: number };
@@ -30,7 +30,7 @@ function complexAt(seed: string,cx: number,cz: number,band: number): Complex | n
   const x0=gx*3,z0=gz*3;
   const r=randomFor(seed,gx,gz,"complex-"+band);
   const forced=gx===0 && gz===0 && (band===0 || band===2);
-  if(!forced && r()>[.91,.81,.72,.56,.47,.38][band]) return null;
+  if(!forced && r()>[.91,.81,.72,.56,.34,.12][band]) return null;
   const axis=forced || r()<.55?"x":"z";
   const along=forced?1:Math.floor(r()*2), across=forced?0:Math.floor(r()*3);
   const x=x0+(axis==="x"?along:across),z=z0+(axis==="z"?along:across);
@@ -41,9 +41,21 @@ function complexAt(seed: string,cx: number,cz: number,band: number): Complex | n
   return {x,z,axis,join:first?1:-1,length:342,width:[376,362,348,286,274,264][band]};
 }
 
+function corridorBend(seed: string,cx: number,cz: number,y: number){
+  if(shaftIn(seed,cx,cz)) return 0;
+  const r=randomFor(seed,cx,cz,"skylane-bend/"+y);
+  if(r()>=.34) return 0;
+  return (r()<.5?-1:1)*lerp(38,53,r());
+}
+
+function skylaneOffset(bend: number,z: number){
+  return bend*smoothstep(-12,63,z)*(1-smoothstep(129,211,z));
+}
+
 function concoursePlan(seed: string,cx: number,cz: number,band: number,shaft: Shaft | null,complex: Complex | null,buildings: RaisedLot[]): ConcoursePlan{
   const r=randomFor(seed,cx,cz,"concourse-"+band);
   const home=cx===0 && cz===0;
+  const streetBend=band<=3?corridorBend(seed,cx,cz,LEVELS[band].y):0;
   const point=(x: number,z: number,y=0)=>({x,z,y});
   const hub=complex?(complex.axis==="x"?point(-170*complex.join,0):point(0,-170*complex.join))
     :home && band===0?point(8,55):point(lerp(-8,9,r()),shaft?48:lerp(-10,14,r()));
@@ -98,17 +110,19 @@ function concoursePlan(seed: string,cx: number,cz: number,band: number,shaft: Sh
       const north=shaft && band>0 && b.z===shaft.z?shaft:null;
       const porch=junction(b.edge-side*8,b.z,16,b.type>=0?25:20,b.raise);
       path(north?point(side*124,north.z):split,porch,b.type>=0?15:11,3,b);
-      const end=industrial && b.type<0?b.edge-side*1.6:b.edge+side*3;
+      const end=b.type<0 && (industrial || band===0 && b.floors>2)?b.edge-side*1.6:b.edge+side*3;
       path(porch,point(end,b.z,b.raise),11,3);
     }
   }
   if(shaft && band===0) path(dock,point(0,shaft.z+11),12,8);
   const station=point(STOP_X,STAIRS_START+.12);
   if(band===0){
-    path(dock,station,12,4);
+    const turn=streetBend?junction(streetBend*.55,113,19,19):dock;
+    path(dock,turn,12);
+    path(turn,station,12,4);
     return {hub,dock,segments,joints,complex};
   }
-  const bend=junction(lerp(-17,-9,r()),lerp(103,120,r()),17,18);
+  const bend=junction(lerp(-17,-9,r())+streetBend*.56,lerp(103,120,r()),17,18);
   path(dock,bend,12);
   path(bend,station,11,4);
   const accessRamp={
@@ -126,5 +140,5 @@ function concoursePlan(seed: string,cx: number,cz: number,band: number,shaft: Sh
   return {hub,dock,segments,joints,complex,court,accessRamp};
 }
 
-export { complexAt, concoursePlan };
+export { complexAt, concoursePlan, corridorBend, skylaneOffset };
 export type { Complex, Concourse, ConcoursePad, ConcoursePlan };

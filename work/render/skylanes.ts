@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending,BufferGeometry,CatmullRomCurve3,Color,DataTexture,DoubleSide,DynamicDrawUsage,Float32BufferAttribute,
+  AdditiveBlending,BufferGeometry,CatmullRomCurve3,Color,Curve,DataTexture,DoubleSide,DynamicDrawUsage,Float32BufferAttribute,
   FloatType,Group,InstancedBufferAttribute,InstancedMesh,MeshBasicNodeMaterial,NotEqualStencilFunc,Object3D,PlaneGeometry,
   RGBAFormat,Vector3,
 } from "three/webgpu";
@@ -8,7 +8,9 @@ import {
   Fn,If,attribute,cameraFar,cameraNear,depth,instanceIndex,ivec2,materialColor,modelViewProjection,mrt,normalView,output,positionView,
   perspectiveDepthToLogarithmicDepth,positionGeometry,positionLocal,positionViewDirection,smoothstep,textureLoad,vec3,vec4,
 } from "three/tsl";
-import { randomFor } from "../world/world.ts";
+import { chunkCoord, randomFor } from "../world/world.ts";
+import { skylaneOffset } from "../world/layout.ts";
+import { skylaneBend } from "../world/structure.ts";
 import { SIZE, SKYLANE_HEIGHTS as heights } from "../world/world-constants.ts";
 import type { Position } from "../world/world-types.ts";
 import type { MatrixComposer } from "./instance-matrices.ts";
@@ -21,6 +23,21 @@ const amber=new Color(0xfff0d0),red=new Color(0xff1818);
 type Skylane={length: number; samples: Float64Array};
 
 function createSkylaneRoutes(seed: string,anchor: Position){
+  const cx=chunkCoord(anchor.x),bends=new Map<number,number>();
+  class SkylaneCurve extends Curve<Vector3>{
+    constructor(private base: CatmullRomCurve3){super();}
+    override getPoint(t: number,target=new Vector3()){
+      const point=this.base.getPoint(t,target);
+      const cz=chunkCoord(point.z);
+      let bend=bends.get(cz);
+      if(bend===undefined){
+        bend=skylaneBend(seed,cx,cz,anchor.y);
+        bends.set(cz,bend);
+      }
+      if(bend) point.x+=skylaneOffset(bend,point.z-cz*SIZE);
+      return point;
+    }
+  }
   return heights.map((height,lane)=>{
     const random=randomFor(seed,anchor.x,anchor.z,"skylane/"+anchor.y+"/"+lane);
     const radius=14+random()*5,span=SIZE*(4.1+random()*.8);
@@ -36,7 +53,7 @@ function createSkylaneRoutes(seed: string,anchor: Position){
       }
     }
     if(lane%2) points.reverse();
-    const curve=new CatmullRomCurve3(points,true);
+    const curve=new SkylaneCurve(new CatmullRomCurve3(points,true));
     curve.arcLengthDivisions=8192;
     const length=curve.getLength(),segments=Math.ceil(length/1.5);
     const samples=new Float64Array((segments+1)*3),point=new Vector3();

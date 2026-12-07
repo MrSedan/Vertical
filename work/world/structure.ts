@@ -1,10 +1,10 @@
 import { addExhaust } from "./ventilation.ts";
-import { buildSkylaneBuilding, dressCanyonFacade, skylaneBuildingBounds, tunnel } from "./canyon-exteriors.ts";
+import { buildSkylaneTunnel, dressCanyonFacade, tunnel } from "./canyon-exteriors.ts";
 import { buildCityDistrict, buildLeisurePromenade, districtSpan } from "./city-districts.ts";
 import { buildDeckServices, buildGrade, buildRaisedStreet } from "./concourses.ts";
 import { dressTower, storeyHeight, towerStyles } from "./districts.ts";
 import { atriumWallDistance, streetDeckHeight, TOWER_SHOULDER_ROOF_EDGE } from "./geometry.ts";
-import { complexAt } from "./layout.ts";
+import { complexAt, corridorBend, skylaneOffset } from "./layout.ts";
 import { buildThemedDistrict } from "./themed-districts.ts";
 import {
   LEVELS, RAIL_Y, RAIL_Z, SHAFT_FOUNDATION_FRONT, SHAFT_FOUNDATION_HALF_WIDTH, SHAFT_Z, SHAFT_WALL_RADIUS, SIZE, SKYLANE_HEIGHTS, STAIRS_BASE, STAIRS_DEPTH, STAIRS_END, STAIRS_START, STOP_X,
@@ -150,8 +150,10 @@ function buildSurface(add: AddBox,seed: string,cx: number,cz: number,shaft: Shaf
   addDeckSlab(add,shaft,SURFACE_DECK,SURFACE_DEPTH,0x646e73);
 
   const r=randomFor(seed,cx,cz,"surface");
-  for(const sx of [-1,1]) for(const sz of [-1,1]){
+  const side=randomFor(seed,cx,cz,"surface-services")()<.5?-1:1;
+  for(const sz of [-1,1]){
     // The seams stay open above the roof for the air corridors.
+    const sx=side*sz;
     const x=sx*lerp(112,157,r()),z=sz*lerp(175,185,r());
     const light=0xf5c794;
     const tint=[0xa7a291,0x8c9391,0x99978c,0x9c9b8a][Math.floor(r()*4)];
@@ -228,7 +230,9 @@ function buildRidgeCanyon(add: AddBox,access: ClearanceBounds[],solids: WorldBox
   const bankVolume=canyonVolumes(add,passages,level.y,level.y-6,level.y+640);
   const occupied=solids.filter(box=>box.owner && box.h>=8 &&
     box.y+box.h/2>level.y+4 && box.y-box.h/2<level.y+640);
-  for(const bank of banks){
+  const firstBank=Math.floor(randomFor(seed,cx,cz,"ridge-bank")()*banks.length);
+  for(let i=0;i<banks.length;i++){
+    const bank=banks[(firstBank+i)%banks.length];
     const {s,podium,height,paint}=bank;
     const base=podium+18;
     const routes=passages.filter(([, ,bottom,top])=>bottom<level.y+height && top>level.y+base);
@@ -240,6 +244,7 @@ function buildRidgeCanyon(add: AddBox,access: ClearanceBounds[],solids: WorldBox
     bankVolume(x,(SURFACE_DECK+base)/2,z,w,base-SURFACE_DECK,d,level.metal,MAT.steel,true,false,0,"oct");
     add(x,(base+top)/2,z,w,top-base,d,paint,MAT.tower,true,false,0,"ridgeBankTower",0,false,null,-storeyHeight);
     if(detailed) bankVolume(x-s*w*.498,base-5.9,z,.46,1.32,d*.62,accent,MAT.light);
+    break;
   }
   add(0,y-1.6,z,43,3.2,17,level.metal,MAT.deck,true,true,0,"bridgeKeel",0,true);
   for(const side of [-1,1]){
@@ -322,6 +327,12 @@ function canyonAt(y: number){
   return canyonSection(band,index);
 }
 
+function skylaneBend(seed: string,cx: number,cz: number,y: number){
+  const section=canyonAt(y);
+  if(!section || section.band>2 || THEMED_LEVELS.some(theme=>theme.band===section.band && theme.index===section.index)) return 0;
+  return corridorBend(seed,cx,cz,y);
+}
+
 function canyonJunction(seed: string,edge: number,cz: number,band: number,index: number){
   const r=randomFor(seed,edge,cz,"canyon-junction/"+band+"/"+index);
   return r()<.37?lerp(-17,17,r()):null;
@@ -372,7 +383,8 @@ function canyonVolumes(add: AddBox,access: ClearanceBounds[],base: number,bottom
 function buildCanyonCanopy(add: AddBox,seed: string,cx: number,cz: number,band: number,ceiling: number,detailed: boolean,shaft: Shaft | null){
   const level=LEVELS[band],r=randomFor(seed,cx,cz,"canyon-canopy/"+band);
   const technical=band<=2;
-  for(const s of [-1,1]){
+  const sides=band===5?[r()<.5?-1:1]:[-1,1];
+  for(const s of sides){
     const face=Math.max(shaft?SHAFT_WALL_RADIUS+2:0,lerp(64,92,r())),z=lerp(-32,33,r());
     const depth=lerp(298,351,r()),drop=lerp(97,151,r());
     const color=technical?level.metal:towerStyles[band].wall[s<0?0:2];
@@ -424,12 +436,14 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
   const seam=lerp(-38,38,r());
   const depth=1-band/TOP;
   const exterior=randomFor(seed,cx,cz,"canyon-exteriors/"+band+"/"+index);
+  const bend=skylaneBend(seed,cx,cz,section.y);
   const banks: {side: number; inner: number; outer: number; z: number; d: number; bottom: number; top: number; boxes: WorldBox[]}[]=[];
   for(const s of [-1,1]){
     const junction=canyonJunction(seed,cx+Number(s>0),cz,band,index);
     const opening=junction??(seam+s*13);
     const openingWidth=junction===null?lerp(18,6,depth):lerp(38,28,depth);
     for(const end of [-1,1]){
+      if(band===5 && end<0 && !shaft) continue;
       const start=end<0?-217:opening+openingWidth;
       const finish=end<0?opening-openingWidth:217;
       const d=finish-start;
@@ -437,7 +451,9 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
       const meets=(foot: Atrium | null | undefined)=>!foot || atriumWallDistance(s*193-foot.x,end*201-foot.z)>8;
       const foot=meets(lowerAtrium),roof=meets(upperAtrium);
       if(!foot && !roof) continue;
-      const height=r(),bankFace=lerp(54,82,r())-depth*7,back=lerp(201,215,r())+depth*4;
+      const height=r(),front=lerp(54,82,r())-depth*7,back=lerp(201,215,r())+depth*4;
+      const routeEdge=start<211 && finish>-12?Math.max(0,s*bend):0;
+      const bankFace=bend?Math.max(front+s*skylaneOffset(bend,z),51+routeEdge):front;
       const byShaft=shaft && start<shaft.z+SHAFT_WALL_RADIUS && finish>shaft.z-SHAFT_WALL_RADIUS;
       // Leave space for the circular liner and the projecting facade equipment.
       const face=byShaft?Math.max(SHAFT_WALL_RADIUS+18,bankFace):bankFace;
@@ -502,7 +518,7 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
         }
       }
     }
-    if(junction===null && !lowerAtrium && !upperAtrium){
+    if(band<5 && junction===null && !lowerAtrium && !upperAtrium){
       // A recessed loading alley reaches a bulkhead where the adjacent sector offers no crossing.
       const shutter=s*(195+(hash(seed+"/"+cx+"/"+cz+"/"+band+"/"+index+"/"+s)%80)*.1);
       const width=openingWidth*2+4;
@@ -514,29 +530,31 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
         add(face-s*.35,y+span*.664,opening,.29,3.8,Math.min(width*.7,15),0xffffff,MAT.sign+5);
       }
     }
-    if(junction!==null && !lowerAtrium && !upperAtrium && (!shaft || junction-51>shaft.z+SHAFT_WALL_RADIUS)){
+    if(band<5 && junction!==null && !lowerAtrium && !upperAtrium && (!shaft || junction-51>shaft.z+SHAFT_WALL_RADIUS)){
       add(s*141,y+span*.788,junction,146,34,102,level.metal,technical?MAT.steel:MAT.glasswall,true,false,0,"oct");
       add(s*67.7,y+span*.788-14,junction,.48,1.23,74,accent,MAT.light);
     }
   }
   if(lowerAtrium || upperAtrium) return;
 
-  if(exterior()<lerp(.22,.62,depth)){
-    // Span the live north–south traffic corridor. Avoid existing structures and entry approaches.
-    const {halfWidth,roof}=skylaneBuildingBounds(band,span);
+  if(!bend && exterior()<lerp(.16,.76,depth)){
     const extent=tunnel.length/2+4;
     const blocksApproach=(z: number,half: number,bottom: number,top: number)=>passages.some(([l,r,b,t,n,f])=>
       l<half && r>-half && b<section.y+top && t>section.y+bottom && n<z+extent && f>z-extent);
-    const portalClear=(z: number)=>!blocksApproach(z,tunnel.width/2,tunnel.center-tunnel.height/2,tunnel.center+tunnel.height/2);
     const trafficBlocked=(z: number)=>solids.some(box=>
       Math.abs(box.x)<48+box.w/2 && Math.abs(box.z-z)<extent+box.d/2 &&
       SKYLANE_HEIGHTS.some(lane=>Math.abs(box.y-section.y-lane)<8+box.h/2));
-    const at=lerp(68,134,exterior())*(exterior()<.5?-1:1);
-    const sites=[at,-at].filter(z=>
-      (!shaft || Math.abs(z-shaft.z)>shaft.r+extent+12) && Math.abs(z-(shaft?187:seam-86))>extent+13 &&
-      portalClear(z) && !trafficBlocked(z));
-    const z=sites.find(z=>!blocksApproach(z,halfWidth,0,roof))??sites[0];
-    if(z!==undefined) buildSkylaneBuilding(add,band,y,z,span,detailed);
+    const at=lerp(93,143,exterior())*(exterior()<.5?-1:1);
+    for(const z of [at,-at,101,-101,145,-145]){
+      if(shaft && Math.abs(z-shaft.z)<shaft.r+extent+12 || Math.abs(z-(shaft?187:seam-86))<extent+13 ||
+        blocksApproach(z,tunnel.width/2,tunnel.center-tunnel.height/2,tunnel.center+tunnel.height/2) ||
+        trafficBlocked(z)) continue;
+      const banksAtMouth=banks.filter(bank=>Math.abs(bank.z-z)+31<bank.d/2);
+      const west=banksAtMouth.find(bank=>bank.side<0),east=banksAtMouth.find(bank=>bank.side>0);
+      if(!west || !east || blocksApproach(z,Math.max(west.outer,east.outer)-16,tunnel.center+tunnel.height/2,span*.60)) continue;
+      buildSkylaneTunnel(add,band,y,z,span,-west.outer+16,east.outer-16,detailed);
+      break;
+    }
   }
 
   const crossing=(z: number,at: number,d: number,thickness: number,color: number,material: number,width=201,lightHeight=.76)=>{
@@ -551,28 +569,32 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
       }
     }
   };
-  crossing(shaft?187:seam-86,.25,17,10,level.metal,MAT.steel,229);
+  crossing(shaft?187:seam-86,bend?Math.max(.25,249/span):.25,17,10,level.metal,MAT.steel,229);
   const top=y+span*.70,landing=top+.021,absoluteTop=level.y+top;
+  const bridgeWidth=bend?218:201,bridgeDepth=31,bridgeThickness=18;
   const open=(z: number,front: number,back: number,minX: number,maxX: number)=>!passages.some(([l,r,b,t,n,f])=>
     absoluteTop+6>b && absoluteTop<t && l<maxX && r>minX && n<z+back && f>z-front) &&
     !solids.some(box=>box.y-box.h/2<absoluteTop+2.2 && box.y+box.h/2>absoluteTop+.08 &&
       box.x-box.w/2<maxX && box.x+box.w/2>minX && box.z-box.d/2<z+back && box.z+box.d/2>z-front);
+  const bridgeClear=(z: number)=>!passages.some(([l,r,b,t,n,f])=>
+    l<bridgeWidth/2 && r>-bridgeWidth/2 && b<absoluteTop && t>absoluteTop-bridgeThickness &&
+    n<z+bridgeDepth/2 && f>z-bridgeDepth/2);
   const reachesBothBanks=(z: number)=>[-1,1].every(side=>banks.some(bank=>
     bank.side===side && Math.abs(z-bank.z)<bank.d/2-5));
   const preferred=seam+80;
-  const stop=!shaft && (cx+cz+index)%3===0?[preferred,preferred+21,preferred-21,139,49,22,157]
-    .find(test=>reachesBothBanks(test) && open(test,8,8,-47,43) && open(test,0,50,-29,29)):undefined;
-  const z=stop??[preferred,preferred+21,preferred-21,139,49,22,157,-110].find(test=>
-    reachesBothBanks(test) && (!shaft || test-16>shaft.z+SHAFT_WALL_RADIUS))??preferred;
+  const sites=[preferred,preferred+21,preferred-21,139,49,22,157];
+  const stop=!shaft && (cx+cz+index)%3===0?sites.find(test=>
+    reachesBothBanks(test) && bridgeClear(test) && open(test,8,8,-47,43) && open(test,0,50,-29,29)):undefined;
+  const z=stop??[...sites,-110].find(test=>
+    reachesBothBanks(test) && bridgeClear(test) && (!shaft || test-16>shaft.z+SHAFT_WALL_RADIUS))??preferred;
   const hasDock=stop!==undefined;
-  const bridgeWidth=201,bridgeDepth=31,bridgeThickness=18;
   const drawBridge=()=>crossing(z,.70,bridgeDepth,bridgeThickness,level.metal,technical?MAT.panel:MAT.glasswall,bridgeWidth,.35);
   const crossingId=cx+":"+cz+":"+band+":air-canyon:"+index;
   const bridgeId=crossingId+":bridge",hallId=crossingId+":hall";
   const galleryY=top-6;
   const towers=banks.filter(bank=>Math.abs(z-bank.z)<bank.d/2-5);
   const west=towers.find(bank=>bank.side<0),east=towers.find(bank=>bank.side>0);
-  const hatch=west && east?[-20,20,0,-38,38].find(x=>open(z,4,8,x-4,x+4)):undefined;
+  const hatch=west && east && bridgeClear(z)?[-20,20,0,-38,38].find(x=>open(z,4,8,x-4,x+4)):undefined;
   const towerId=(side: number)=>crossingId+(side>0?":east":":west");
   const hallLink=hasDock && west && east && hatch!==undefined?
     {x:Math.max(-west.inner+5,-62),y:galleryY,z:z+bridgeDepth*.94/2-1,floor:0}:null;
@@ -775,11 +797,16 @@ function buildDeckTowers(attach: AttachBuilding,seed: string,cx: number,cz: numb
   const direction=hanging?-1:1;
   const r=randomFor(seed,cx,cz,"deck-towers/"+band+"/"+index+"/"+direction);
   const style=towerStyles[band],tint=style.wall,accent=style.trim;
+  const spacing=randomFor(seed,cx,cz,"upper-deck-lots/"+band+"/"+index+"/"+direction);
+  const lotSide=spacing()<.5?-1:1,lotRow=spacing()<.5?-1:1;
   const names=hanging?["Подвесный каскад","Подвесная башня с крыльями","Подвесный атриум"]:
     ["Каскадная башня","Башня с венцом","Башня с террасами"];
   for(const sx of [-1,1]) for(const sz of [-1,1]){
     if(core && Math.sign(core.x)===sx && Math.sign(core.z)===sz) continue;
     if(index===-1 && shaft && sz<0) continue;
+    const primary=sx===lotSide && sz===lotRow;
+    const secondary=shaft && sx===-lotSide && sz===-lotRow;
+    if(band>=5 && !primary && !secondary) continue;
     const nearShaft=shaft && sz<0;
     const type=Math.floor(r()*names.length);
     const x=sx*(nearShaft?lerp(150,156,r()):lerp(97,151,r()));
@@ -847,6 +874,7 @@ function buildDeckTowers(attach: AttachBuilding,seed: string,cx: number,cz: numb
 function buildFactoryDeck(add: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,band: number,index: number,y: number,gap: number,shaft: Shaft | null,core: HorizontalPoint | null,venueSide: number,detailed: boolean){
   const level=LEVELS[band],accent=level.light;
   const r=randomFor(seed,cx,cz,"factory/"+band+"/"+index);
+  const bend=skylaneBend(seed,cx,cz,level.y+y);
   const reserves=[], crossings=[];
   if(shaft) reserves.push([-90,90,SHAFT_Z-88,SHAFT_Z+88]);
   if(core) reserves.push([core.x-34,core.x+34,core.z-43,core.z+43]);
@@ -861,6 +889,7 @@ function buildFactoryDeck(add: AddBox,attach: AttachBuilding,seed: string,cx: nu
   const split=Math.round(lerp(-16,16,r()));
   const rowX=(row: number)=>{
     if(shaft || (venueSide && row===1)) return 0;
+    if(bend) return row>0?bend/2:0;
     const edge=cz+Number(row===1);
     const offset=randomFor(seed,cx,edge,"factory-gate/"+band+"/"+index);
     return flip*(edge%2===0?1:-1)*lerp(19,27,offset());
@@ -868,7 +897,7 @@ function buildFactoryDeck(add: AddBox,attach: AttachBuilding,seed: string,cx: nu
   const walled=!shaft && !venueSide;
   const baySide=randomFor(seed,cx,cz,"factory-bay/"+band+"/"+index)()<.5?-1:1;
   for(const s of [-1,1]) for(const row of [-1,1]){
-    const aisle=shaft || venueSide?17:[11,14,17][band];
+    const aisle=bend?52+(row>0?Math.abs(bend)/2:0):shaft || venueSide?17:[11,14,17][band];
     const center=rowX(row),inner=center+s*aisle,outer=s*[220,218,216][band];
     const setback=[6,8,10][band];
     const edge=row<0?split-setback:split+setback;
@@ -1156,6 +1185,6 @@ function buildRail(add: AddBox,band: number,stop: boolean,detailed: boolean){
 export {
   supportSite, buildSupport, buildScrapyard, addDeckSlab, streetHeight, buildSurface,
   buildRidgeCanyon, atriumCell, deckAltitude, intermediateDecks, deckSpacing, canyonSection,
-  canyonAt, canyonVolumes, buildCanyonCanopy, buildAirCanyon, buildTowerLanding, buildDeckTowers,
+  canyonAt, skylaneBend, canyonVolumes, buildCanyonCanopy, buildAirCanyon, buildTowerLanding, buildDeckTowers,
   buildIntermediateDecks, buildRail, towerRoofDoorInset,
 };

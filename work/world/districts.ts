@@ -67,20 +67,25 @@ function districtBuilding(seed: string,cx: number,cz: number,band: number,sx: nu
   const lower=band===0, nearShaft=shaft && sz<0 && !lower;
   const civic=band>=3 && !shaft;
   const width=r(),depth=r();
-  const x=sx*(nearShaft?163:lower?lerp(107,136,r()):civic?lerp(107,153,r()):lerp(123,135,r()));
-  const z=nearShaft?shaft.z:sz*(civic?lerp(76,144,r()):lerp(99,123,r()));
-  const w=lower?lerp(32,55,width):nearShaft?lerp(34,49,width):
+  const megablock=lower && sz===0;
+  const broad=!lower && band<=3 && !shaft;
+  const x=sx*(megablock?132:nearShaft?163:lower?lerp(107,136,r()):
+    broad?lerp(132,139,r()):civic?lerp(107,153,r()):lerp(123,135,r()));
+  const z=megablock?-12:nearShaft?shaft.z:sz*(broad?lerp(98,109,r()):civic?lerp(76,144,r()):lerp(99,123,r()));
+  const w=megablock?lerp(140,153,width):lower?lerp(32,55,width):nearShaft?lerp(34,49,width):
+    broad?Math.min(lerp(148,169,width),2*(211-Math.abs(x))):
     Math.min(lerp(technical?126:82,technical?153:133,width),2*(196-Math.abs(x)),2*(Math.abs(x)-(shaft?74:45)));
-  const d=lower?lerp(36,59,depth):nearShaft?lerp(52,93,depth):
-    Math.min(lerp(technical?133:80,technical?179:141,depth),2*(197-Math.abs(z)),2*(Math.abs(z)-(shaft?39:19)));
+  const d=megablock?lerp(340,358,depth):lower?lerp(36,59,depth):nearShaft?lerp(52,93,depth):
+    Math.min(lerp(broad?155:technical?133:80,broad?181:technical?179:141,depth),
+      2*(197-Math.abs(z)),2*(Math.abs(z)-(shaft?39:19)));
   const edge=x-sx*w/2;
-  const floors=lower?1+Number(r()>.72):band===TOP?
+  const floors=megablock?12+Math.floor(r()*14):lower?1+Number(r()>.72):band===TOP?
     Math.round(lerp(19,116,r()**1.35))+(kind===1?24:0):Math.round(lerp(7,33,r()))+(kind===3?4:0);
   const id=cx+":"+cz+":"+band+":"+sx+":"+sz;
   const access=hash(seed+"/"+id+"/air-entry")%7;
   const airEntry=!lower && !technical && !nearShaft && floors>=8 && access<2?(access===0?"middle":"roof"):"";
   const forms=["Террасный каскад","Шпиль","Башня с аркой","Небесный павильон","Гранёная башня","Башня с куполом"];
-  const title=(lower?"Дом из обшивки":technical?(band===1?"Погрузочный цех":"Заводской корпус"):band>=3?forms[kind]:towerNames[kind])+" №"+(hash(seed+"/address/"+id)%900+100);
+  const title=(megablock?"Жилой мегаблок":lower?"Дом из обшивки":technical?(band===1?"Погрузочный цех":"Заводской корпус"):band>=3?forms[kind]:towerNames[kind])+" №"+(hash(seed+"/address/"+id)%900+100);
   return {id,x,z,w,d,edge,kind,floors,title,airEntry,type:-1,tone:Math.floor(r()*4), lean:lerp(-.15,.15,r())};
 }
 
@@ -90,8 +95,11 @@ function buildIndustrialBlock(add: AddBox,band: number,b: DistrictLot,detailed: 
   const wall=towerStyles[band].wall[b.tone],accent=level.light;
   add(x,-8,z,w,16,d,level.metal,MAT.concrete,true,true);
   add(edge+side*2,-.87,z,23,2,18.5,level.metal,MAT.deck,true,true,0,"",0,true);
-  add(x,height*.32,z,w,height*.64,d,wall,MAT.panel,true,false,0,"industrialShell");
-  add(x,height*.80,z,w*.94,height*.34,d*.94,level.metal,MAT.steel,true,false,0,b.kind%2?"civicShell":"industrialShell");
+  const residential=band===0;
+  add(x,height*.32,z,w,height*.64,d,wall,residential?MAT.tower:MAT.panel,true,false,0,"industrialShell",
+    0,false,null,residential?-storeyHeight:0);
+  add(x,height*.80,z,w*.94,height*.34,d*.94,level.metal,residential?MAT.tower:MAT.steel,true,false,0,
+    b.kind%2?"civicShell":"industrialShell",0,false,null,residential?-storeyHeight:0);
   for(const s of [-1,1]){
     const v=z+s*d*.30;
     add(x+side*w*.17,height*.62,v,w*.38,height*.76,d*.22,level.metal,MAT.steel,true,false,0,"tank");
