@@ -136,22 +136,22 @@ function buildMegablock(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
   const wall=theme.wall,slab=0x5d6771,accent=theme.color;
   const id=cx+":"+cz+":"+theme.id,title=SITES[18].name;
   const ox=cx*SIZE,oz=cz*SIZE,elevation=LEVELS[theme.band].y+y+.14;
-  const rise=8.4,face=28,frontZ=94;
+  const rise=8.4,face=56,center=136,frontZ=94;
   const tiers=[
-    {bottom:0,top:81,w:176,d:174},
-    {bottom:79.5,top:173.5,w:162,d:153},
-    {bottom:173.5,top:225.5,w:140,d:132},
+    {bottom:0,top:81,w:160,d:174},
+    {bottom:79.5,top:173.5,w:148,d:153},
+    {bottom:173.5,top:225.5,w:130,d:132},
   ];
   const floors=Math.ceil(tiers[2].top/rise);
   const section=tiers.map(({top,w,d})=>({until:Math.min(floors,Math.round(top/rise))-1,w:d,d:w}));
   const pier={x:0,z:30,w:72,d:56};
   docks.push({x:ox,y:elevation,z:oz+pier.z,w:pier.w,d:pier.d,theme:theme.id,yaw:Math.PI});
-  places.push({id,x:ox+sx*24,y:elevation,z:oz+frontZ,level:theme.band,type:18,title,w:177,d:174,cx:ox+sx*116,cz:oz+frontZ});
+  places.push({id,x:ox+sx*(face-4),y:elevation,z:oz+frontZ,level:theme.band,type:18,title,w:tiers[0].w,d:tiers[0].d,cx:ox+sx*center,cz:oz+frontZ});
   const put: AddBox=(u,h,z,...params)=>add(sx*u,y+h,z,...params);
   buildConcourse((x,h,z,...params)=>add(x,y+h,z,...params),theme.band,{dock:pier,segments:[],joints:[]},detailed);
   const street=(u: number,z: number,w: number,d: number,h: number)=>put(u,h-1.6,z,w,3.2,d,slab,MAT.deck,true,true,0,"",0,true);
   street(0,77,32,49,.14);
-  street(13,frontZ,29,25,.14);
+  street(26,frontZ,58,25,.14);
   const grade=(u: number,z: number,v: number,end: number,from: number,to: number,w: number)=>buildGrade((x,h,z,...params)=>add(x,y+h,z,...params),
     {x:u*sx,z,y:from},{x:v*sx,z:end,y:to},w,slab,accent,detailed);
   grade(0,103,0,195,.0,rise*2,11);
@@ -160,9 +160,9 @@ function buildMegablock(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
   street(-58,frontZ,47,38,rise*4+.17);
   street(12,204,21,19,rise*2+.14);
   street(13.45,149,10,101,rise*2+.14);
-  street(19,frontZ,21,31,rise*2+.14);
+  street(32,frontZ,46,31,rise*2+.14);
   grade(-89,195,-89,107,rise*2,rise*4,11);
-  street(-33.5,frontZ,131,26,rise*4+.14);
+  street(-20.5,frontZ,157,26,rise*4+.14);
   street(-51,64,70,25,rise*4+.14);
   const link=(x: number,z: number)=>!shaftIn(seed,x,z) && !atriumCell(seed,x,z,theme.band,theme.index)
     && hash(seed+"/megablock-street/"+x+"/"+z)%5<3;
@@ -196,7 +196,7 @@ function buildMegablock(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
   }
   const pad={x:0,y:y+.14,z:pier.z,w:pier.w,d:pier.d};
   const padLevels: [number, LandingPad][]=[[0,pad],[2,{x:-sx*44,y:y+rise*2+.14,z:204,w:40,d:24}],[4,{x:-sx*58,y:y+rise*4+.14,z:frontZ,w:42,d:32}]];
-  const doors=padLevels.map(([floor,landing])=>({x:sx*24,y:y+floor*rise+.14,z:frontZ,floor,pad:landing}));
+  const doors=padLevels.map(([floor,landing])=>({x:sx*(face-4),y:y+floor*rise+.14,z:frontZ,floor,pad:landing}));
   for(const [floor,landing] of padLevels.slice(1)){
     docks.push({...landing,x:ox+landing.x,y:elevation+floor*rise,z:oz+landing.z,deckTower:true});
     for(const side of [-1,1]){
@@ -204,12 +204,12 @@ function buildMegablock(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
       add(landing.x,landing.y+.076,landing.z+side*8.8,18,.14,.40,accent,MAT.light);
     }
   }
-  attach({id,title,x:doors[0].x,y:y+.14,z:frontZ,centerX:sx*116,centerZ:frontZ,heading:-sx*Math.PI/2,
-    floors,floorHeight:rise,w:173,d:175,large:true,type:18,pad,doors,walkIn:true,
+  attach({id,title,x:doors[0].x,y:y+.14,z:frontZ,centerX:sx*center,centerZ:frontZ,heading:-sx*Math.PI/2,
+    floors,floorHeight:rise,w:tiers[0].d,d:tiers[0].w,large:true,type:18,pad,doors,walkIn:true,
     section},build=>{
     const mass: AddBox=(u,h,z,...params)=>build(sx*u,y+h,z,...params);
     for(const [index,{bottom,top,w,d}] of tiers.entries()){
-      mass(116,(bottom+top)/2,frontZ,w,top-bottom,d,[wall,0x766d75,0x665d6c][index],
+      mass(center,(bottom+top)/2,frontZ,w,top-bottom,d,[wall,0x766d75,0x665d6c][index],
         index===2?MAT.glasswall:MAT.tower,true,false,0,["industrialShell","civicShell","oct"][index],0,false,null,index===2?0:-rise);
     }
     for(const [z,u] of [[27,175],[142,165],[164,98]]){
@@ -217,9 +217,9 @@ function buildMegablock(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
       mass(u,tower*.5,z,size,tower,39,0x827279,MAT.tower,true,false,0,"oct",0,false,null,-rise);
       mass(u,tower+9,z,size*.88,19,40,wall,MAT.steel,true,false,0,"vault");
     }
-    for(const [h,u,w] of [[62,106,157],[112,116,173],[157,117,166],[209,117,151]]){
-      mass(u,h,frontZ,w,4.2,178,slab,MAT.steel,true,true,0,"oct");
-      mass(u,h+1.86,frontZ,w+.35,.62,178.5,accent,MAT.light,false,false,0,"oct");
+    for(const [h,w] of [[62,157],[112,159],[157,153],[209,148]]){
+      mass(center,h,frontZ,w,4.2,178,slab,MAT.steel,true,true,0,"oct");
+      mass(center,h+1.86,frontZ,w+.35,.62,178.5,accent,MAT.light,false,false,0,"oct");
     }
     for(const floor of [0,2,4]){
       const at=floor*rise;
@@ -228,8 +228,8 @@ function buildMegablock(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
       if(detailed) mass(face-3.95,at+4.23,frontZ,.21,2.4,11,0xffffff,MAT.sign+12);
     }
     if(detailed) for(const [h,z] of [[27,33],[43,55],[86,152],[112,59],[159,132]]){
-      mass(37,h,z,17,9.4,22,0x987971,MAT.glasswall,false,false,0,"oct");
-      mass(28.7,h-4.1,z,.28,.44,22,accent,MAT.light);
+      mass(face+9,h,z,17,9.4,22,0x987971,MAT.glasswall,false,false,0,"oct");
+      mass(face+.7,h-4.1,z,.28,.44,22,accent,MAT.light);
     }
   });
   return sx;

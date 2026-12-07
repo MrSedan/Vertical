@@ -10,7 +10,7 @@ type ThemeDock = LandingPad & { theme?: ThemedLevel["id"]; yaw?: number; deckTow
 type PowerTerminal = Position & { id: string; height: number };
 type BuildingProgram = keyof typeof cityPrograms;
 type DistrictProgram = Exclude<BuildingProgram, "civic" | "factory">;
-type DistrictStreet = { a: Position; b: Position; band: number; program: DistrictProgram | "leisure" };
+type DistrictStreet = { a: Position; b: Position; band: number; program: ThemedLevel["id"] };
 type Level = (typeof LEVELS)[number];
 type ThemedLevel = {
   band: number;

@@ -158,8 +158,8 @@ function updateSkylanes(now: number,p: Position,band: number){
   return true;
 }
 
-const districtPedestrians: Record<DistrictStreet["program"], [number, number[]]>={buried:[31,[0,1]],service:[34,[1,4]],repair:[24,[1,3,4]],closed:[19,[1,2,4]],
-  market:[10,[0,2,3,5]],canyon:[14,[2,3,4]],housing:[15,[0,2,3,5]],diplomatic:[26,[2,4,5]],leisure:[10,[2,3,4,5]]};
+const districtPedestrians: Partial<Record<DistrictStreet["program"], [number, number[]]>>={buried:[17,[0,1]],service:[24,[1,4]],repair:[24,[1,3,4]],closed:[19,[1,2,4]],
+  market:[10,[0,2,3,5]],canyon:[14,[2,3,4]],housing:[28,[0,2,3,5]],diplomatic:[62,[2,4,5]],leisure:[10,[2,3,4,5]]};
 function makeWalkers(sector: NonNullable<ReturnType<typeof sectors.get>>,band: number,seed: string,
     gallery: ReturnType<typeof galleryAt>,themeY?: number){
   const paths: WalkerPath[]=[];
@@ -195,7 +195,7 @@ function makeWalkers(sector: NonNullable<ReturnType<typeof sectors.get>>,band: n
   if(themeY!==undefined){
     for(const {a,b,band:layer,program} of sector.districtStreets??[]){
       if(layer!==band || Math.abs(LEVELS[band].y+a.y-themeY)>62) continue;
-      const [spacing,kinds]=districtPedestrians[program];
+      const [spacing,kinds]=districtPedestrians[program]??(band<=2?[18,[0,1,4]]:[band>=4?48:32,[2,3,5]]);
       mark([a,b],spacing,kinds);
     }
     return paths;

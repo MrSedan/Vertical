@@ -1,7 +1,8 @@
 import { buildConcourse, buildGrade } from "./concourses.ts";
 import { OCT_DIAGONAL, OCT_EDGE } from "./geometry.ts";
+import { skylaneOffset } from "./layout.ts";
 import type { ConcoursePlan } from "./layout.ts";
-import { LEVELS, SIZE } from "./world-constants.ts";
+import { LEVELS, SHAFT_WALL_RADIUS, SIZE } from "./world-constants.ts";
 import { MAT, SITES, SURFACE_DECK, randomFor } from "./world.ts";
 import type {
   AddBox, AttachBuilding, BuildingProgram, DistrictProgram, DistrictStreet, HorizontalPoint,
@@ -81,7 +82,55 @@ type BlockOptions = {
   blank?: boolean; shape?: string; roof?: string;
 };
 
-function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,theme: CityTheme,shaft: Shaft | null,core: HorizontalPoint | null,y: number,streetFloor: (x: number,z: number)=>number,gap: number,detailed: boolean,docks: ThemeDock[],places: Place[],streets: Omit<DistrictStreet, "band">[]){
+function buildThemedStreet(add: AddBox,theme: ThemedLevel,y: number,shaft: Shaft | null,side: number,bend: number,
+    detailed: boolean,streets: Omit<DistrictStreet, "band">[]){
+  const level=LEVELS[theme.band],wall=theme.wall??level.wall,accent=theme.color;
+  const dense=theme.band<=3,housing=theme.id==="housing",megablocks=theme.id==="megablocks";
+  const height=dense?[236,211,198,166][theme.band]:124;
+  const width=dense?16:21;
+  const point=(x: number,z: number)=>({x,z,y:y+.185});
+  const route=megablocks?[point(0,57),point(0,71),point(side*13,91)]:
+    shaft?[point(0,3),point(0,-11),point(side*27,-23),point(side*72,-23)]:
+    bend?[point(0,3),point(0,-18),point(bend,-64),point(bend,-127),point(0,-203),point(0,-220)]:
+    [point(0,3),point(0,-220)];
+  for(let i=1;i<route.length;i++){
+    const a=route[i-1],b=route[i];
+    districtSpan(add,a,b,width,level.metal,wall,accent,detailed,false);
+    streets.push({a,b,program:theme.id});
+    const dx=b.x-a.x,dz=b.z-a.z,length=Math.hypot(dx,dz);
+    for(const lane of [-1,1]){
+      const offset=lane*(width/2-2);
+      add((a.x+b.x)/2+offset*dz/length,a.y+.032,(a.z+b.z)/2-offset*dx/length,.34,.044,length,accent,MAT.light,
+        false,false,Math.atan2(dx,dz));
+    }
+  }
+
+  if(!dense && !housing && !megablocks){
+    const x=side*45,z=shaft?-15:-82;
+    add(x,y-.894,z,61,2.1,shaft?24:72,wall,MAT.concrete,true,true,0,"oct");
+    for(const offset of [-19,19]){
+      add(x+offset,y+3.1,z,12,2.6,12,0x7d8772,MAT.foliage,false,false,0,"vault");
+    }
+    return;
+  }
+  const banks=dense?[-1,1]:[-side];
+  for(const s of banks){
+    // Each bank follows the street in plan. Broad, overlapping upper floors join its wings.
+    const ranges=shaft?[[-204,-32],[-32,theme.id==="buried"?94:45]]:[[-220,-146],[-146,-51],[-51,theme.id==="buried"?94:45]];
+    for(const [near,far] of ranges){
+      const offset=Math.max(0,...[near,far,Math.max(near,Math.min(far,-95))].map(z=>s*skylaneOffset(bend,-z)));
+      const inner=shaft?(far<=-32?SHAFT_WALL_RADIUS+22:85):Math.max(54+offset,theme.id==="megablocks"?83:0);
+      const outer=217,x=s*(inner+outer)/2,w=outer-inner,z=(near+far)/2,d=far-near;
+      const roof=height+(near<-146?22:0)+(s===side?14:-9);
+      const base=-34,shoulder=roof*.70;
+      add(x,y+(base+shoulder)/2,z,w,shoulder-base,d,wall,MAT.tower,true,false,0,"",0,false,null,-8.4);
+      add(x+s*3,y+roof*.84,z,w*.94,roof*.31,d+.22,level.metal,MAT.tower,true,false,0,"civicShell",0,false,null,-8.4);
+      add(s*(inner-.2),y+roof*.67,z,.45,1.08,d*.97,accent,MAT.light);
+    }
+  }
+}
+
+function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,theme: CityTheme,core: HorizontalPoint | null,y: number,streetFloor: (x: number,z: number)=>number,gap: number,detailed: boolean,docks: ThemeDock[],places: Place[],streets: Omit<DistrictStreet, "band">[]){
   const r=randomFor(seed,cx,cz,theme.id+"/plan");
   const side=core && core.z>0?-Math.sign(core.x):r()<.5?-1:1;
   const level=LEVELS[theme.band],accent=theme.color,wall=theme.wall, metal=level.metal;
@@ -183,27 +232,28 @@ function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: n
   };
   const palette=(a: number,b=wall,c=metal)=>[a,b,c];
   if(program==="buried"){
-    const skew=.18+r()*.24;
-    slab(0,104,47,57,.182,4.4,0x776b5e);
-    slab(-13,147,44,37,5.94,8,0x635348);
-    path([0,105,.184],[-13,151,5.94],9);
-    block("workshop",-52,151,39,48,30,palette(0x72594d,0x5c514c),[{}],{base:5.94,shape:"canopy"});
-    path([-13,151,5.96],[-31,151,5.96],8,false);
-    block("archives",99,109,116,132,88,palette(0x695f50,0x5e5a56),[{}],{shape:"canopy",title:"Укрытие в старом архиве"});
-    path([0,89,.195],[30,89,.195],9,false);
-    path([30,89,.199],[39.4,109,.199],10,false);
+    const turn=r()<.5?-18:-23;
+    slab(turn,113,36,49,.182,4.4,0x776b5e);
+    slab(-44,153,23,24,5.94,8,0x635348);
+    path([0,58,.185],[0,76,.185],16,false);
+    path([0,76,.19],[turn,99,.19],14,false);
+    path([turn,99,.191],[turn,124,.191],15,false);
+    path([turn,124,.192],[15,153,.192],14,false);
+    path([15,153,.193],[15,195,.193],14,false);
+    path([turn,108,.184],[-42,108,.184],10,false);
+    path([-42,108,.184],[-42,152,5.94],9);
+    block("workshop",-124,153,132,124,145,palette(0x72594d,0x5c514c),[{}],{base:5.94,shape:"canopy"});
+    path([-42,153,5.96],[-56.4,153,5.96],8,false);
+    block("archives",114,109,116,132,88,palette(0x695f50,0x5e5a56),[{}],{shape:"canopy",title:"Укрытие в старом архиве"});
+    path([turn,100,.201],[54.4,109,.201],10,false);
     for(const s of [-1,1]){
-      put(s*133,39,190,126,78,26,0x544e49,MAT.concrete,true,false,s*skew,"canopy");
-      put(s*98,8,-14,99,16,19,0x705e53,MAT.concrete,true,false,-s*skew);
       const u=s*123,z=96,w=59,d=87,top=201.5;
-      // The outside corner nearest the pier reaches deepest into the street recess.
       const bottom=streetFloor(side*(u+s*w/2),z-d/2)-.08;
       put(u,(bottom+top)/2,z,w,top-bottom,d,0x4c4947,MAT.panel,true);
+      put(s*174,66,156,76,132,116,0x544e49,MAT.tower,true,false,0,"industrialShell",0,false,null,-8.4);
     }
-    if(detailed) for(let j=0;j<6;j++){
-      const z=80+j*9;
-      mark(-5+Math.sin(j)*4,z,6+j%3,1.1,.207,MAT.grating,0x586365);
-      put(19,1.4,z,4.7,2.4,3.7,0x7d695d,MAT.steel,false,false,j*.19,"propCargo");
+    if(detailed) for(const [u,z] of [[-32,103],[-33,112],[28,155],[30,174]]){
+      put(u,1.4,z,4.7,2.4,3.7,0x7d695d,MAT.steel,false,false,.19,"propCargo");
     }
     return;
   }
@@ -215,11 +265,11 @@ function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: n
     path([0,193,8.595],[42,193,8.595],10);
     block("controls",94,184,100,58,98,palette(0x5b746f,0x4e676c),[{floor:1,offset:9}],{base:.14,blank:true});
     const pipe=(u: number,h: number,z: number,d: number,width: number,color: number)=>put(u,h,z,width,d,width,color,MAT.steel,true,false,Math.PI/2,"oct",Math.PI/2);
-    pipe(-48,31,104,182,32,0x577578);
-    pipe(-80,55,92,194,41,0x576a75);
+    pipe(-71,31,104,182,32,0x577578);
+    pipe(-108,55,92,194,41,0x576a75);
     for(const z of [32,79,125,170]){
-      put(-48,31,z,40,9,40,0x40525e,MAT.panel,true,false,Math.PI/2,"oct",Math.PI/2);
-      put(-80,55,z,49,10,49,metal,MAT.panel,true,false,Math.PI/2,"oct",Math.PI/2);
+      put(-71,31,z,40,9,40,0x40525e,MAT.panel,true,false,Math.PI/2,"oct",Math.PI/2);
+      put(-108,55,z,49,10,49,metal,MAT.panel,true,false,Math.PI/2,"oct",Math.PI/2);
     }
     put(-121,44,137,53,88,54,0x506969,MAT.steel,true,false,0,"tank");
     put(-121,82,137,53.8,1.42,54.8,accent,MAT.light,false,false,0,"octRim");
@@ -231,17 +281,17 @@ function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: n
   }
   if(program==="repair"){
     slab(0,106,48,74,.183,6);
-    path([0,107,.19],[37,107,.19],17);
+    path([0,107,.19],[53.9,107,.19],17);
     const first=aidPad(27,107,.217,38,38);
-    block("hangar",111,107,141,145,117,palette(0x68777c,0x58616a),[{pad:first,walkIn:false}],{
+    block("hangar",123,107,135,145,117,palette(0x68777c,0x58616a),[{pad:first,walkIn:false}],{
       floorHeight:17.2,blank:true,roof:"canopy"});
     path([0,132,.184],[-19,186,8.54],13);
     const high=aidPad(-32,191,8.585,42,38);
     path([-28,190,8.608],[-54,187,8.608],11,false);
     block("annex",-119,187,128,56,89,palette(0x66757c,0x515c66),[{floor:1,pad:high,walkIn:false}],{
       blank:true,title:"Верхние ремонтные доки"});
-    put(-119,76,88,156,150,106,0x515e69,MAT.panel,true,false,0,"oct");
-    put(42,8,107,.42,15.2,21,0x374852,MAT.steel);
+    put(-132,76,88,146,150,106,0x515e69,MAT.panel,true,false,0,"oct");
+    put(55.2,8,107,.42,15.2,21,0x374852,MAT.steel);
     mark(21,106,16,32,.246,MAT.deck,0x576873);
     if(detailed) for(const z of [67,133]){
       put(27,.86,z,5.8,1.42,6.1,0x97857b,MAT.steel,true,false,.12,"propCargo");
@@ -299,13 +349,13 @@ function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: n
     put(135,85,81,116,144+heightBump,84,0x607a85,MAT.glasswall,true,false,0,"oct");
     put(0,56,109,203,13.6,25,metal,MAT.panel,true);
     put(0,57.1,121.6,193,1.25,.25,accent,MAT.light);
-    put(0,80,61,198,12.3,12.4,wall,MAT.steel,true);
+    put(0,66,61,198,12.3,12.4,wall,MAT.steel,true);
     return;
   }
 
   // Housing courts, controlled housing and diplomatic compounds share the same two public heights.
   const closed=program==="closed",privateCourt=program==="diplomatic";
-  const border=closed?28:privateCourt?65:36;
+  const border=privateCourt?65:56;
   const z=120+r()*12;
   const upper=privateCourt?12.14:8.54;
   slab(0,114,privateCourt?76:49,102,.182,5.2,privateCourt?0x8b8b85:metal);
@@ -351,10 +401,6 @@ function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: n
       put(20,1.11,q,4,1.8,3.6,0x78685d,MAT.steel,false,false,.15,"propCargo");
     }
   }
-  if(!shaft){
-    const backdrop=privateCourt?37:86;
-    for(const s of [-1,1]) put(s*129,backdrop/2,-44+s*22,112,backdrop,95,wall,MAT.glasswall,true,false,0,"oct");
-  }
 }
 
 function buildLeisurePromenade(add: AddBox,y: number,side: number,band: number,detailed: boolean,streets: Omit<DistrictStreet, "band">[]){
@@ -388,6 +434,6 @@ function buildLeisurePromenade(add: AddBox,y: number,side: number,band: number,d
 }
 
 export {
-  cityPrograms, districtSpan, publicSquareRamp, buildPublicSquare, buildCityDistrict,
+  cityPrograms, districtSpan, publicSquareRamp, buildPublicSquare, buildCityDistrict, buildThemedStreet,
   buildLeisurePromenade,
 };

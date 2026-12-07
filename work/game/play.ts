@@ -122,7 +122,7 @@ function readSave(): GameState | null {
 }
 function freshState(seed=crypto.getRandomValues(new Uint32Array(2)).join("-")): GameState {
   return {
-    seed, layout:18, orbitLayout:3, cityLayout:4, reliefLayout:2, player:{x:0,y:.14,z:64}, ship:{x:8,y:landHeight+.14,z:55,yaw:0},
+    seed, layout:19, orbitLayout:3, cityLayout:4, reliefLayout:2, player:{x:0,y:.14,z:64}, ship:{x:8,y:landHeight+.14,z:55,yaw:0},
     yaw:0,pitch:.03,flying:false,cells:[],log:[]
   };
 }
@@ -745,12 +745,12 @@ function pointerLock(){
   try {engine.domElement.requestPointerLock()?.catch(()=>{});} catch {}
 }
 function migrateLayout(){
-  if(state.layout===18) return;
-  if(state.layout===17 && activePosition().y>=ORBIT_EDGE){
-    state.layout=18;
+  if(state.layout===19) return;
+  if((state.layout===17 || state.layout===18) && activePosition().y>=ORBIT_EDGE){
+    state.layout=19;
     return;
   }
-  if(state.layout===undefined || ![8,9,10,11,12,13,14,15,16,17].includes(state.layout)){
+  if(state.layout===undefined || ![8,9,10,11,12,13,14,15,16,17,18].includes(state.layout)){
     state.player.y=newAltitude(state.player.y);
     state.ship.y=newAltitude(state.ship.y);
     const visited=new Map<string, ReturnType<typeof buildSector>>();
@@ -773,7 +773,9 @@ function migrateLayout(){
     collision(p.x,p.z,p.y+.42,p.y+1.69,.34) || !Number.isFinite(surface(p.x,p.z,p.y+.42)) ||
       p.y-surface(p.x,p.z,p.y+.42)>.75;
   if(blocked && state.flying){
-    const free=[[0,21],[21,0],[0,-21],[-21,0],[0,44],[44,0],[0,-44],[-44,0]].find(([dx,dz])=>{
+    const center=chunkCoord(p.x)*SIZE-p.x;
+    const free=[[0,21],[21,0],[0,-21],[-21,0],[0,44],[44,0],[0,-44],[-44,0],
+      [center,0],[center,-44],[center,44]].find(([dx,dz])=>{
       const x=p.x+dx,z=p.z+dz;
       return p.y>=WASTE_LIMIT && surface(x,z,p.y+.20)<=p.y-landHeight+.42 && !collision(x,z,p.y-.65,p.y+.65,1.05);
     });
@@ -794,8 +796,8 @@ function migrateLayout(){
       const band=levelAt(p.y),cx=chunkCoord(p.x),cz=chunkCoord(p.z);
       stream(p.x,p.y,p.z);
       const sector=sectors.get(chunkKey(cx,cz))??buildSector(state.seed,cx,cz,false);
-      const pad=sector.deckEntrances[band].filter(entry=>!entry.walkIn).map(entry=>entry.pad)
-        .filter(pad=>pad!==undefined).filter(pad=>Math.abs(pad.y-p.y)<42)
+      const pads=sector.deckEntrances[band].filter(entry=>!entry.walkIn).flatMap(entry=>entry.pad?[entry.pad]:[]);
+      const pad=[...pads,...sector.themeDocks].filter(pad=>Math.abs(pad.y-p.y)<42)
         .sort((a,b)=>distances(p,a)-distances(p,b)).find(pad=>
           !collision(pad.x,pad.z,pad.y+landHeight-.65,pad.y+landHeight+.65,1.05) && standingByShip(pad,pad.y));
       const {x:lx,z:lz}=sector.plans[band].hub;
@@ -804,7 +806,7 @@ function migrateLayout(){
       state.ship={x,y:y+landHeight,z,yaw:state.yaw};
     }
   }
-  state.layout=18;
+  state.layout=19;
 }
 function migrateCity(){
   const before=state.cityLayout??0;

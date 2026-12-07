@@ -10,7 +10,7 @@ import {
 } from "three/tsl";
 import { chunkCoord, randomFor } from "../world/world.ts";
 import { skylaneOffset } from "../world/layout.ts";
-import { skylaneBend } from "../world/structure.ts";
+import { skylaneBend, skylaneDirection } from "../world/structure.ts";
 import { SIZE, SKYLANE_HEIGHTS as heights } from "../world/world-constants.ts";
 import type { Position } from "../world/world-types.ts";
 import type { MatrixComposer } from "./instance-matrices.ts";
@@ -23,7 +23,7 @@ const amber=new Color(0xfff0d0),red=new Color(0xff1818);
 type Skylane={length: number; samples: Float64Array};
 
 function createSkylaneRoutes(seed: string,anchor: Position){
-  const cx=chunkCoord(anchor.x),bends=new Map<number,number>();
+  const cx=chunkCoord(anchor.x),direction=skylaneDirection(anchor.y),bends=new Map<number,number>();
   class SkylaneCurve extends Curve<Vector3>{
     constructor(private base: CatmullRomCurve3){super();}
     override getPoint(t: number,target=new Vector3()){
@@ -34,7 +34,7 @@ function createSkylaneRoutes(seed: string,anchor: Position){
         bend=skylaneBend(seed,cx,cz,anchor.y);
         bends.set(cz,bend);
       }
-      if(bend) point.x+=skylaneOffset(bend,point.z-cz*SIZE);
+      if(bend) point.x+=skylaneOffset(bend,(point.z-cz*SIZE)*direction);
       return point;
     }
   }

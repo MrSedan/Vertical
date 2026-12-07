@@ -1,6 +1,6 @@
 import { addExhaust } from "./ventilation.ts";
 import { buildSkylaneTunnel, dressCanyonFacade, tunnel } from "./canyon-exteriors.ts";
-import { buildCityDistrict, buildLeisurePromenade, districtSpan } from "./city-districts.ts";
+import { buildCityDistrict, buildLeisurePromenade, buildThemedStreet, districtSpan } from "./city-districts.ts";
 import { buildDeckServices, buildGrade, buildRaisedStreet } from "./concourses.ts";
 import { dressTower, storeyHeight, towerStyles } from "./districts.ts";
 import { atriumWallDistance, streetDeckHeight, TOWER_SHOULDER_ROOF_EDGE } from "./geometry.ts";
@@ -327,9 +327,18 @@ function canyonAt(y: number){
   return canyonSection(band,index);
 }
 
+function themedCanyon(section: ReturnType<typeof canyonSection>){
+  return THEMED_LEVELS.find(theme=>theme.band===section.band && theme.index===section.index);
+}
+
+function skylaneDirection(y: number){
+  const section=canyonAt(y);
+  return section && themedCanyon(section)?-1:1;
+}
+
 function skylaneBend(seed: string,cx: number,cz: number,y: number){
   const section=canyonAt(y);
-  if(!section || section.band>2 || THEMED_LEVELS.some(theme=>theme.band===section.band && theme.index===section.index)) return 0;
+  if(!section || section.band>3 || section.band===3 && !themedCanyon(section)) return 0;
   return corridorBend(seed,cx,cz,y);
 }
 
@@ -437,6 +446,7 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
   const depth=1-band/TOP;
   const exterior=randomFor(seed,cx,cz,"canyon-exteriors/"+band+"/"+index);
   const bend=skylaneBend(seed,cx,cz,section.y);
+  const theme=themedCanyon(section),direction=theme?-1:1;
   const banks: {side: number; inner: number; outer: number; z: number; d: number; bottom: number; top: number; boxes: WorldBox[]}[]=[];
   for(const s of [-1,1]){
     const junction=canyonJunction(seed,cx+Number(s>0),cz,band,index);
@@ -452,8 +462,9 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
       const foot=meets(lowerAtrium),roof=meets(upperAtrium);
       if(!foot && !roof) continue;
       const height=r(),front=lerp(54,82,r())-depth*7,back=lerp(201,215,r())+depth*4;
-      const routeEdge=start<211 && finish>-12?Math.max(0,s*bend):0;
-      const bankFace=bend?Math.max(front+s*skylaneOffset(bend,z),51+routeEdge):front;
+      const inBend=direction>0?start<211 && finish>-12:start<12 && finish>-211;
+      const routeEdge=inBend?Math.max(0,s*bend):0;
+      const bankFace=bend?Math.max(front+s*skylaneOffset(bend,z*direction),51+routeEdge):front;
       const byShaft=shaft && start<shaft.z+SHAFT_WALL_RADIUS && finish>shaft.z-SHAFT_WALL_RADIUS;
       // Leave space for the circular liner and the projecting facade equipment.
       const face=byShaft?Math.max(SHAFT_WALL_RADIUS+18,bankFace):bankFace;
@@ -537,7 +548,7 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
   }
   if(lowerAtrium || upperAtrium) return;
 
-  if(!bend && exterior()<lerp(.16,.76,depth)){
+  if((!bend || theme) && exterior()<lerp(.16,.76,depth)){
     const extent=tunnel.length/2+4;
     const blocksApproach=(z: number,half: number,bottom: number,top: number)=>passages.some(([l,r,b,t,n,f])=>
       l<half && r>-half && b<section.y+top && t>section.y+bottom && n<z+extent && f>z-extent);
@@ -546,6 +557,7 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
       SKYLANE_HEIGHTS.some(lane=>Math.abs(box.y-section.y-lane)<8+box.h/2));
     const at=lerp(93,143,exterior())*(exterior()<.5?-1:1);
     for(const z of [at,-at,101,-101,145,-145]){
+      if(bend && z<extent+12) continue;
       if(shaft && Math.abs(z-shaft.z)<shaft.r+extent+12 || Math.abs(z-(shaft?187:seam-86))<extent+13 ||
         blocksApproach(z,tunnel.width/2,tunnel.center-tunnel.height/2,tunnel.center+tunnel.height/2) ||
         trafficBlocked(z)) continue;
@@ -793,7 +805,7 @@ function buildCeilingPlant(add: AddBox,seed: string,cx: number,cz: number,band: 
   if(detailed) add(0,anchor-17.24,cross,194,.29,1.36,accent,MAT.light);
 }
 
-function buildDeckTowers(attach: AttachBuilding,seed: string,cx: number,cz: number,band: number,shaft: Shaft | null,core: HorizontalPoint | null,index: number,anchor: number,span: number,hanging: boolean,detailed: boolean,venueSide=0,maxHeight=Infinity){
+function buildDeckTowers(attach: AttachBuilding,seed: string,cx: number,cz: number,band: number,shaft: Shaft | null,core: HorizontalPoint | null,index: number,anchor: number,span: number,hanging: boolean,detailed: boolean,maxHeight=Infinity){
   const direction=hanging?-1:1;
   const r=randomFor(seed,cx,cz,"deck-towers/"+band+"/"+index+"/"+direction);
   const style=towerStyles[band],tint=style.wall,accent=style.trim;
@@ -814,7 +826,6 @@ function buildDeckTowers(attach: AttachBuilding,seed: string,cx: number,cz: numb
     const w=nearShaft?lerp(43,54,r()):Math.min(lerp(88,148,r()),2*(211-Math.abs(x)));
     const d=Math.min(lerp(89,145,r()),2*(211-Math.abs(z)));
     const height=Math.min(span*lerp(.49,.70,r()),maxHeight);
-    if(!hanging && (sx===venueSide || venueSide===2) && sz>0) continue;
     const shoulder=type===1?.83:.67;
     const tip=type===1?.54:.69;
     const id=cx+":"+cz+":"+band+":deck:"+index+":"+direction+":"+sx+":"+sz;
@@ -889,7 +900,7 @@ function buildFactoryDeck(add: AddBox,attach: AttachBuilding,seed: string,cx: nu
   const split=Math.round(lerp(-16,16,r()));
   const rowX=(row: number)=>{
     if(shaft || (venueSide && row===1)) return 0;
-    if(bend) return row>0?bend/2:0;
+    if(bend) return row>0 && !venueSide?bend/2:0;
     const edge=cz+Number(row===1);
     const offset=randomFor(seed,cx,edge,"factory-gate/"+band+"/"+index);
     return flip*(edge%2===0?1:-1)*lerp(19,27,offset());
@@ -897,7 +908,8 @@ function buildFactoryDeck(add: AddBox,attach: AttachBuilding,seed: string,cx: nu
   const walled=!shaft && !venueSide;
   const baySide=randomFor(seed,cx,cz,"factory-bay/"+band+"/"+index)()<.5?-1:1;
   for(const s of [-1,1]) for(const row of [-1,1]){
-    const aisle=bend?52+(row>0?Math.abs(bend)/2:0):shaft || venueSide?17:[11,14,17][band];
+    if(venueSide && row<0) continue;
+    const aisle=venueSide?52:bend?52+(row>0?Math.abs(bend)/2:0):shaft?17:[11,14,17][band];
     const center=rowX(row),inner=center+s*aisle,outer=s*[220,218,216][band];
     const setback=[6,8,10][band];
     const edge=row<0?split-setback:split+setback;
@@ -1099,10 +1111,16 @@ function buildIntermediateDecks(add: AddBox,attach: AttachBuilding,seed: string,
       add(shaft.x,y-1.6,shaft.z,diameter,.34,diameter,level.light,MAT.light,false,false,0,"shaftWall");
     }
     const streets: Omit<DistrictStreet, "band">[]=[];
+    const districtY=y+8;
+    if(theme){
+      const bend=corridorBend(seed,cx,cz,level.y+y);
+      const side=randomFor(seed,cx,cz,theme.district?theme.id+"/plan":theme.id)()<.5?-1:1;
+      const openSide=core && core.z>0?-Math.sign(core.x):side;
+      buildThemedStreet(add,theme,districtY,shaft,openSide,bend,detailed,streets);
+    }
     if(theme?.district){
-      const districtY=y+8;
       const streetFloor=(x: number,z: number)=>streetHeight(x,z,y,depth,shaft)-districtY;
-      buildCityDistrict(add,attach,seed,cx,cz,theme,shaft,core,districtY,streetFloor,upper,detailed,themeDocks,places,streets);
+      buildCityDistrict(add,attach,seed,cx,cz,theme,core,districtY,streetFloor,upper,detailed,themeDocks,places,streets);
       districtStreets.push(...streets.map(s=>({...s,band})));
       if(band<=2){
         const drop=index===0?(complexAt(seed,cx,cz,band)?37:138):Math.min(338,lower*.32);
@@ -1113,8 +1131,8 @@ function buildIntermediateDecks(add: AddBox,attach: AttachBuilding,seed: string,
     const venueSide=theme?buildThemedDistrict(add,attach,seed,cx,cz,theme,core,y+8,detailed,themeDocks,powerTerminals,places):0;
     if(theme?.id==="leisure"){
       buildLeisurePromenade(add,y+8,-venueSide,band,detailed,streets);
-      districtStreets.push(...streets.map(s=>({...s,band})));
     }
+    districtStreets.push(...streets.map(s=>({...s,band})));
     const technical=band<=2;
     if(technical) buildFactoryDeck(add,attach,seed,cx,cz,band,index,y,upper,shaft,core,venueSide,detailed);
     if(!technical && theme?.id!=="megablocks"){
@@ -1127,8 +1145,7 @@ function buildIntermediateDecks(add: AddBox,attach: AttachBuilding,seed: string,
       // Leave space below the lowest possible hanging tower, including its landing slab
       // and the roof hatch of a tower rising from this deck.
       const maxHeight=next?.atrium || nextTheme?.district?Infinity:hangingAnchor-y-hangingDrop*.70-10;
-      buildDeckTowers(attach,seed,cx,cz,band,shaft,core,index,y,Math.min(span,upper*.86),false,detailed,
-        theme?.id==="leisure"?2:venueSide,maxHeight);
+      if(!theme) buildDeckTowers(attach,seed,cx,cz,band,shaft,core,index,y,Math.min(span,upper*.86),false,detailed,maxHeight);
       const drop=index===0?(complexAt(seed,cx,cz,band)?91:193):Math.min(span*.95,lower*.84);
       buildDeckTowers(attach,seed,cx,cz,band,shaft,core,index,y-depth,drop,true,detailed);
     }
@@ -1185,6 +1202,6 @@ function buildRail(add: AddBox,band: number,stop: boolean,detailed: boolean){
 export {
   supportSite, buildSupport, buildScrapyard, addDeckSlab, streetHeight, buildSurface,
   buildRidgeCanyon, atriumCell, deckAltitude, intermediateDecks, deckSpacing, canyonSection,
-  canyonAt, skylaneBend, canyonVolumes, buildCanyonCanopy, buildAirCanyon, buildTowerLanding, buildDeckTowers,
+  canyonAt, skylaneBend, skylaneDirection, canyonVolumes, buildCanyonCanopy, buildAirCanyon, buildTowerLanding, buildDeckTowers,
   buildIntermediateDecks, buildRail, towerRoofDoorInset,
 };
