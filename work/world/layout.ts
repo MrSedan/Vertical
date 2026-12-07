@@ -30,7 +30,7 @@ function complexAt(seed: string,cx: number,cz: number,band: number): Complex | n
   const x0=gx*3,z0=gz*3;
   const r=randomFor(seed,gx,gz,"complex-"+band);
   const forced=gx===0 && gz===0 && (band===0 || band===2);
-  if(!forced && r()>.52) return null;
+  if(!forced && r()>[.91,.81,.72,.56,.47,.38][band]) return null;
   const axis=forced || r()<.55?"x":"z";
   const along=forced?1:Math.floor(r()*2), across=forced?0:Math.floor(r()*3);
   const x=x0+(axis==="x"?along:across),z=z0+(axis==="z"?along:across);
@@ -38,7 +38,7 @@ function complexAt(seed: string,cx: number,cz: number,band: number): Complex | n
   if((x===0 && z===0) || shaftIn(seed,x,z) || shaftIn(seed,x+dx,z+dz)) return null;
   const first=cx===x && cz===z;
   if(!first && (cx!==x+dx || cz!==z+dz)) return null;
-  return {x,z,axis,join:first?1:-1,length:342,width:band===1 || band===2?348:264};
+  return {x,z,axis,join:first?1:-1,length:342,width:[376,362,348,286,274,264][band]};
 }
 
 function concoursePlan(seed: string,cx: number,cz: number,band: number,shaft: Shaft | null,complex: Complex | null,buildings: RaisedLot[]): ConcoursePlan{

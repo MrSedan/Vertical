@@ -1,11 +1,15 @@
+import { guideToDock, segmentClear } from "../game/dock-approach.ts";
 import { expect, test } from "bun:test";
 import { collisionEnvelope, gameplayFingerprint } from "../tools/gameplay-fixture.ts";
 import { Ray, Vector3 } from "three";
 import { TERRACE_CROWN, deckProfileContains, shapes, streetDeckHeight, streetDeckHole, streetDepth } from "./geometry.ts";
-import { intermediateDecks, streetHeight } from "./structure.ts";
+import { canyonAt, intermediateDecks, streetHeight } from "./structure.ts";
 import { footprintHit, galleryOffsets } from "./shafts.ts";
+import { createSkylaneRoutes } from "../render/skylanes.ts";
+import { tunnel } from "./canyon-exteriors.ts";
+import { complexAt } from "./layout.ts";
 import type { WorldBox } from "./world-types.ts";
-import { LEVELS, TOP } from "./world-constants.ts";
+import { LEVELS, SIZE, TOP } from "./world-constants.ts";
 import * as world from "./world.ts";
 
 test("Forma models fit their render boxes and triangle budgets",()=>{
@@ -15,7 +19,8 @@ test("Forma models fit their render boxes and triangle budgets",()=>{
     ridgeBankTower:100,ridgePavilionBase:64,ridgePavilionUpper:80,ridgeTowerWing:64,
     ridgeCascadeBase:64,ridgeCascadeShoulder:64,ridgeCascadeUpper:100,
     marketPortal:240,marketBench:88,marketCargo:132,marketCabinet:168,
-    repairPortal:260,repairStand:176,civicPortal:230,civicTerminal:190,canyonHallUnderpass:460,canyonBridgeEntrance:520};
+    repairPortal:260,repairStand:176,civicPortal:230,civicTerminal:190,canyonHallUnderpass:460,canyonBridgeEntrance:520,
+    skylaneCollar:128,exhaustHousing:636,exhaustRotor:180,condensateManifold:356,maintenanceGondola:204,holoProjector:308,canyonButtress:76,canyonUndercroft:76};
   for(const [name,budget] of Object.entries(budgets)){
     const shape=shapes[name];
     expect(shape?.preserveWinding).toBe(true);
@@ -38,6 +43,114 @@ test("Forma models fit their render boxes and triangle budgets",()=>{
       }
     }
   }
+});
+
+test("large factory exhausts and small tower vents have separate rotors",()=>{
+  const sector=world.buildSector("vertical-regression",0,0,true);
+  const fans=(band: number)=>sector.bands[band].filter(b=>b.owner && b.shape==="exhaustHousing");
+  const industrial=fans(1).find(box=>box.w>=20)!;
+  const residential=fans(4).find(box=>box.w<=8)!;
+  const shack=fans(0).find(box=>box.w<3)!;
+  for(const [band,housing] of [[1,industrial],[4,residential],[0,shack]] as const){
+    expect(housing).toBeDefined();
+    const rotor=sector.bands[band].find(box=>box.shape==="exhaustRotor" && box.owner===housing.owner &&
+      box.y===housing.y && Math.hypot(box.x-housing.x,box.z-housing.z)<housing.d/2)!;
+    expect(rotor.w).toBeLessThan(housing.w);
+    expect(rotor.w).toBe(rotor.h);
+    expect(rotor.angle).toBe(housing.angle);
+    expect(sector.solids[band]).not.toContain(rotor);
+  }
+});
+
+test("canyon foundations taper below the occupied facade",()=>{
+  const sector=world.buildSector("vertical-regression",0,0,false);
+  for(const name of ["canyonButtress","canyonUndercroft"]){
+    expect(sector.solids[0].some(box=>box.shape===name)).toBe(true);
+    expect(deckProfileContains(name,42,0,100,100,-.48,1)).toBe(false);
+    expect(deckProfileContains(name,42,0,100,100,.32,1)).toBe(true);
+  }
+});
+
+test("live skylanes clear the tunnel lining and nearby solid geometry",()=>{
+  const seed="vertical-regression";
+  for(const [cx,cz] of [[0,0],[1,0],[2,0]]){
+    const detailed=world.buildSector(seed,cx,cz,true);
+    const coarse=world.buildSector(seed,cx,cz,false);
+    const collars=detailed.bands.flat().filter(box=>box.shape==="skylaneCollar");
+    const mouths=coarse.bands.flat().filter(box=>box.shape==="skylaneCollar");
+    expect(mouths.length).toBeGreaterThan(0);
+    for(const mouth of mouths) expect(collars).toContainEqual(mouth);
+    const centers=collars.filter(collar=>mouths.some(mouth=>mouth.y===collar.y && mouth.z===collar.z+tunnel.length/2)
+      && mouths.some(mouth=>mouth.y===collar.y && mouth.z===collar.z-tunnel.length/2));
+    expect(centers.length*2).toBe(mouths.length);
+    expect(centers.some(collar=>{
+      const section=canyonAt(collar.y)!;
+      const structure=detailed.solids[section.band].filter(box=>Math.abs(box.z-collar.z)<1 &&
+        box.material===world.MAT.tower && Math.abs(box.x)<125);
+      return structure.some(box=>box.w>=tunnel.openingWidth && box.y+box.h/2>collar.y+200) &&
+        [-1,1].every(side=>structure.some(box=>Math.sign(box.x)===side && box.y-box.h/2<section.y+.1 &&
+          box.y+box.h/2>collar.y+80));
+    })).toBe(true);
+    for(const collar of centers){
+      const section=canyonAt(collar.y)!;
+      const routes=createSkylaneRoutes(seed,{x:cx*SIZE,y:section.y,z:cz*SIZE});
+      const near=detailed.solids[section.band].filter(box=>Math.abs(box.x)<box.w/2+50 &&
+        Math.abs(box.z-collar.z)<box.d/2+tunnel.length/2+5 && Math.abs(box.y-collar.y)<box.h/2+76);
+      for(const {samples} of routes){
+        let inside=0;
+        for(let i=0;i<samples.length;i+=3){
+          const x=samples[i]-cx*SIZE,y=samples[i+1],z=samples[i+2]-cz*SIZE;
+          if(Math.abs(z-collar.z)>tunnel.length/2+3) continue;
+          inside++;
+          const horizontal=Math.abs(x)+2,vertical=Math.abs(y-collar.y)+1.5;
+          // The Forma bore has straight edges and 18 m corner chamfers.
+          expect(horizontal).toBeLessThan(tunnel.openingWidth/2);
+          expect(vertical).toBeLessThan(tunnel.openingHeight/2);
+          expect(horizontal+vertical).toBeLessThan((tunnel.openingWidth+tunnel.openingHeight)/2-18);
+          expect(near.some(box=>Math.abs(box.x-x)<box.w/2+2 && Math.abs(box.y-y)<box.h/2+1.5 &&
+            Math.abs(box.z-z)<box.d/2+3)).toBe(false);
+        }
+        expect(inside).toBeGreaterThan(20);
+      }
+    }
+  }
+});
+
+test("the observatory dock can be reached from behind the skylane building",()=>{
+  const sector=world.buildSector("review-18",4,-2,true);
+  const dock=sector.themeDocks.find(d=>d.theme==="observatory")!;
+  const land={x:dock.x,y:dock.y+world.landHeight,z:dock.z};
+  const ship={x:1800,y:44226,z:-710};
+  const hit=(x: number,z: number,y: number)=>sector.solids[5].some(box=>{
+    if(Math.abs(y-box.y)>=box.h/2+.72) return false;
+    const dx=x-sector.ox-box.x,dz=z-sector.oz-box.z,c=Math.cos(box.angle),s=Math.sin(box.angle);
+    const across=dx*c-dz*s,forward=dx*s+dz*c;
+    return Math.abs(across)<box.w/2+1.2 && Math.abs(forward)<box.d/2+1.2 &&
+      footprintHit(box,x-sector.ox,z-sector.oz,1.2) &&
+      deckProfileContains(box.shape,across,forward,box.w,box.d,(y+.72-box.y)/box.h,1.2);
+  });
+  expect(segmentClear(ship,land,hit)).toBe(false);
+  const approach=guideToDock(ship,land,hit)!;
+  expect(approach.approach).toBe(true);
+  expect(segmentClear(ship,approach,hit)).toBe(true);
+  expect(segmentClear(approach,land,hit)).toBe(true);
+  expect(guideToDock(approach,land,hit)).toEqual(land);
+});
+
+test("lower levels have more holograms per canyon and broad two-sector complexes",()=>{
+  const seed="vertical-regression";
+  const {bands,solids}=world.buildSector(seed,2,0,true);
+  const adDensity=(band: number)=>bands[band].filter(box=>box.material>=world.MAT.holo).length/
+    intermediateDecks(seed,2,0,band).length;
+  expect(adDensity(0)).toBeGreaterThan(adDensity(2));
+  expect(adDensity(2)).toBeGreaterThan(adDensity(5));
+  expect(solids.flat().some(box=>box.material>=world.MAT.holo)).toBe(false);
+  const west=complexAt(seed,1,0,0)!,east=complexAt(seed,2,0,0)!;
+  expect(west.join).toBe(1);
+  expect(east.join).toBe(-1);
+  expect(west.axis).toBe(east.axis);
+  expect(west.width).toBe(east.width);
+  expect(west.width).toBeGreaterThan(SIZE*.8);
 });
 
 test("scrapyard detail adds Forma meshes without adding solid obstacles",()=>{
@@ -205,7 +318,7 @@ test("builds the same starting sector from a saved seed", () => {
 
   expect(sector.shaft).toEqual({ x: 0, z: -122, r: 76 });
   expect(sector.shuttleDock?.id).toBe("port:0:0");
-  expect(sector.bands.map(band => band.length)).toEqual([2129, 3297, 4701, 4608, 4449, 4796, 1362]);
+  expect(sector.bands.map(band => band.length)).toEqual([2460, 3755, 5333, 5091, 5928, 5711, 1366]);
   expect(world.buildSector("vertical-regression", 0, 0, true)).toEqual(sector);
 });
 
@@ -378,6 +491,30 @@ test("deck tops and undersides are visible around intentional openings", () => {
   }
 });
 
+test("shaft rings are round and the air between decks stays open",()=>{
+  for(const [seed,cx,cz] of [["vertical-regression",0,0],["vertical-regression",-3,-1],["review-18",0,0]] as const){
+    const sector=world.buildSector(seed,cx,cz,true);
+    const shaft=sector.shaft!;
+    const walls=sector.bands.flat().filter(box=>box.shape==="shaftWall");
+    expect(walls.length).toBeGreaterThan(20);
+    for(const box of walls){
+      expect(box.x).toBe(shaft.x);
+      expect(box.z).toBe(shaft.z);
+      expect(box.w).toBe(box.d);
+      expect(box.h).toBeLessThan(100);
+      if(box.footprint) expect(footprintHit(box,shaft.x,shaft.z,1)).toBe(false);
+    }
+    const intrusions=sector.bands.flat().filter(box=>!box.shape.startsWith("shaft") &&
+      Math.hypot(Math.max(0,Math.abs(box.x-shaft.x)-box.w/2),Math.max(0,Math.abs(box.z-shaft.z)-box.d/2))<shaft.r-2);
+    for(const [band,level] of LEVELS.entries()){
+      for(const {y,depth} of intermediateDecks(seed,cx,cz,band)){
+        const bottom=level.y+y-depth-110,top=level.y+y-depth-10;
+        expect(intrusions.some(box=>box.y-box.h/2<top && box.y+box.h/2>bottom)).toBe(false);
+      }
+    }
+  }
+});
+
 test("shaft hall meets the dock without overlapping its panels", () => {
   const sector=world.buildSector("vertical-regression",0,0,true);
   const deck=sector.bands[TOP];
@@ -411,10 +548,10 @@ test("the upper shaft galleries keep clearance from the dock edge to the termina
 });
 
 const sectorBaseline = [
-  ["starting sector","vertical-regression",0,0,"21300b04cace6a60a52db13950be13abee90f27713eeb6f21501222956b702b5","7c7d300859b20c9f656298e511be5e2e05e2542d5aaaec15a8d214456c67e282"],
-  ["ridge canyon","vertical-regression",-5,-3,"97119c184d8ee576dccbc7c8e4ce9fb6992246152581e80f2b82df1cd382417e","ecb87cfe52755ba14ce100715c9eb84e0be7eb83b173736665edfb4659e748ad"],
-  ["shaft sector","vertical-regression",-3,-1,"9f2ec370de16c4183ecb56349318fd9dadc35524432f0b0bff941a292b8dbb7e","09a16d72aa4a8d87f923f1dda966e59e2d3243fb4cad50e8e4bdbb7419e9793d"],
-  ["lower decks","bridge-coverage",-1,-2,"ac83902d836be5c697ee898cae46a22f6aa7f77600912df1f4264217a35edb8f","02dc34fc74a2d7bf7aa32436e4dc961b35b20fad01e3931c4800a8eb2757c6a9"],
+  ["starting sector","vertical-regression",0,0,"b37c63c1f6d092bb786d5d1cb6d7785705d259f9cb151d4861e91eb70e5db78f","b3e496b58831a014a38d0a4ddc382228c4d802f88872a7e398bbff143098899c"],
+  ["ridge canyon","vertical-regression",-5,-3,"89c69f3f327bf8bbe617e1620dba89f7571afb2c74e8b1bb6916626cff40134f","e404117d0568177af2d9da828fce0e7d87ddb040c19b4ee8719b43e6370b3daa"],
+  ["shaft sector","vertical-regression",-3,-1,"5917dba05b25a93ff9c81f0f7aced348bdc8f36c3fe9377727192ab2a8518e05","10f570cf555b46a59f3045c59a485dbd20ba10cd31f5bc80bf9fa8c9d129417c"],
+  ["lower decks","bridge-coverage",-1,-2,"1c427a3702c520bb88c334a628da62f89822bdc76fe1313336fc61abae8440a6","612b79bc231d90ce91f990a79237b1d6a6e3d0d24687ac5634728aaf63ddef54"],
 ] as const;
 
 for (const [label,seed,cx,cz,coarse,detail] of sectorBaseline) {

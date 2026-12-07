@@ -1,3 +1,5 @@
+import { exhaustAngle } from "./exhaust-motion.ts";
+import { surfaceVariation } from "./city-streaming.ts";
 import orbitTexture from "../assets/ORBIT.webp" with { type: "file" };
 import concreteTexture from "../assets/CONCRETE.webp" with { type: "file" };
 import metalTexture from "../assets/METAL.webp" with { type: "file" };
@@ -372,7 +374,7 @@ function canvasRenderer(): Renderer {
       ctx.globalAlpha=1;
       return;
     }
-    ctx.fill(fillRule);
+    if(p.kind<MAT.holo) ctx.fill(fillRule);
     if(p.closeSeam){
       ctx.strokeStyle=p.fill;
       ctx.lineWidth=.85;
@@ -522,7 +524,8 @@ function canvasRenderer(): Renderer {
           }
           const count=!b.shape&&(b.material===MAT.tower||b.material===MAT.glasswall)?Math.min(7,Math.ceil(b.h/355)):1;
           const height=b.h/count;
-          for(let sub=0;sub<count;sub++) box(b.x+offX,b.y-origin.y+(sub+.5-count/2)*height,b.z+offZ,b.w,height,b.d,b.color,b.material,b.angle,renderShape(b.shape,detailed),b.roll,b.storey);
+          const roll=b.shape==="exhaustRotor"?exhaustAngle(b.w,mistTime.value,surfaceVariation(b,sector.ox,sector.oz)/250):b.roll;
+          for(let sub=0;sub<count;sub++) box(b.x+offX,b.y-origin.y+(sub+.5-count/2)*height,b.z+offZ,b.w,height,b.d,b.color,b.material,b.angle,renderShape(b.shape,detailed),roll,b.storey);
         }
       }
       for(const part of orbitTrafficParts) box(part.x-origin.x,part.y-origin.y,part.z-origin.z,

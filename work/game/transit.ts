@@ -1,3 +1,5 @@
+import { segmentClear } from "./dock-approach.ts";
+import type { CollisionCheck } from "./dock-approach.ts";
 import * as THREE from "three/webgpu";
 import { interior, openBuilding } from "./interiors.ts";
 import { complexAt } from "../world/layout.ts";
@@ -49,7 +51,6 @@ type Journey = RailJourney | HyperJourney | ShuttleJourney;
 type Recall = { points: Position[]; previous: GameState["ship"]; yaw: number; started: number };
 type FloorTrip = { building: Building; floor: number; started: number; duration: number };
 type TrainPose = Position & { dir: number };
-type CollisionCheck = (x: number,z: number,y: number) => boolean;
 type ThemedLevel = (typeof THEMED_LEVELS)[number];
 
 let journey: Journey | null=null,recall: Recall | null=null,floorTrip: FloorTrip | null=null,trainVisual: TrainPose | null=null;
@@ -116,15 +117,6 @@ function transportAt(p=state.player): TransportLocation | null{
     return {kind:"rail",...station};
   }
   return null;
-}
-
-function segmentClear(a: Position,b: Position,hit: CollisionCheck){
-  const count=Math.ceil(Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)/2.4);
-  for(let i=0;i<=count;i++){
-    const t=i/Math.max(1,count),y=lerp(a.y,b.y,t);
-    if(hit(lerp(a.x,b.x,t),lerp(a.z,b.z,t),y)) return false;
-  }
-  return true;
 }
 
 function approachPlan(pad: GroundPad,hit: CollisionCheck){

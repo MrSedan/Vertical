@@ -98,7 +98,7 @@ const SITES = [
   {name:"Дипломатический корпус",tag:"Верхнее жильё",note:"Выдвинутые крылья закрывают сад от ветра. Гости и персонал входят с разных галерей."}
 ] as const;
 const siteTypes: LandmarkType[][] = [[0,1],[0,1,6],[1,6],[2,1,7],[3,4],[3,4],[4,5]];
-const MAT = { glazing:-2, panel:-1, concrete:0, steel:1, tower:2, light:3, deck:4, glass:5, foliage:6, grating:7, glasswall:8, sign:9 };
+const MAT = { glazing:-2, panel:-1, concrete:0, steel:1, tower:2, light:3, deck:4, glass:5, foliage:6, grating:7, glasswall:8, sign:9, holo:25 };
 const landHeight = 2.8;
 const chunkCoord = (n: number) => Math.floor((n + SIZE / 2) / SIZE);
 const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
@@ -234,7 +234,7 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
       canyonBuilders.push(()=>{
         const decks=intermediateDecks(seed,cx,cz,band);
         const ceiling=decks[0].y-decks[0].depth;
-        buildCanyonCanopy(canyonVolumes(add,access,level.y,level.y+ceiling-178,level.y+ceiling+1),seed,cx,cz,band,ceiling,detailed);
+        buildCanyonCanopy(canyonVolumes(add,access,level.y,level.y+ceiling-178,level.y+ceiling+1),seed,cx,cz,band,ceiling,detailed,shaft);
         for(const {index,atrium} of decks){
           const section=canyonSection(band,index);
           const passages=access.filter(box=>box[2]<section.top+2 && box[3]>section.y-2);
@@ -405,6 +405,12 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
       }
       buildRidgeCanyon(add,access,solids[band],seed,cx,cz,shaft,detailed,themeDocks,places);
     }
+  }
+  // Docks can belong to a whole plaza, independently of its walk-in doors.
+  for(const dock of themeDocks){
+    const x=dock.x-ox,z=dock.z-oz,margin=4;
+    access.push([x-dock.w/2-margin,x+dock.w/2+margin,dock.y+.15,dock.y+160,
+      z-dock.d/2-margin,z+dock.d/2+margin]);
   }
   for(const build of canyonBuilders) build();
   return {cx,cz,ox,oz,bands,solids,surfaces,places,shaft,plans,entrances,deckEntrances,themeDocks,powerTerminals,districtStreets,fires,detailed,shuttleDock};

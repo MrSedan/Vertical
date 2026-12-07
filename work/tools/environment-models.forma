@@ -366,3 +366,46 @@ leaves = box(2.45,.20,2.42,at=(1.244,.15,1.23)) | bevel(all,.06) | mirror(x) | m
 kickPlates = box(2.26,.075,.25,at=(1.244,.025,.25)) | bevel(all,.03) | mirror(x) | mat("scuff guards", color=(.68,.74,.78))
 insets = box(1.84,.12,.28,at=(1.244,.007,1.66)) | bevel(all,.035) | mirror(x) | mat("smoked inspection panels", color=(.27,.39,.45))
 stripes = box(.17,.13,.69,at=(.16,.007,1.16)) | mirror(x) | mat("warm release markings", color=(.98,.72,.36))
+
+# model: skylaneCollar
+# A broad octagonal bore with flared ends, laid out in the facade plane.
+collar = extrude2d(oct(144,192,15),-2,2,holes=[oct(116,172,18)]) | rot(90,0,0) | mat("portal cast iron", color=(.48,.60,.63))
+lip = extrude2d(oct(128,184,20),-3,3,holes=[oct(116,172,18)]) | rot(90,0,0) | mat("portal safety brass", color=(.87,.69,.38))
+
+# model: exhaustHousing
+shroud = pipe(1,.82,.29) | rot(90,0,0) | mat("exhaust casting", color=(.64,.72,.72))
+rim = pipe(1.05,.92,.07) | rot(90,0,0) | move(0,-.153,0) | mat("rim", color=(.84,.77,.59))
+back = cyl(.87,.13,axis=y) | move(0,.15,0) | mat("dark duct", color=(.21,.26,.27))
+# model: exhaustRotor
+hub = cyl(.22,.25,axis=y, segs=16) | mat("rotor hub", color=(.84,.68,.44))
+def vane(a) = extrude2d([(.17,-.05),(.39,-.15),(.76,-.28),(.78,-.03),(.51,.20),(.19,.13)],-.041,.041) | rot(0,0,a) | rot(90,0,0)
+blade0 = vane(0) | mat("blade", color=(.56,.68,.71))
+blade1 = vane(60) | mat("blade", color=(.56,.68,.71))
+blade2 = vane(120) | mat("blade", color=(.56,.68,.71))
+blade3 = vane(180) | mat("blade", color=(.56,.68,.71))
+blade4 = vane(240) | mat("blade", color=(.56,.68,.71))
+blade5 = vane(300) | mat("blade", color=(.56,.68,.71))
+
+# model: condensateManifold
+main = tube([(-.9,0,-1.7),(-.9,0,.81),(-.55,0,1.19),(.26,0,1.19),(.62,.27,1.48)], r=.15) | mat("oxidized metal", color=(.52,.68,.65))
+returnLine = tube([(.42,0,-1.68),(.42,0,.55),(.12,0,.83),(-.28,.25,.83)], r=.11) | mat("return", color=(.65,.53,.36))
+couplings = cyl(.22,.15, segs=12, at=[(-.9,0,z) for z in range(-1,1)]) | mat("pipe collars", color=(.71,.75,.70))
+valve = cyl(.26,.16,axis=y,at=(.42,-.11,-.48),segs=10) | mat("valve", color=(.86,.52,.33))
+brackets = box(1.66,.35,.15,at=[(-.27,.13,z) for z in range(-1,1)]) | mat("brackets", color=(.44,.50,.53))
+
+# model: maintenanceGondola
+basket = chamfered(2.5,.9,.42,.09) | mat("maintenance cage", color=(.96,.68,.31))
+housing = chamfered(.78,.89,.54,.11) | move(.73,0,.42) | mat("winch cover", color=(.58,.65,.66))
+railing = tube([(-1.07,-.41,.2),(-1.07,-.41,.7),(.99,-.41,.7),(.99,-.41,.2)],r=.045) | mat("handrails", color=(.86,.78,.62))
+hanger = box(.10,.10,1.8,at=[(-.93,0,1.04),(.89,0,1.04)]) | mat("suspension bars", color=(.64,.71,.72))
+
+# model: holoProjector
+base = chamfered(2.6,.88,.40,.10) | mat("projector bracket", color=(.50,.56,.63))
+heads = cyl(.29,.30,segs=12,at=[(-.9,-.18,.27),(0,-.18,.27),(.9,-.18,.27)]) | mat("emitter shoulders", color=(.70,.62,.65))
+lenses = cyl(.19,.085,segs=12,at=[(-.9,-.18,.43),(0,-.18,.43),(.9,-.18,.43)]) | mat("emitter lenses", color=(.64,.94,.99))
+
+# model: canyonButtress
+body = loft([(0,towerRing(.46,.51)),(.22,towerRing(.50,.55)),(.57,towerRing(.87,.86)),(.77,towerRing(1,1)),(1,towerRing(1,1))],segs=8) | mat("formed steel", color=(.76,.81,.81))
+
+# model: canyonUndercroft
+body = loft([(0,towerRing(.63,.78)),(.13,towerRing(.70,.82)),(.51,towerRing(.92,.97)),(.74,towerRing(1,1)),(1,towerRing(1,1))],segs=8) | mat("cast shell", color=(.88,.90,.88))

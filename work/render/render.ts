@@ -1,3 +1,4 @@
+import { exhaustAngle } from "./exhaust-motion.ts";
 import concreteTexture from "../assets/CONCRETE.webp" with { type: "file" };
 import metalTexture from "../assets/METAL.webp" with { type: "file" };
 import panelTexture from "../assets/PANEL.webp" with { type: "file" };
@@ -123,6 +124,7 @@ const coarseShapes: Record<string,string>={
   deckHaunch:"bridgeKeel", towerShoulder:"flare", civicShell:"oct", facadePier:"oct", industrialShell:"oct",
   spireCrown:"steeple", spire:"steeple", observatory:"oct", rotunda:"oct", vault:"oct", crownArch:"crownArch",
   shaftWall:"shaftWall", shaftRail:"shaftRail", shaftGate:"shaftGate", shaftFloor:"shaftFloor",
+  canyonButtress:"canyonButtress", canyonUndercroft:"canyonUndercroft",
   oct:"oct", octRim:"octRim", rotundaRim:"octRim", bridgeKeel:"bridgeKeel", grade:"grade",
   ridgeBankTower:"ridgeBankTower", ridgePavilionBase:"ridgePavilionBase", ridgePavilionUpper:"ridgePavilionUpper", ridgeTowerWing:"ridgeTowerWing",
   ridgeCascadeBase:"ridgeCascadeBase", ridgeCascadeShoulder:"ridgeCascadeShoulder", ridgeCascadeUpper:"ridgeCascadeUpper",
@@ -174,6 +176,34 @@ function setWorldAttributes(geometry: THREE.BufferGeometry,attributes: Float32Ar
   geometry.setAttribute("aSurface",new THREE.InterleavedBufferAttribute(interleaved,4,0));
   geometry.setAttribute("aDimensions",new THREE.InterleavedBufferAttribute(interleaved,3,4));
 }
+const exhaustRotors=new Map<THREE.InstancedMesh,{boxes: WorldBox[]; phases: number[]}>();
+
+function updateExhaustRotors(time: number){
+  for(const [mesh,{boxes,phases}] of exhaustRotors){
+    const sector=mesh.parent?.parent;
+    if(!sector?.visible) continue;
+    const values=mesh.instanceMatrix.array;
+    let changed=false;
+    for(const [i,box] of boxes.entries()){
+      const at=i*16;
+      const x=sector.position.x+values[at+12]-camera.position.x;
+      const y=sector.position.y+values[at+13]-camera.position.y;
+      const z=sector.position.z+values[at+14]-camera.position.z;
+      if(x*x+y*y+z*z>950*950) continue;
+      const roll=exhaustAngle(box.w,time,phases[i]);
+      const c=Math.cos(roll),s=Math.sin(roll),yawC=Math.cos(box.angle),yawS=Math.sin(box.angle);
+      values[at]=box.w*yawC*c;
+      values[at+1]=box.w*s;
+      values[at+2]=-box.w*yawS*c;
+      values[at+4]=-box.h*yawC*s;
+      values[at+5]=box.h*c;
+      values[at+6]=box.h*yawS*s;
+      changed=true;
+    }
+    if(changed) mesh.instanceMatrix.needsUpdate=true;
+  }
+}
+
 function drawBands(sector: RenderSector & { mesh: THREE.Group },band: number,slice?: number){
   const fogFloor=band===TOP && slice!==undefined?RIDGE_Y+SURFACE_DECK-canyonFogRange:-Infinity;
   const groups=visibleSlices(sector,band,slice).filter(group=>group.top>=fogFloor);
@@ -228,6 +258,10 @@ function drawBands(sector: RenderSector & { mesh: THREE.Group },band: number,sli
       mesh.castShadow=boxes[0].material!==MAT.glazing;
       mesh.receiveShadow=mesh.castShadow && !sector.horizon;
       mesh.computeBoundingSphere();
+      if(shape==="exhaustRotor"){
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        exhaustRotors.set(mesh,{boxes,phases:boxes.map(box=>surfaceVariation(box,sector.ox??0,sector.oz??0)/250)});
+      }
       node.add(mesh);
     }
     sector.mesh.add(node);
@@ -237,6 +271,7 @@ function removeBand(group: THREE.Group,node: THREE.Object3D){
   group.remove(node);
   for(const mesh of node.children){
     if(!(mesh instanceof THREE.InstancedMesh)) continue;
+    exhaustRotors.delete(mesh);
     mesh.geometry.dispose();
     mesh.dispose();
   }
@@ -311,6 +346,6 @@ export {
   lightLevel, cityMist, mistTime, cityEdge, fogStrength, layerAir, updateLayerAir, neighboringTier,
   roomClipCenter, roomClipHeading, roomClipSize, nightSky, skyAltitude, spaceMix, enclosedCity,
   loader, material, sky, makeGeometry, vehicle, hull, speeder, composeMatrices, renderSector, renderSlice, renderShape, visibleSlices,
-  drawBands, cityRenderRadius, setWorldAttributes, removeBand, discardSector, resize, initializeRenderer,
+  updateExhaustRotors, drawBands, cityRenderRadius, setWorldAttributes, removeBand, discardSector, resize, initializeRenderer,
 };
 export type { Renderer };

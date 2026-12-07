@@ -22,6 +22,7 @@ function worldMaterial(textures: SurfaceTextures,glazing=false){
   const emissive=kind.equal(MAT.light);
   const glass=kind.equal(MAT.glasswall).or(kind.equal(MAT.glass));
   const sign=kind.greaterThanEqual(MAT.sign);
+  const holo=kind.greaterThanEqual(MAT.holo);
   material.opacityNode=Fn(()=>{
     const owner=surface.z;
     const delta=positionWorld.sub(roomClipCenter);
@@ -78,12 +79,16 @@ function worldMaterial(textures: SurfaceTextures,glazing=false){
     const index=kind.sub(MAT.sign);
     const faceUV=normalGeometry.x.abs().greaterThan(.5).select(positionGeometry.z,positionGeometry.x).add(.5);
     const uv=normalGeometry.z.lessThan(-.5).or(normalGeometry.x.greaterThan(.5)).select(faceUV.oneMinus(),faceUV);
-    const signUV=vec2(uv,positionGeometry.y.add(.5)).clamp(.003,.997).add(vec2(index.mod(4),float(3).sub(index.div(4).floor()))).div(4);
+    const signUV=vec2(uv,positionGeometry.y.add(.5)).clamp(.003,.997).add(vec2(index.mod(4),float(5).sub(index.div(4).floor()))).div(vec2(4,6));
     const signDx=signUV.dFdx().toVar(),signDy=signUV.dFdy().toVar();
-    If(sign,()=>{base.assign(texture(textures.sign,signUV).grad(signDx,signDy).rgb.mul(1.8));});
+    If(sign,()=>{
+      const ink=texture(textures.sign,signUV).grad(signDx,signDy).toVar();
+      holo.and(ink.a.lessThan(.32)).discard();
+      base.assign(ink.rgb.mul(1.8));
+    });
     return vec4(base,1);
   })();
-  material.emissiveNode=emissive.select(diffuseColor.rgb.mul(3.2),sign.select(diffuseColor.rgb.mul(.6),vec3(0)));
+  material.emissiveNode=emissive.select(diffuseColor.rgb.mul(3.2),sign.select(diffuseColor.rgb.mul(holo.select(2.2,.6)),vec3(0)));
   return material;
 }
 

@@ -1,3 +1,4 @@
+import { addExhaust } from "./ventilation.ts";
 import type { ConcoursePlan } from "./layout.ts";
 import { LEVELS, TOP } from "./world-constants.ts";
 import { MAT, hash, lerp, randomFor } from "./world.ts";
@@ -30,6 +31,8 @@ function dressTower(add: AddBox,band: number,x: number,z: number,side: number,y:
   const level=LEVELS[band],accent=towerStyles[band].trim;
   const face=x-side*(w/2+.35);
   const height=(f: number)=>y+direction*h*f;
+  const diameter=Math.min(band>=4?8:12,h*.21,d*.18);
+  if(diameter>=3) addExhaust(add,face+side*w*.018,height(.59),z+d*.27,diameter,diameter*.28,-side*Math.PI/2);
   if(band<2){
     for(const f of [.22,.69]){
       add(x,height(f),z,w*1.025,2.1,d*1.025,level.metal,MAT.steel);
@@ -100,7 +103,11 @@ function buildIndustrialBlock(add: AddBox,band: number,b: DistrictLot,detailed: 
   add(edge-side*2.35,3.55,z,4.7,1.1,14.4,0x40525e,MAT.steel);
   add(edge-side*.22,1.6,z,.47,3.2,8.4,0x35434b,MAT.panel);
   add(edge-side*4.74,4,z,.22,.48,12.7,accent,MAT.light);
-  if(detailed) add(edge-side*4.81,5.25,z,.21,1.8,11,0xffffff,MAT.sign+12);
+  if(detailed){
+    const diameter=Math.min(23,w*.25,d*.23,height*.43);
+    addExhaust(add,edge+side*w*.035,height*.38,z+d*.15,diameter,diameter*.25,-side*Math.PI/2);
+    add(edge-side*4.81,5.25,z,.21,1.8,11,0xffffff,MAT.sign+12);
+  }
 }
 
 type RegisterLink = (a: Lot,b: Lot,x: number,z0: number,z1: number,width: number,y: number)=>void;
@@ -324,6 +331,7 @@ function buildShack(add: AddBox,b: DistrictLot,detailed: boolean){
   add(x+side*w*.18,height+2.4,z,w*.60,4.2,d*.74,colors[(b.tone+1)%4],MAT.steel,false,false,0,"industrialShell");
   add(edge-side*1.6,2.48,z,.54,.27,5,0xdc8661,MAT.light);
   if(detailed){
+    addExhaust(add,x+side*w*.18,height+2.1,z+d*.36,2.4,.74);
     add(x+side*w*.31,height+1.6,z-d*.32,1.5,3.8,1.5,0x514b44,MAT.steel);
     add(x+side*w*.31,height+3.46,z-d*.32,1.94,.37,1.96,0x8c8070,MAT.steel);
   }

@@ -1,3 +1,6 @@
+import { updateExhaustRotors } from "../render/render.ts";
+import { guideToDock } from "./dock-approach.ts";
+import type { DockWaypoint } from "./dock-approach.ts";
 import ambienceUrl from "../assets/ambience.ogg" with { type: "file" };
 import * as THREE from "three/webgpu";
 import { requiredElement as $ } from "../ui/dom.ts";
@@ -588,7 +591,7 @@ function visiblePlace(){
   }
   return closest;
 }
-let dockWaypoint: Position | null=null,shaftWaypoint: Position | null=null;
+let dockWaypoint: DockWaypoint | null=null,shaftWaypoint: Position | null=null;
 function survey(){
   const p=activePosition();
   dockWaypoint=shaftWaypoint=null;
@@ -616,10 +619,16 @@ function survey(){
   const band=layer,height=p.y-LEVELS[band].y;
   if(gate.distance<1200) shaftWaypoint={x:gate.x,y:(gallery?.y??LEVELS[band].y)+4,z:gate.z};
   let dockDistance=560;
+  let nearestDock: Position | undefined;
   for(const sector of sectors.values()) for(const dock of sector.themeDocks){
-    if(Math.abs(dock.y-p.y)>160) continue;
+    if(Math.abs(dock.y-p.y)>160 || state.flying && !sector.detailed) continue;
     const distance=Math.hypot(dock.x-p.x,dock.y-p.y,dock.z-p.z);
-    if(distance<dockDistance){dockWaypoint={x:dock.x,y:dock.y+2,z:dock.z};dockDistance=distance;}
+    if(distance<dockDistance){nearestDock=dock;dockDistance=distance;}
+  }
+  if(nearestDock){
+    const landing={x:nearestDock.x,y:nearestDock.y+landHeight,z:nearestDock.z};
+    dockWaypoint=state.flying?guideToDock(p,landing,(x,z,y)=>collision(x,z,y-.72,y+.72,1.2)):
+      {...landing,y:nearestDock.y+2};
   }
   const sector=sectors.get(chunkKey(chunkCoord(p.x),chunkCoord(p.z)));
   const ramp=sector?.plans[band].accessRamp;
@@ -1051,6 +1060,7 @@ function renderExterior(p: Position,dt: number,now: number,ride: Ride | null=nul
   const mist=air && theme?air[2]*smoothstep(209,27,Math.abs(p.y-themedAltitude(theme))):0;
   cityMist.value.set(mist && theme?themedAltitude(theme)-1-origin.y:0,air?.[1]??1,mist);
   mistTime.value=elapsed;
+  updateExhaustRotors(elapsed);
   spaceMix.value=smoothstep(2900,VACUUM_Y-RIDGE_Y,aboveRidge(p.y));
   skyAltitude.value=aboveRidge(p.y)/1000;
   if(orbitViewActive){

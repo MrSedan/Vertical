@@ -1,3 +1,4 @@
+import type { DockWaypoint } from "../game/dock-approach.ts";
 import { Vector3, type PerspectiveCamera } from "three/webgpu";
 import type { Position } from "../world/world-types.ts";
 
@@ -8,7 +9,7 @@ const points=[
 const projected=new Vector3(),viewPoint=new Vector3();
 
 function updateWaypoints(camera: PerspectiveCamera,origin: Position,player: Position,
-    dock: Position | null,shaft: Position | null,dt: number){
+    dock: DockWaypoint | null,shaft: Position | null,dt: number){
   camera.updateMatrixWorld();
   for(const [index,point] of points.entries()){
     const target=index===0?dock:shaft;
@@ -24,7 +25,8 @@ function updateWaypoints(camera: PerspectiveCamera,origin: Position,player: Posi
     if(!last || target.x!==last.x || target.y!==last.y || target.z!==last.z) point.distance=distance;
     else point.distance+=(distance-point.distance)*(1-Math.exp(-11*dt));
     point.target=target;
-    const text=point.label+" · "+Math.round(point.distance).toLocaleString("ru-RU")+" м";
+    const label=index===0 && dock?.approach?"Заход на причал":point.label;
+    const text=label+" · "+Math.round(point.distance).toLocaleString("ru-RU")+" м";
     if(element.textContent!==text) element.textContent=text;
     element.style.left=(50+50*projected.x)+"%";
     element.style.top=(50-50*projected.y)+"%";

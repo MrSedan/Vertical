@@ -252,7 +252,7 @@ function roundAngles(steps: number,extras: number[]){
 }
 const shaftFoundationDepth=SIZE/2+SHAFT_FOUNDATION_FRONT;
 const shaftFoundationZ=SHAFT_FOUNDATION_FRONT-shaftFoundationDepth/2;
-const shaftAngles=roundAngles(48,[
+const shaftAngles=roundAngles(96,[
   -SHAFT_GATE,SHAFT_GATE,Math.PI-SHAFT_GATE,Math.PI+SHAFT_GATE,
   ...[-SHAFT_FOUNDATION_HALF_WIDTH,SHAFT_FOUNDATION_HALF_WIDTH].flatMap(x=>
     [-SIZE/2,SHAFT_FOUNDATION_FRONT].map(z=>Math.atan2(z-SHAFT_Z,x)))
@@ -293,6 +293,17 @@ defineShaftShape("shaftGate",SHAFT_RADIUS/(2*SHAFT_WALL_RADIUS),true);
 defineShaftShape("shaftRail",SHAFT_RADIUS/(2*SHAFT_RAIL_RADIUS),true);
 
 for(const [name,[points,faces,paint]] of Object.entries(environmentModels)) defineShape(name,points,faces,paint,true);
+
+// Tapered Forma lofts use the bounds of each horizontal ring for collision.
+for(const name of ["canyonButtress","canyonUndercroft"]){
+  const rings=new Map<number,[number,number]>();
+  for(const [x,y,z] of shapes[name].points){
+    const [w,d]=rings.get(y)??[0,0];
+    rings.set(y,[Math.max(w,Math.abs(x)),Math.max(d,Math.abs(z))]);
+  }
+  deckProfiles[name]=[...rings].sort(([a],[b])=>a-b)
+    .map(([y,[w,d]])=>[y,w*Math.SQRT2,d*Math.SQRT2]);
+}
 
 export {
   BOX_POINTS, shapes, OCT_EDGE, OCT_DIAGONAL, TERRACE_CROWN, TOWER_SHOULDER_ROOF_EDGE, atriumWallDistance,
