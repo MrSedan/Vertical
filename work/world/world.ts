@@ -14,7 +14,7 @@ import {
   addDeckSlab, buildAirCanyon, buildCanyonCanopy, buildDeckTowers,
   buildIntermediateDecks, buildRail, buildRidgeCanyon, buildScrapyard, buildSupport, buildSurface,
   buildTowerLanding, canyonSection, canyonVolumes, deckAltitude, deckSpacing, intermediateDecks,
-  supportSite, streetHeight, towerRoofDoorInset,
+  skylaneBend, skylaneDirection, supportSite, streetHeight, towerRoofDoorInset,
 } from "./structure.ts";
 import { LEVELS, SHAFT_RADIUS, SHAFT_Z, SIZE, TOP } from "./world-constants.ts";
 import type {
@@ -238,7 +238,13 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
         for(const {index,atrium} of decks){
           const section=canyonSection(band,index);
           const passages=access.filter(box=>box[2]<section.top+2 && box[3]>section.y-2);
-          const volumes=canyonVolumes(add,passages,level.y,section.y-2,section.top+2);
+          const bend=skylaneBend(seed,cx,cz,section.y);
+          const direction=skylaneDirection(section.y);
+          const airspace: ClearanceBounds[] = bend?[[
+            Math.min(0,bend)-53,Math.max(0,bend)+53,section.y+80,section.y+239,
+            direction<0?-SIZE/2:0,direction<0?0:SIZE/2,
+          ]]:[];
+          const volumes=canyonVolumes(add,[...passages,...airspace],level.y,section.y-2,section.top+2);
           buildAirCanyon(volumes,attach,seed,cx,cz,section,atrium,decks[index+1]?.atrium,shaft,detailed,
             themeDocks,places,districtStreets,passages,solids[band]);
         }
@@ -412,6 +418,16 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
         access.push([p.x-p.w/2-1,p.x+p.w/2+1,level.y+p.y-.9,level.y+p.y+4.8,p.z-p.d/2-1,p.z+p.d/2+1]);
       }
       buildRidgeCanyon(add,access,solids[band],seed,cx,cz,shaft,detailed,themeDocks,places);
+    }
+  }
+  for(const {a,b,band} of districtStreets){
+    const steps=Math.max(1,Math.ceil(distances(a,b)/24));
+    for(let i=0;i<steps;i++){
+      const start=i/steps,end=(i+1)/steps;
+      const x0=lerp(a.x,b.x,start),x1=lerp(a.x,b.x,end);
+      const z0=lerp(a.z,b.z,start),z1=lerp(a.z,b.z,end);
+      const y=LEVELS[band].y+a.y;
+      access.push([Math.min(x0,x1)-9,Math.max(x0,x1)+9,y-.12,y+5.5,Math.min(z0,z1)-9,Math.max(z0,z1)+9]);
     }
   }
   // Docks can belong to a whole plaza, independently of its walk-in doors.

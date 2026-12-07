@@ -1,6 +1,6 @@
 import { buildConcourse, buildGrade } from "./concourses.ts";
 import { OCT_DIAGONAL, OCT_EDGE } from "./geometry.ts";
-import { skylaneOffset } from "./layout.ts";
+import { skylaneSetback, skylaneTurn, turnInsideEnd, turnInsideStart } from "./layout.ts";
 import type { ConcoursePlan } from "./layout.ts";
 import { LEVELS, SHAFT_WALL_RADIUS, SIZE } from "./world-constants.ts";
 import { MAT, SITES, SURFACE_DECK, randomFor } from "./world.ts";
@@ -82,6 +82,32 @@ type BlockOptions = {
   blank?: boolean; shape?: string; roof?: string;
 };
 
+function districtRoad(add: AddBox,route: Position[],width: number,level: (typeof LEVELS)[number],accent: number,program: ThemedLevel["id"],
+    detailed: boolean,streets: Omit<DistrictStreet, "band">[],base=0){
+  const normals=route.slice(1).map((b,i)=>{
+    const a=route[i],dx=b.x-a.x,dz=b.z-a.z,length=Math.hypot(dx,dz);
+    return {x:dz/length,z:-dx/length};
+  });
+  const marks=route.map((p,i)=>{
+    const a=normals[Math.max(0,i-1)],b=normals[Math.min(i,normals.length-1)];
+    const divisor=1+a.x*b.x+a.z*b.z;
+    return {x:(a.x+b.x)/divisor,z:(a.z+b.z)/divisor};
+  });
+  for(let i=1;i<route.length;i++){
+    const a=route[i-1],b=route[i];
+    districtSpan(add,a,b,width,level.metal,level.wall,accent,detailed,false);
+    streets.push({a:{...a,y:a.y+base},b:{...b,y:b.y+base},program});
+    if(i<route.length-1) add(b.x,b.y-.87,b.z,width,1.76,width,level.metal,MAT.steel,true,true,0,"",0,true);
+    for(const lane of [-1,1]){
+      const offset=lane*(width/2-2);
+      const x0=a.x+offset*marks[i-1].x,z0=a.z+offset*marks[i-1].z;
+      const x1=b.x+offset*marks[i].x,z1=b.z+offset*marks[i].z;
+      add((x0+x1)/2,a.y+.051,(z0+z1)/2,.72,.061,Math.hypot(x1-x0,z1-z0),accent,MAT.light,
+        false,false,Math.atan2(x1-x0,z1-z0));
+    }
+  }
+}
+
 function buildThemedStreet(add: AddBox,theme: ThemedLevel,y: number,shaft: Shaft | null,side: number,bend: number,
     detailed: boolean,streets: Omit<DistrictStreet, "band">[]){
   const level=LEVELS[theme.band],wall=theme.wall??level.wall,accent=theme.color;
@@ -89,21 +115,11 @@ function buildThemedStreet(add: AddBox,theme: ThemedLevel,y: number,shaft: Shaft
   const height=dense?[236,211,198,166][theme.band]:124;
   const width=dense?16:21;
   const point=(x: number,z: number)=>({x,z,y:y+.185});
-  const route=megablocks?[point(0,57),point(0,71),point(side*13,91)]:
-    shaft?[point(0,3),point(0,-11),point(side*27,-23),point(side*72,-23)]:
-    bend?[point(0,3),point(0,-18),point(bend,-64),point(bend,-127),point(0,-203),point(0,-220)]:
+  const route=megablocks?[point(0,57),point(0,89),point(side*27,89)]:
+    shaft?[point(0,3),point(0,-23),point(side*72,-23)]:
+    bend?[point(0,3),...skylaneTurn(bend).map(({x,z})=>point(x,-z))]:
     [point(0,3),point(0,-220)];
-  for(let i=1;i<route.length;i++){
-    const a=route[i-1],b=route[i];
-    districtSpan(add,a,b,width,level.metal,wall,accent,detailed,false);
-    streets.push({a,b,program:theme.id});
-    const dx=b.x-a.x,dz=b.z-a.z,length=Math.hypot(dx,dz);
-    for(const lane of [-1,1]){
-      const offset=lane*(width/2-2);
-      add((a.x+b.x)/2+offset*dz/length,a.y+.032,(a.z+b.z)/2-offset*dx/length,.34,.044,length,accent,MAT.light,
-        false,false,Math.atan2(dx,dz));
-    }
-  }
+  districtRoad(add,route,width,level,accent,theme.id,detailed,streets);
 
   if(!dense && !housing && !megablocks){
     const x=side*45,z=shaft?-15:-82;
@@ -116,10 +132,12 @@ function buildThemedStreet(add: AddBox,theme: ThemedLevel,y: number,shaft: Shaft
   const banks=dense?[-1,1]:[-side];
   for(const s of banks){
     // Each bank follows the street in plan. Broad, overlapping upper floors join its wings.
-    const ranges=shaft?[[-204,-32],[-32,theme.id==="buried"?94:45]]:[[-220,-146],[-146,-51],[-51,theme.id==="buried"?94:45]];
+    const end=theme.id==="buried"?69:45;
+    const ranges=shaft?[[-204,-32],[-32,end]]:[[-220,-turnInsideEnd],[-turnInsideEnd,-turnInsideStart],[-turnInsideStart,end]];
     for(const [near,far] of ranges){
-      const offset=Math.max(0,...[near,far,Math.max(near,Math.min(far,-95))].map(z=>s*skylaneOffset(bend,-z)));
-      const inner=shaft?(far<=-32?SHAFT_WALL_RADIUS+22:85):Math.max(54+offset,theme.id==="megablocks"?83:0);
+      const offset=dense?s*bend:Math.max(0,s*bend);
+      const inner=shaft?(far<=-32?SHAFT_WALL_RADIUS+22:85):
+        Math.max(skylaneSetback(offset,-far,-near,54),theme.id==="megablocks"?83:-SIZE/2);
       const outer=217,x=s*(inner+outer)/2,w=outer-inner,z=(near+far)/2,d=far-near;
       const roof=height+(near<-146?22:0)+(s===side?14:-9);
       const base=-34,shoulder=roof*.70;
@@ -232,20 +250,23 @@ function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: n
   };
   const palette=(a: number,b=wall,c=metal)=>[a,b,c];
   if(program==="buried"){
-    const turn=r()<.5?-18:-23;
-    slab(turn,113,36,49,.182,4.4,0x776b5e);
-    slab(-44,153,23,24,5.94,8,0x635348);
-    path([0,58,.185],[0,76,.185],16,false);
-    path([0,76,.19],[turn,99,.19],14,false);
-    path([turn,99,.191],[turn,124,.191],15,false);
-    path([turn,124,.192],[15,153,.192],14,false);
-    path([15,153,.193],[15,195,.193],14,false);
-    path([turn,108,.184],[-42,108,.184],10,false);
-    path([-42,108,.184],[-42,152,5.94],9);
-    block("workshop",-124,153,132,124,145,palette(0x72594d,0x5c514c),[{}],{base:5.94,shape:"canopy"});
-    path([-42,153,5.96],[-56.4,153,5.96],8,false);
-    block("archives",114,109,116,132,88,palette(0x695f50,0x5e5a56),[{}],{shape:"canopy",title:"Укрытие в старом архиве"});
-    path([turn,100,.201],[54.4,109,.201],10,false);
+    const turn=r()<.5?-63:-69;
+    const mainStreet=[[0,58],[0,88],[turn,88],[turn,123],[-31,123],[-31,198]];
+    districtRoad(shifted,mainStreet.map(([x,z])=>point(x,z,.185)),16,level,accent,program,detailed,streets,y);
+
+    // The archive wing closes the old sightline across the corner.
+    const bottom=-30,top=58;
+    put(23,(top+bottom)/2,145,82,top-bottom,92,0x645343,MAT.tower,true,false,0,"",0,false,null,-8.4);
+    put(25,top+2.25,145,86,4.5,90,metal,MAT.steel,true);
+    put(21,top-5.8,98.8,76,.88,.36,accent,MAT.light);
+
+    slab(-44,173,23,24,5.94,8,0x635348);
+    path([-31,133,.185],[-43,133,.185],10,false);
+    path([-43,133,.185],[-43,172,5.94],9);
+    block("workshop",-124,173,132,88,145,palette(0x72594d,0x5c514c),[{}],{base:5.94,shape:"canopy"});
+    path([-43,173,5.96],[-56.4,173,5.96],8,false);
+    block("archives",114,109,116,132,88,palette(0x695f50,0x5e5a56),[{offset:-35}],{shape:"canopy",title:"Укрытие в старом архиве"});
+    path([0,74,.201],[54.4,74,.201],10,false);
     for(const s of [-1,1]){
       const u=s*123,z=96,w=59,d=87,top=201.5;
       const bottom=streetFloor(side*(u+s*w/2),z-d/2)-.08;
@@ -274,7 +295,7 @@ function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: n
     put(-121,44,137,53,88,54,0x506969,MAT.steel,true,false,0,"tank");
     put(-121,82,137,53.8,1.42,54.8,accent,MAT.light,false,false,0,"octRim");
     put(124,48,79,141,96,126,0x536765,MAT.panel,true,false,0,"blade");
-    put(-153,heightBump+70,78,99,heightBump+140,208,wall,MAT.panel,true,false,0,"oct");
+    put(-153,heightBump+70,90,99,heightBump+140,172,wall,MAT.panel,true,false,0,"oct");
     put(139,heightBump+117,82,60,heightBump+119,113,0x415761,MAT.panel,true,false,0,"oct");
     mark(0,192,3,14,8.62,MAT.grating,0x5b7882);
     return;

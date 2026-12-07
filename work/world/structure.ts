@@ -4,7 +4,7 @@ import { buildCityDistrict, buildLeisurePromenade, buildThemedStreet, districtSp
 import { buildDeckServices, buildGrade, buildRaisedStreet } from "./concourses.ts";
 import { dressTower, storeyHeight, towerStyles } from "./districts.ts";
 import { atriumWallDistance, streetDeckHeight, TOWER_SHOULDER_ROOF_EDGE } from "./geometry.ts";
-import { complexAt, corridorBend, skylaneOffset } from "./layout.ts";
+import { complexAt, corridorBend, turnInsideStart, turnInsideEnd } from "./layout.ts";
 import { buildThemedDistrict } from "./themed-districts.ts";
 import {
   LEVELS, RAIL_Y, RAIL_Z, SHAFT_FOUNDATION_FRONT, SHAFT_FOUNDATION_HALF_WIDTH, SHAFT_Z, SHAFT_WALL_RADIUS, SIZE, SKYLANE_HEIGHTS, STAIRS_BASE, STAIRS_DEPTH, STAIRS_END, STAIRS_START, STOP_X,
@@ -339,7 +339,10 @@ function skylaneDirection(y: number){
 function skylaneBend(seed: string,cx: number,cz: number,y: number){
   const section=canyonAt(y);
   if(!section || section.band>3 || section.band===3 && !themedCanyon(section)) return 0;
-  return corridorBend(seed,cx,cz,y);
+  const bend=2.7*corridorBend(seed,cx,cz,y);
+  const core=bend && supportSite(seed,cx,cz);
+  const direction=themedCanyon(section)?-1:1;
+  return core && Math.sign(core.x)===Math.sign(bend) && Math.sign(core.z)===direction?-bend:bend;
 }
 
 function canyonJunction(seed: string,edge: number,cz: number,band: number,index: number){
@@ -446,7 +449,7 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
   const depth=1-band/TOP;
   const exterior=randomFor(seed,cx,cz,"canyon-exteriors/"+band+"/"+index);
   const bend=skylaneBend(seed,cx,cz,section.y);
-  const theme=themedCanyon(section),direction=theme?-1:1;
+  const theme=themedCanyon(section);
   const banks: {side: number; inner: number; outer: number; z: number; d: number; bottom: number; top: number; boxes: WorldBox[]}[]=[];
   for(const s of [-1,1]){
     const junction=canyonJunction(seed,cx+Number(s>0),cz,band,index);
@@ -461,10 +464,7 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
       const meets=(foot: Atrium | null | undefined)=>!foot || atriumWallDistance(s*193-foot.x,end*201-foot.z)>8;
       const foot=meets(lowerAtrium),roof=meets(upperAtrium);
       if(!foot && !roof) continue;
-      const height=r(),front=lerp(54,82,r())-depth*7,back=lerp(201,215,r())+depth*4;
-      const inBend=direction>0?start<211 && finish>-12:start<12 && finish>-211;
-      const routeEdge=inBend?Math.max(0,s*bend):0;
-      const bankFace=bend?Math.max(front+s*skylaneOffset(bend,z*direction),51+routeEdge):front;
+      const height=r(),bankFace=lerp(54,82,r())-depth*7,back=lerp(201,215,r())+depth*4;
       const byShaft=shaft && start<shaft.z+SHAFT_WALL_RADIUS && finish>shaft.z-SHAFT_WALL_RADIUS;
       // Leave space for the circular liner and the projecting facade equipment.
       const face=byShaft?Math.max(SHAFT_WALL_RADIUS+18,bankFace):bankFace;
@@ -583,7 +583,7 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
   };
   crossing(shaft?187:seam-86,bend?Math.max(.25,249/span):.25,17,10,level.metal,MAT.steel,229);
   const top=y+span*.70,landing=top+.021,absoluteTop=level.y+top;
-  const bridgeWidth=bend?218:201,bridgeDepth=31,bridgeThickness=18;
+  const bridgeWidth=201,bridgeDepth=31,bridgeThickness=18;
   const open=(z: number,front: number,back: number,minX: number,maxX: number)=>!passages.some(([l,r,b,t,n,f])=>
     absoluteTop+6>b && absoluteTop<t && l<maxX && r>minX && n<z+back && f>z-front) &&
     !solids.some(box=>box.y-box.h/2<absoluteTop+2.2 && box.y+box.h/2>absoluteTop+.08 &&
@@ -1017,6 +1017,13 @@ function buildFactoryDeck(add: AddBox,attach: AttachBuilding,seed: string,cx: nu
       }
     }
   }
+  if(bend && !venueSide){
+    const s=Math.sign(bend),front=bend-s*57,back=-s*69;
+    const z=(turnInsideStart+turnInsideEnd)/2,d=turnInsideEnd-turnInsideStart;
+    const x=(front+back)/2,w=Math.abs(front-back),base=55,top=168;
+    add(x,y+(top+base)/2,z,w,top-base,d,level.wall,MAT.tower,true,false,0,"industrialShell",0,false,null,-8.4);
+    add(x,y+top-1.9,z,w*.96,3.8,d+.6,level.metal,MAT.steel);
+  }
   for(const bridge of crossings){
     const {x,z,top}=bridge;
     buildRaisedStreet(add,x,z,14.4,8.35,top+.018,y,level.metal,accent,detailed);
@@ -1113,7 +1120,7 @@ function buildIntermediateDecks(add: AddBox,attach: AttachBuilding,seed: string,
     const streets: Omit<DistrictStreet, "band">[]=[];
     const districtY=y+8;
     if(theme){
-      const bend=corridorBend(seed,cx,cz,level.y+y);
+      const bend=band<=3?skylaneBend(seed,cx,cz,level.y+y):1.6*corridorBend(seed,cx,cz,level.y+y);
       const side=randomFor(seed,cx,cz,theme.district?theme.id+"/plan":theme.id)()<.5?-1:1;
       const openSide=core && core.z>0?-Math.sign(core.x):side;
       buildThemedStreet(add,theme,districtY,shaft,openSide,bend,detailed,streets);
