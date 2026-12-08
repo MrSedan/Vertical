@@ -216,10 +216,11 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
         }
       }
     }
-    const cutRoads=canyonVolumes(put,clearances,level.y,-Infinity,Infinity);
-    const add: AddBox=(x,y,z,w,h,d,color,material,solid,...rest)=>{
-      const draw=solid?cutRoads:put;
-      draw(x,y,z,w,h,d,color,material,solid,...rest);
+    const cutRoads=canyonVolumes(put,clearances,level.y,-Infinity,Infinity,true);
+    const add: AddBox=(x,y,z,w,h,d,color,material,solid,walkable,angle,shape,roll,...rest)=>{
+      const trim=material===MAT.light && !angle && !shape && !roll;
+      const draw=solid || trim?cutRoads:put;
+      draw(x,y,z,w,h,d,color,material,solid,walkable,angle,shape,roll,...rest);
     };
 
     const attach: AttachBuilding=(building,build)=>{
@@ -268,7 +269,7 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
           const section=canyonSection(band,index);
           const passages=access.filter(box=>box[2]<section.top+2 && box[3]>section.y-2);
           const volumes=canyonVolumes(add,passages,level.y,section.y-2,section.top+2);
-          buildAirCanyon(volumes,attach,seed,cx,cz,section,atrium,decks[index+1]?.atrium,shaft,detailed,
+          buildAirCanyon(volumes,put,attach,seed,cx,cz,section,atrium,decks[index+1]?.atrium,shaft,detailed,
             themeDocks,places,districtStreets,passages,solids[band]);
         }
       });

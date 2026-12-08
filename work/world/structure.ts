@@ -337,19 +337,37 @@ function canyonJunction(seed: string,edge: number,cz: number,band: number,index:
   return r()<.37?lerp(-17,17,r()):null;
 }
 
-function canyonVolumes(add: AddBox,access: ClearanceBounds[],base: number,bottom: number,top: number): AddBox{
+function canyonVolumes(add: AddBox,access: ClearanceBounds[],base: number,bottom: number,top: number,staggerWalls=false): AddBox{
   const passages=access.filter(box=>box[2]<top && box[3]>bottom)
     .map<ClearanceBounds>(([l,r,b,t,n,f])=>[l,r,b-base,t-base,n,f]);
-  const cutHeights=new Map<string, number>();
+  const cutOffsets=new Map<string, number>();
   return (x,y,z,w,h,d,color,mat,solid,walkable,angle,shape,roll,deck,footprint,storey,bridgeFloor)=>{
     if(footprint?.kind==="wall" || footprint?.kind==="hole" || footprint?.kind==="atrium"){
       add(x,y,z,w,h,d,color,mat,solid,walkable,angle,shape,roll,deck,footprint,storey,bridgeFloor);
       return;
     }
     const full: ClearanceBounds=[x-w/2,x+w/2,y-h/2,y+h/2,z-d/2,z+d/2];
+    let insets: Map<string, number> | undefined;
+    const inset=(face: number,at: number,step: number,altitude=0)=>{
+      const key=face+":"+at+":"+altitude;
+      const offsets=insets??=new Map();
+      const current=offsets.get(key);
+      if(current!==undefined) return current;
+      const next=(cutOffsets.get(key)??0)+step;
+      cutOffsets.set(key,next);
+      offsets.set(key,next);
+      return next;
+    };
     let segments=[full];
-    for(const [x0,x1,y0,y1,z0,z1] of passages){
+    for(let [x0,x1,y0,y1,z0,z1] of passages){
       if(x1<=full[0] || x0>=full[1] || y1<=full[2] || y0>=full[3] || z1<=full[4] || z0>=full[5]) continue;
+      if(solid && staggerWalls){
+        // Offset overlapping wall faces before splitting the box, so the pieces still meet.
+        if(x0>full[0]) x0-=inset(0,x0,.03,y0);
+        if(x1<full[1]) x1+=inset(1,x1,.03,y0);
+        if(z0>full[4]) z0-=inset(4,z0,.03,y0);
+        if(z1<full[5]) z1+=inset(5,z1,.03,y0);
+      }
       segments=segments.flatMap(box=>{
         const [l,r,b,t,n,f]=box;
         const a=Math.max(x0,l),e=Math.min(x1,r),low=Math.max(y0,b),high=Math.min(y1,t),near=Math.max(z0,n),far=Math.min(z1,f);
@@ -363,20 +381,10 @@ function canyonVolumes(add: AddBox,access: ClearanceBounds[],base: number,bottom
       add(x,y,z,w,h,d,color,mat,solid,walkable,angle,shape,roll,deck,footprint,storey,bridgeFloor);
       return;
     }
-    const insets=new Map<string, number>();
-    const inset=(at: number,side: number)=>{
-      const key=side+":"+at;
-      const current=insets.get(key);
-      if(current!==undefined) return current;
-      const next=(cutHeights.get(key)??0)+.38;
-      cutHeights.set(key,next);
-      insets.set(key,next);
-      return next;
-    };
     for(const [l,r,b,t,n,f] of segments){
       // Overlapping banks must not share a visible cap at a passage cut.
-      const low=solid && b!==full[2]?b+inset(b,1):b;
-      const high=solid && t!==full[3]?t-inset(t,-1):t;
+      const low=solid && b!==full[2]?b+inset(2,b,.38):b;
+      const high=solid && t!==full[3]?t-inset(3,t,.38):t;
       if(high-low<=.01) continue;
       add((l+r)/2,(low+high)/2,(n+f)/2,r-l,high-low,f-n,color,mat,solid,walkable && t===full[3],0,"",0,deck,null,storey);
     }
@@ -428,7 +436,7 @@ function buildCanyonDeck(add: AddBox,y: number,depth: number,tint: number,level:
   }
 }
 
-function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,section: ReturnType<typeof canyonSection>,lowerAtrium: Atrium | null,upperAtrium: Atrium | null | undefined,shaft: Shaft | null,detailed: boolean,docks: ThemeDock[],places: Place[],streets: DistrictStreet[],passages: ClearanceBounds[],solids: WorldBox[]){
+function buildAirCanyon(add: AddBox,addTunnelLight: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,section: ReturnType<typeof canyonSection>,lowerAtrium: Atrium | null,upperAtrium: Atrium | null | undefined,shaft: Shaft | null,detailed: boolean,docks: ThemeDock[],places: Place[],streets: DistrictStreet[],passages: ClearanceBounds[],solids: WorldBox[]){
   const {band,index,span}=section;
   const level=LEVELS[band],y=section.y-level.y;
   const r=randomFor(seed,cx,cz,"air-canyon/"+band+"/"+index);
@@ -554,7 +562,11 @@ function buildAirCanyon(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
       const banksAtMouth=banks.filter(bank=>Math.abs(bank.z-z)+31<bank.d/2);
       const west=banksAtMouth.find(bank=>bank.side<0),east=banksAtMouth.find(bank=>bank.side>0);
       if(!west || !east || blocksApproach(z,Math.max(west.outer,east.outer)-16,tunnel.center+tunnel.height/2,span*.60)) continue;
-      buildSkylaneTunnel(add,band,y,z,span,-west.outer+16,east.outer-16,detailed);
+      // The tunnel already provides the opening for its own lining and lights.
+      buildSkylaneTunnel((...box)=>{
+        const draw=box[7]===MAT.light?addTunnelLight:add;
+        draw(...box);
+      },band,y,z,span,-west.outer+16,east.outer-16,detailed);
       break;
     }
   }

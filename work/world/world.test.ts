@@ -86,6 +86,8 @@ test("live skylanes clear the tunnel lining and nearby solid geometry",()=>{
     expect(centers.length).toBeGreaterThan(0);
     for(const collar of centers){
       const section=canyonAt(collar.y)!;
+      expect(detailed.bands[section.band].some(box=>box.material===world.MAT.light &&
+        box.z===collar.z && Math.abs(box.x)===55 && box.y===section.y+197)).toBe(true);
       const roof=detailed.solids[section.band].find(box=>box.material===world.MAT.tower &&
         Math.abs(box.z-collar.z)<1 && box.d>=tunnel.length-1 && box.w>SIZE*.65 &&
         box.y-box.h/2>collar.y+tunnel.openingHeight/2 && box.y+box.h/2>collar.y+200);
@@ -218,6 +220,32 @@ test("canyon flight lanes run crosswise for at least 25 meters through a right-a
       else if(crosswise<=25) crosswise=0;
     }
     expect(crosswise).toBeGreaterThan(25);
+  }
+});
+
+test("the Water Collection Deck clips facade lights at the flight road",()=>{
+  const sector=world.buildSector("vertical-regression",9,-5,true);
+  const lights=sector.bands[0].filter(box=>box.material===world.MAT.light && box.color===0x84e7d5 &&
+    box.y>2690 && box.y<2740 && box.d>10);
+  expect(lights.length).toBeGreaterThan(0);
+  expect(lights.every(box=>box.z+box.d/2<=-77+.001 || box.z-box.d/2>=35-.001)).toBe(true);
+});
+
+test("walls cut by the Water Collection Deck flight road have separate faces",()=>{
+  for(const detailed of [false,true]){
+    const sector=world.buildSector("vertical-regression",9,-5,detailed);
+    for(const [edge,side] of [[-77,1],[35,-1]]){
+      const walls=sector.solids[0].filter(box=>!box.angle && !box.shape && box.y+box.h/2>2620 && box.y-box.h/2<2779);
+      const face=(box: WorldBox)=>box.z+side*box.d/2;
+      const cut=walls.filter(box=>Math.abs(face(box)-edge)<1);
+      expect(cut.length).toBeGreaterThan(1);
+      for(const [i,a] of cut.entries()){
+        const overlapping=cut.slice(i+1).some(b=>Math.abs(face(a)-face(b))<.005 &&
+          Math.abs(a.x-b.x)<(a.w+b.w)/2-1 &&
+          Math.min(a.y+a.h/2,b.y+b.h/2,2779)-Math.max(a.y-a.h/2,b.y-b.h/2,2620)>1);
+        expect(overlapping).toBe(false);
+      }
+    }
   }
 });
 
@@ -447,7 +475,7 @@ test("builds the same starting sector from a saved seed", () => {
 
   expect(sector.shaft).toEqual({ x: 0, z: -122, r: 76 });
   expect(sector.shuttleDock?.id).toBe("port:0:0");
-  expect(sector.bands.map(band => band.length)).toEqual([2803, 4169, 5348, 5135, 5922, 4516, 1222]);
+  expect(sector.bands.map(band => band.length)).toEqual([2803, 4168, 5347, 5135, 5922, 4516, 1222]);
   expect(world.buildSector("vertical-regression", 0, 0, true)).toEqual(sector);
 });
 
@@ -680,8 +708,8 @@ test("the upper shaft galleries keep clearance from the dock edge to the termina
 });
 
 const sectorBaseline = [
-  ["starting sector","vertical-regression",0,0,"cbd9bb334c62cf1d62cf0f6d38d875b850c05a8f855a60823d1cace47c998724","324420dae824dc55a04ff4aa23aa3ddeec1a6edac6a637bb01663425aa01db5c"],
-  ["ridge canyon","vertical-regression",-5,-3,"ede403635a119321132988518e9d11245ed14ca6d5ba8da1f3367d64536a9b15","1c8f7e82bbab5430a4a94e49697c9347a341af9557ec863622fa38805ea1d337"],
+  ["starting sector","vertical-regression",0,0,"6e050140db81c0668764783f4031d57843d51c25771c90881045218867e85de1","26278255eab1d951358685249952de4635b7eae23090b3c03762a61413d62360"],
+  ["ridge canyon","vertical-regression",-5,-3,"e7325759f34bee98e1765af85a4825f0a6ff9dc7feca9425b78f5910a683b255","9a5df8c9ef449096e332720349939041a9d31e4c76e613fb57308c006d19b2ff"],
   ["shaft sector","vertical-regression",-3,-1,"89fa4b55dbcded100a8fcdee9b1991b7b531a385f54df637deb7f0d753257b49","66dc3bbc998204df61516eec5477cec0e3246e188d45efeb45f5434ffc31ec5a"],
   ["lower decks","bridge-coverage",-1,-2,"a8675fccfb23830fec06727bb19e02d7d90f449b3b8a8b3fe9a27e4eebcc2581","83f3d618c90f8dcfbf17b029e874ef2492b6804f4183660aa3b31f75b6e22a14"],
 ] as const;
