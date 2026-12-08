@@ -122,7 +122,7 @@ function readSave(): GameState | null {
 }
 function freshState(seed=crypto.getRandomValues(new Uint32Array(2)).join("-")): GameState {
   return {
-    seed, layout:20, orbitLayout:3, cityLayout:4, reliefLayout:2, player:{x:0,y:.14,z:64}, ship:{x:8,y:landHeight+.14,z:55,yaw:0},
+    seed, layout:21, orbitLayout:3, cityLayout:4, reliefLayout:2, player:{x:0,y:.14,z:64}, ship:{x:8,y:landHeight+.14,z:55,yaw:0},
     yaw:0,pitch:.03,flying:false,cells:[],log:[]
   };
 }
@@ -745,12 +745,12 @@ function pointerLock(){
   try {engine.domElement.requestPointerLock()?.catch(()=>{});} catch {}
 }
 function migrateLayout(){
-  if(state.layout===20) return;
-  if((state.layout===17 || state.layout===18 || state.layout===19) && activePosition().y>=ORBIT_EDGE){
-    state.layout=20;
+  if(state.layout===21) return;
+  if((state.layout===17 || state.layout===18 || state.layout===19 || state.layout===20) && activePosition().y>=ORBIT_EDGE){
+    state.layout=21;
     return;
   }
-  if(state.layout===undefined || ![8,9,10,11,12,13,14,15,16,17,18,19].includes(state.layout)){
+  if(state.layout===undefined || ![8,9,10,11,12,13,14,15,16,17,18,19,20].includes(state.layout)){
     state.player.y=newAltitude(state.player.y);
     state.ship.y=newAltitude(state.ship.y);
     const visited=new Map<string, ReturnType<typeof buildSector>>();
@@ -806,7 +806,7 @@ function migrateLayout(){
       state.ship={x,y:y+landHeight,z,yaw:state.yaw};
     }
   }
-  state.layout=20;
+  state.layout=21;
 }
 function migrateCity(){
   const before=state.cityLayout??0;

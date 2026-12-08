@@ -1,6 +1,6 @@
 import type { RaisedLot } from "./districts.ts";
-import { LEVELS, STAIRS_START, STOP_X, TOP } from "./world-constants.ts";
-import { SURFACE_DECK, clamp, distances, lerp, randomFor, shaftIn } from "./world.ts";
+import { SIZE, STAIRS_START, STOP_X, TOP } from "./world-constants.ts";
+import { SURFACE_DECK, distances, lerp, randomFor, shaftIn } from "./world.ts";
 import type { HorizontalPoint, LandingPad, Position, Shaft } from "./world-types.ts";
 
 type Complex = HorizontalPoint & { axis: "x" | "z"; join: 1 | -1; length: number; width: number };
@@ -41,30 +41,36 @@ function complexAt(seed: string,cx: number,cz: number,band: number): Complex | n
   return {x,z,axis,join:first?1:-1,length:342,width:[376,362,348,286,274,264][band]};
 }
 
-function corridorBend(seed: string,cx: number,cz: number,y: number){
-  if(shaftIn(seed,cx,cz)) return 0;
-  const r=randomFor(seed,cx,cz,"skylane-bend/"+y);
-  if(r()>=.34) return 0;
-  return (r()<.5?-1:1)*lerp(38,53,r());
+function circuitSpan(seed: string,cell: number,axis: "x" | "z"){
+  const start=Math.floor((cell-1)/10)*10+1;
+  const split=start+4+Math.floor(randomFor(seed,start,0,"city-streets/"+axis)()*3);
+  return cell<split?[start,split-1] as const:[split,start+9] as const;
 }
 
-const turnEntry=48,turnExit=171;
-const turnInsideStart=92,turnInsideEnd=128;
-
-function skylaneTurn(bend: number){
-  return [{x:0,z:0},{x:0,z:turnEntry},{x:bend,z:turnEntry},{x:bend,z:turnExit},{x:0,z:turnExit},{x:0,z:220}];
+function streetCircuit(seed: string,cx: number,cz: number){
+  const [west,east]=circuitSpan(seed,cx,"x"),[north,south]=circuitSpan(seed,cz,"z");
+  return {west,east,north,south};
 }
 
-function skylaneSetback(bend: number,near: number,far: number,clearance: number){
-  if(near>=turnInsideStart && far<=turnInsideEnd) return clearance+bend;
-  if(far<10 || near>=217) return clearance;
-  return clearance+Math.max(0,bend);
+const groundStreetInset=108;
+
+function circuitStreet(seed: string,cx: number,cz: number,z: number,inset=0): HorizontalPoint[]{
+  const {west,east,north,south}=streetCircuit(seed,cx,cz),edge=SIZE/2;
+  const x=cx===west?inset:-inset;
+  if(cz===north || cz===south){
+    if(cx===west || cx===east) return [{x,z:cz===north?edge:-edge},{x,z},{x:cx===west?edge:-edge,z}];
+    return [{x:-edge,z},{x:edge,z}];
+  }
+  return cx===west || cx===east?[{x,z:-edge},{x,z:edge}]:[];
+}
+
+function namedStreetZ(id: string | undefined){
+  return id==="buried"?88:-21;
 }
 
 function concoursePlan(seed: string,cx: number,cz: number,band: number,shaft: Shaft | null,complex: Complex | null,buildings: RaisedLot[]): ConcoursePlan{
   const r=randomFor(seed,cx,cz,"concourse-"+band);
   const home=cx===0 && cz===0;
-  const streetBend=band<=3?corridorBend(seed,cx,cz,LEVELS[band].y):0;
   const point=(x: number,z: number,y=0)=>({x,z,y});
   const hub=complex?(complex.axis==="x"?point(-170*complex.join,0):point(0,-170*complex.join))
     :home && band===0?point(8,55):point(lerp(-8,9,r()),shaft?48:lerp(-10,14,r()));
@@ -125,25 +131,13 @@ function concoursePlan(seed: string,cx: number,cz: number,band: number,shaft: Sh
   }
   if(shaft && band===0) path(dock,point(0,shaft.z+11),12,8);
   const station=point(STOP_X,STAIRS_START+.12);
-  if(streetBend){
-    const x=clamp(streetBend*.59,-24,24),z=band===0?91:76;
-    const turn=junction(dock.x,z,16,16);
-    const across=junction(x,z,16,16);
-    const back=junction(x,119,16,16);
-    const rail=junction(station.x,119,16,16);
-    path(dock,turn,12);
-    path(turn,across,12);
-    path(across,back,12);
-    path(back,rail,12);
-    path(rail,station,11,4);
-  }else if(band===0){
+  if(band===0){
     path(dock,station,12,4);
-  }else{
-    const bend=junction(lerp(-17,-9,r()),lerp(103,120,r()),17,18);
-    path(dock,bend,12);
-    path(bend,station,11,4);
+    return {hub,dock,segments,joints,complex};
   }
-  if(band===0) return {hub,dock,segments,joints,complex};
+  const bend=junction(lerp(-17,-9,r()),lerp(103,120,r()),17,18);
+  path(dock,bend,12);
+  path(bend,station,11,4);
   const accessRamp={
     a:point(dock.x+10,dock.z+dock.d/2+39,SURFACE_DECK),
     b:point(dock.x+10,dock.z+dock.d/2-.16)
@@ -159,5 +153,5 @@ function concoursePlan(seed: string,cx: number,cz: number,band: number,shaft: Sh
   return {hub,dock,segments,joints,complex,court,accessRamp};
 }
 
-export { complexAt, concoursePlan, corridorBend, skylaneTurn, skylaneSetback, turnInsideStart, turnInsideEnd };
+export { circuitStreet, complexAt, concoursePlan, groundStreetInset, namedStreetZ, streetCircuit };
 export type { Complex, Concourse, ConcoursePad, ConcoursePlan };

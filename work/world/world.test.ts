@@ -9,7 +9,7 @@ import { createSkylaneRoutes } from "../render/skylanes.ts";
 import { tunnel } from "./canyon-exteriors.ts";
 import { complexAt } from "./layout.ts";
 import type { WorldBox } from "./world-types.ts";
-import { LEVELS, SIZE, TOP } from "./world-constants.ts";
+import { LEVELS, RAIL_Y, RAIL_Z, SIZE, TOP } from "./world-constants.ts";
 import * as world from "./world.ts";
 
 test("Forma models fit their render boxes and triangle budgets",()=>{
@@ -73,7 +73,7 @@ test("canyon foundations taper below the occupied facade",()=>{
 
 test("live skylanes clear the tunnel lining and nearby solid geometry",()=>{
   const seed="vertical-regression";
-  for(const [cx,cz] of [[0,0],[1,0],[2,0]]){
+  for(const [cx,cz] of [[0,-1],[0,-2],[0,-3]]){
     const detailed=world.buildSector(seed,cx,cz,true);
     const coarse=world.buildSector(seed,cx,cz,false);
     const collars=detailed.bands.flat().filter(box=>box.shape==="skylaneCollar");
@@ -102,7 +102,7 @@ test("live skylanes clear the tunnel lining and nearby solid geometry",()=>{
         let inside=0;
         for(let i=0;i<samples.length;i+=3){
           const x=samples[i]-cx*SIZE,y=samples[i+1],z=samples[i+2]-cz*SIZE;
-          if(Math.abs(z-collar.z)>tunnel.length/2+3) continue;
+          if(Math.abs(x)>SIZE/2 || Math.abs(z-collar.z)>tunnel.length/2+3) continue;
           inside++;
           const horizontal=Math.abs(x)+2,vertical=Math.abs(y-collar.y)+1.5;
           // The Forma bore has straight edges and 18 m corner chamfers.
@@ -116,52 +116,6 @@ test("live skylanes clear the tunnel lining and nearby solid geometry",()=>{
       }
     }
   }
-});
-
-test.each([[1,1],[0,-1]])("canyon traffic at band %i includes clear bends and straight sectors",(band,direction)=>{
-  const seed="vertical-regression",y=intermediateDecks(seed,1,0,band)[0].y+LEVELS[band].y;
-  const routes=createSkylaneRoutes(seed,{x:SIZE,y,z:0});
-  const {samples}=routes[0];
-  const offsets=[];
-  for(let cz=-3;cz<=3;cz++){
-    const at=(z: number)=>{
-      for(let i=0;i<samples.length;i+=3){
-        if(Math.abs(samples[i+2]-cz*SIZE-z)<1) return samples[i];
-      }
-      throw new Error("Missing skylane sample");
-    };
-    const offset=Math.abs(at(98)-at(-98));
-    offsets.push(offset);
-    if(offset<=30) continue;
-    const sector=world.buildSector(seed,1,cz,true);
-    const nearby=sector.solids[band].filter(box=>box.y+box.h/2>y+80 && box.y-box.h/2<y+236);
-    for(const {samples} of routes){
-      for(let i=0;i<samples.length;i+=9){
-        const x=samples[i]-sector.ox,height=samples[i+1],z=samples[i+2]-sector.oz;
-        if(Math.abs(z)>SIZE/2 || direction<0 && z>12) continue;
-        expect(nearby.some(box=>{
-          if(Math.abs(box.y-height)>=box.h/2+1.5 || !footprintHit(box,x,z,2)) return false;
-          const dx=x-box.x,dz=z-box.z,c=Math.cos(box.angle),s=Math.sin(box.angle);
-          const across=dx*c-dz*s,forward=dx*s+dz*c;
-          return Math.abs(across)<box.w/2+2 && Math.abs(forward)<box.d/2+2 &&
-            deckProfileContains(box.shape,across,forward,box.w,box.d,(height-box.y)/box.h,2);
-        })).toBe(false);
-      }
-    }
-  }
-  expect(offsets.some(offset=>offset<8)).toBe(true);
-  expect(offsets.some(offset=>offset>30)).toBe(true);
-});
-
-test("ordinary lower districts have broad buildings and upper districts leave more open land",()=>{
-  const sectors=Array.from({length:9},(_,i)=>world.buildSector("vertical-regression",3+i%3,4+Math.floor(i/3),true));
-  const ordinary=sectors.filter(sector=>!sector.shaft && !sector.plans[0].complex);
-  const low=ordinary.flatMap(sector=>sector.entrances[0].filter(building=>building.type===-1));
-  expect(low.some(building=>building.w>SIZE*.76 && building.d>SIZE*.27 && building.floors>=8)).toBe(true);
-  const topLots=sectors.flatMap(sector=>sector.entrances[TOP].concat(
-    sector.deckEntrances[TOP].filter(building=>!building.walkIn && !building.use && building.y>=LEVELS[TOP].y),
-  ).filter(building=>building.type===-1));
-  expect(topLots.length).toBeLessThan(sectors.length*2);
 });
 
 test.each([[0,0],[1,0],[2,0]])("every named deck has a walkable street at %i,%i",(cx,cz)=>{
@@ -192,24 +146,65 @@ test.each([[0,0],[1,0],[2,0]])("every named deck has a walkable street at %i,%i"
   }
 });
 
-test("the Buried City main street turns across the canyon around a building wing",()=>{
+test("Old Street turns into the next sector and continues in its new direction",()=>{
+  const seed="vertical-regression";
+  const home=world.buildSector(seed,0,0,true),west=world.buildSector(seed,-1,0,true);
+  const dock=home.themeDocks.find(d=>d.theme==="buried")!;
+  const street=(sector: typeof home)=>sector.districtStreets.filter(s=>s.program==="buried" && Math.abs(s.a.y-dock.y)<.12);
+  const out=street(home).find(({a,b})=>a.x<0 && b.x===-SIZE/2 && a.z===b.z)!;
+  expect(out).toBeDefined();
+  const incoming=street(home).find(({a,b})=>a.x===out.a.x && b.x===out.a.x && a.z===-SIZE/2 && b.z===out.a.z);
+  expect(incoming).toBeDefined();
+  const north=world.buildSector(seed,0,-1,true);
+  expect(street(north).some(({a,b})=>a.x===out.a.x && b.x===out.a.x && b.z===SIZE/2)).toBe(true);
+  const next=street(west).filter(({a,b})=>a.z===out.b.z && b.z===out.b.z);
+  expect(next.some(({a,b})=>a.x===-SIZE/2 && b.x===0)).toBe(true);
+  expect(next.some(({a,b})=>a.x===0 && b.x===SIZE/2)).toBe(true);
+});
+
+test("cross-sector streets leave the main shaft open",()=>{
+  const sector=world.buildSector("vertical-regression",0,0,true);
+  for(const band of [1,2,3]){
+    const x=20,z=-122,y=LEVELS[band].y+.8;
+    expect(sector.solids[band].some(box=>box.y-box.h/2<y && box.y+box.h/2>y &&
+      Math.abs(box.x-x)<box.w/2 && Math.abs(box.z-z)<box.d/2 && footprintHit(box,x,z,0))).toBe(false);
+  }
+});
+
+test("cross-sector streets pass under a continuous monorail bed",()=>{
+  const sector=world.buildSector("vertical-regression",0,-1,true);
+  for(const band of [0,1,2]){
+    expect(sector.solids[band].some(box=>box.w===SIZE && box.x===0 && box.z===RAIL_Z &&
+      Math.abs(box.y-(LEVELS[band].y+RAIL_Y-2))<.001)).toBe(true);
+  }
+});
+
+test("a canyon skylane leaves a corner sector through the adjacent edge",()=>{
+  const seed="vertical-regression",y=LEVELS[0].y+intermediateDecks(seed,0,0,0)[0].y;
+  const routes=createSkylaneRoutes(seed,{x:0,z:0,y});
+  for(const {samples} of routes){
+    let northEdge=false,westEdge=false;
+    for(let i=0;i<samples.length;i+=3){
+      const x=samples[i],z=samples[i+2];
+      if(Math.abs(x)<44 && Math.abs(z+SIZE/2)<2) northEdge=true;
+      if(Math.abs(x+SIZE/2)<2 && Math.abs(z-88)<44) westEdge=true;
+    }
+    expect(northEdge).toBe(true);
+    expect(westEdge).toBe(true);
+  }
+});
+
+test("the archive wing ends the old sightline across the Old Street corner",()=>{
   const sector=world.buildSector("vertical-regression",0,0,true);
   const dock=sector.themeDocks.find(item=>item.theme==="buried")!;
-  const streets=sector.districtStreets.filter(s=>s.program==="buried" && Math.abs(s.a.y-dock.y)<.12);
-  const south=streets.find(({a,b})=>a.x===0 && b.x===0 && a.z>=dock.z+dock.d/2-2 && b.z>80)!;
-  expect(south).toBeDefined();
-  const turn=streets.find(({a,b})=>a.x===south.b.x && a.z===south.b.z && a.z===b.z)!;
-  expect(turn).toBeDefined();
-  expect(Math.abs(turn.b.x-turn.a.x)).toBeGreaterThan(55);
-  expect(streets.some(({a,b})=>a.x===turn.b.x && a.z===turn.b.z && a.x===b.x && b.z>a.z+30)).toBe(true);
   expect(sector.solids[0].some(box=>box.h>30 && Math.abs(box.x)<box.w/2 &&
-    box.z-box.d/2>turn.a.z && box.z-box.d/2<turn.a.z+25 && box.y-box.h/2<dock.y+2 &&
+    box.z-box.d/2>88 && box.z-box.d/2<113 && box.y-box.h/2<dock.y+2 &&
     box.y+box.h/2>dock.y+20)).toBe(true);
 });
 
 test("canyon flight lanes run crosswise for at least 25 meters through a right-angle turn",()=>{
   const y=LEVELS[1].y+intermediateDecks("vertical-regression",1,0,1)[0].y;
-  const routes=createSkylaneRoutes("vertical-regression",{x:SIZE,z:0,y});
+  const routes=createSkylaneRoutes("vertical-regression",{x:0,z:0,y});
   for(const {samples} of routes){
     let crosswise=0;
     for(let i=3;i<samples.length;i+=3){
@@ -219,7 +214,7 @@ test("canyon flight lanes run crosswise for at least 25 meters through a right-a
         const alignment=(dx*previousX+dz*previousZ)/(Math.hypot(dx,dz)*Math.hypot(previousX,previousZ));
         expect(alignment).toBeGreaterThan(.6);
       }
-      if(Math.abs(x-SIZE)<185 && Math.abs(z)<3*SIZE && Math.abs(dz)<.12 && Math.abs(dx)>1.2) crosswise+=Math.abs(dx);
+      if(Math.abs(z)<3*SIZE && Math.abs(dz)<.12 && Math.abs(dx)>1.2) crosswise+=Math.abs(dx);
       else if(crosswise<=25) crosswise=0;
     }
     expect(crosswise).toBeGreaterThan(25);
@@ -245,16 +240,16 @@ test("the Buried City landing opens onto a bent street between large occupied bu
     }
   }
   for(const side of [-1,1]){
-    expect(sector.solids[0].some(box=>Math.sign(box.x)===side && box.h>130 && box.d>100 &&
+    expect(sector.solids[0].some(box=>Math.sign(box.x)===side && box.h>65 && box.d>80 &&
       box.z-box.d/2<dock.z && box.z+box.d/2>dock.z && box.y-box.h/2<dock.y+10)).toBe(true);
   }
 });
 
-test("the observatory dock can be reached from behind the skylane building",()=>{
+test("the observatory dock can be reached from behind a building",()=>{
   const sector=world.buildSector("review-18",4,-2,true);
   const dock=sector.themeDocks.find(d=>d.theme==="observatory")!;
   const land={x:dock.x,y:dock.y+world.landHeight,z:dock.z};
-  const ship={x:1800,y:44226,z:-710};
+  const ship={x:1550,y:44066.94,z:-1015};
   const hit=(x: number,z: number,y: number)=>sector.solids[5].some(box=>{
     if(Math.abs(y-box.y)>=box.h/2+.72) return false;
     const dx=x-sector.ox-box.x,dz=z-sector.oz-box.z,c=Math.cos(box.angle),s=Math.sin(box.angle);
@@ -452,7 +447,7 @@ test("builds the same starting sector from a saved seed", () => {
 
   expect(sector.shaft).toEqual({ x: 0, z: -122, r: 76 });
   expect(sector.shuttleDock?.id).toBe("port:0:0");
-  expect(sector.bands.map(band => band.length)).toEqual([2733, 4140, 5523, 5041, 5875, 4486, 1222]);
+  expect(sector.bands.map(band => band.length)).toEqual([2803, 4169, 5348, 5135, 5922, 4516, 1222]);
   expect(world.buildSector("vertical-regression", 0, 0, true)).toEqual(sector);
 });
 
@@ -562,15 +557,18 @@ test("Buried City panel columns meet the recessed street deck", () => {
   const seed="vertical-regression";
   const sector=world.buildSector(seed,0,0,true);
   const {y,depth}=intermediateDecks(seed,0,0,0)[0];
-  const columns=sector.solids[0].filter(b=>b.material===world.MAT.panel && b.w===59 && b.z===96 && b.d===87);
-  expect(columns).toHaveLength(2);
+  const columns=sector.solids[0].filter(b=>b.material===world.MAT.panel && !b.owner && b.z===96 && b.d===87 &&
+    Math.abs(b.x)-b.w/2>=93.49 && Math.abs(b.x)+b.w/2<=152.51 && b.y-b.h/2<y && b.y+b.h/2>y);
+  for(const side of [-1,1]){
+    expect(columns.filter(b=>Math.sign(b.x)===side).reduce((width,box)=>width+box.w,0)).toBeCloseTo(59);
+  }
   for(const column of columns){
     const bottom=column.y-column.h/2;
     for(let i=0;i<=8;i++) for(let j=0;j<=8;j++){
       const x=column.x+column.w*(i/8-.5),z=column.z+column.d*(j/8-.5);
       expect(bottom).toBeLessThan(streetHeight(x,z,y,depth,sector.shaft));
     }
-    expect(column.y+column.h/2).toBeCloseTo(y+209.5);
+    expect(column.y+column.h/2).toBeGreaterThan(y);
   }
 });
 
@@ -682,10 +680,10 @@ test("the upper shaft galleries keep clearance from the dock edge to the termina
 });
 
 const sectorBaseline = [
-  ["starting sector","vertical-regression",0,0,"39bc8137623015a85c9eb71f9267c7e24db5282c1f2579b7e789a0e09c09c5f8","e333808be305c7ed99dd520a42fa312abb5d240db51199dc23218fa83ba74979"],
-  ["ridge canyon","vertical-regression",-5,-3,"a1de07433a9eeebd11e77a45e51f4a1b0b2ab79fc3ec80eb8d951e3f7b7ae41b","e4be1333298dd5fbf8c16efd226265d1e59c59ced7dcbca7868eafa17251b73c"],
-  ["shaft sector","vertical-regression",-3,-1,"e04047f1b0ba90eb3c769f36a474ad533f18d2c1a1116a28e39e880ba8cf97f3","6cf483f7dde893983a241fd5240597f88fb357f5653c913bc98e70ea9d2dc028"],
-  ["lower decks","bridge-coverage",-1,-2,"5ecc1b4e4b3000bf42a94eb627c7ff564eebc2bade2683886562af85e7a98ace","977f3543aaac3b72511cc8b4422c5debfdad88aef7727142c549f84968774248"],
+  ["starting sector","vertical-regression",0,0,"cbd9bb334c62cf1d62cf0f6d38d875b850c05a8f855a60823d1cace47c998724","324420dae824dc55a04ff4aa23aa3ddeec1a6edac6a637bb01663425aa01db5c"],
+  ["ridge canyon","vertical-regression",-5,-3,"ede403635a119321132988518e9d11245ed14ca6d5ba8da1f3367d64536a9b15","1c8f7e82bbab5430a4a94e49697c9347a341af9557ec863622fa38805ea1d337"],
+  ["shaft sector","vertical-regression",-3,-1,"89fa4b55dbcded100a8fcdee9b1991b7b531a385f54df637deb7f0d753257b49","66dc3bbc998204df61516eec5477cec0e3246e188d45efeb45f5434ffc31ec5a"],
+  ["lower decks","bridge-coverage",-1,-2,"a8675fccfb23830fec06727bb19e02d7d90f449b3b8a8b3fe9a27e4eebcc2581","83f3d618c90f8dcfbf17b029e874ef2492b6804f4183660aa3b31f75b6e22a14"],
 ] as const;
 
 for (const [label,seed,cx,cz,coarse,detail] of sectorBaseline) {

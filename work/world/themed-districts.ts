@@ -1,7 +1,6 @@
 import { addTerrace, buildConcourse, buildGrade, buildRaisedStreet } from "./concourses.ts";
-import { atriumCell } from "./structure.ts";
 import { LEVELS, SIZE } from "./world-constants.ts";
-import { MAT, SITES, hash, lerp, randomFor, shaftIn } from "./world.ts";
+import { MAT, SITES, lerp, randomFor } from "./world.ts";
 
 import type {
   AddBox, AttachBuilding, DistrictProgram, HorizontalPoint, LandingPad, Place, Position, PowerTerminal,
@@ -164,28 +163,6 @@ function buildMegablock(add: AddBox,attach: AttachBuilding,seed: string,cx: numb
   grade(-89,195,-89,107,rise*2,rise*4,11);
   street(-20.5,frontZ,157,26,rise*4+.14);
   street(-51,64,70,25,rise*4+.14);
-  const link=(x: number,z: number)=>!shaftIn(seed,x,z) && !atriumCell(seed,x,z,theme.band,theme.index)
-    && hash(seed+"/megablock-street/"+x+"/"+z)%5<3;
-  const bend=hash(seed+"/megablock-bend/"+cx+"/"+cz)%2===0?-1:1;
-  const join=(ax: number,az: number,bx: number,bz: number,h: number)=>{
-    const dx=bx-ax,dz=bz-az,length=Math.hypot(dx,dz),angle=Math.atan2(dx,dz);
-    add((ax+bx)/2,y+h-.84,(az+bz)/2,11,1.96,length+1.6,slab,MAT.deck,true,true,angle,"",0,true);
-    if(detailed) for(const side of [-1,1]){
-      const x=(ax+bx)/2+side*dz/length*5.25;
-      const z=(az+bz)/2-side*dx/length*5.25;
-      add(x,y+h+1.02,z,.39,1.76,length-.8,wall,MAT.steel,false,false,angle);
-      add(x,y+h+1.96,z,.17,.22,length-1.1,accent,MAT.light,false,false,angle);
-    }
-  };
-  if(link(cx,cz+1)) add(0,y+rise*2-.84,212,11,1.96,16,slab,MAT.deck,true,true,0,"",0,true);
-  if(link(cx,cz) && !atriumCell(seed,cx,cz-1,theme.band,theme.index)){
-    const offset=bend*(32+hash(seed+"/"+cx+":"+cz)%18);
-    join(0,-220,0,-169,rise*2);
-    join(0,-169,offset,-111,rise*2);
-    join(offset,-111,offset,-85,rise*2);
-    buildGrade((x,h,z,...params)=>add(x,y+h,z,...params),
-      {x:offset,z:-85,y:rise*2},{x:0,z:7,y:0},11,slab,accent,detailed);
-  }
   for(const [u,z,w,d,h] of [[-45,203,73,4,16.8],[-54,95,60,6,33.6],[14,145,5,55,16.8]]){
     put(u,h*.49-1,z,w,h*.98,d,wall,MAT.steel,false,false,0,"flare");
     if(detailed) put(u,h+.11,z-7,w*.90,.18,.39,accent,MAT.light);

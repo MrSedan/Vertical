@@ -13,6 +13,7 @@ import { residentGeometry, residentParts, residentProfiles, residentSprite, resi
 import { galleryAt } from "../world/shafts.ts";
 import { atriumCell, canyonAt } from "../world/structure.ts";
 import { activePowerBolts } from "../world/themed-districts.ts";
+import { streetCircuit } from "../world/layout.ts";
 import { LEVELS, RIDGE_Y, SIZE, TOP } from "../world/world-constants.ts";
 import {
   THEMED_LEVELS, chunkCoord, chunkKey, hash, levelAt, randomFor, shaftIn, themedAltitude, themedAt,
@@ -142,6 +143,8 @@ prepareTraffic();
 const skylanes=webgl?createSkylanes(makeGeometry("speeder")):null;
 if(skylanes) scene.add(skylanes.group);
 let laneAnchor: Position | undefined;
+let laneCircuit: ReturnType<typeof streetCircuit> | undefined;
+let laneSeed="";
 
 function updateSkylanes(now: number,p: Position,band: number){
   if(!skylanes) return false;
@@ -149,7 +152,15 @@ function updateSkylanes(now: number,p: Position,band: number){
   const y=band===TOP && p.y>RIDGE_Y+10 && p.y<RIDGE_Y+850?RIDGE_Y:canyon?.y;
   const visible=!interior && !orbitViewActive && y!==undefined;
   if(!visible){skylanes.group.visible=false;return false;}
-  if(!laneAnchor || laneAnchor.y!==y || Math.abs(p.x-laneAnchor.x)>SIZE*.70){
+  if(y<RIDGE_Y){
+    const cx=chunkCoord(p.x),cz=chunkCoord(p.z);
+    if(!laneAnchor || laneAnchor.y!==y || laneSeed!==state.seed || !laneCircuit ||
+      cx<laneCircuit.west || cx>laneCircuit.east || cz<laneCircuit.north || cz>laneCircuit.south){
+      laneCircuit=streetCircuit(state.seed,cx,cz);
+      laneSeed=state.seed;
+      laneAnchor={x:laneCircuit.west*SIZE,y,z:laneCircuit.north*SIZE};
+    }
+  }else if(!laneAnchor || laneAnchor.y!==y || Math.abs(p.x-laneAnchor.x)>SIZE*.70){
     laneAnchor={x:chunkCoord(p.x)*SIZE,y,z:chunkCoord(p.z)*SIZE};
   }else if(Math.abs(p.z-laneAnchor.z)>SIZE*3.65){
     laneAnchor={...laneAnchor,z:laneAnchor.z+Math.sign(p.z-laneAnchor.z)*SIZE*7};

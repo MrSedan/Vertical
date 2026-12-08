@@ -1,4 +1,4 @@
-import { buildPublicSquare, publicSquareRamp } from "./city-districts.ts";
+import { buildPublicSquare, districtSpan, publicSquareRamp } from "./city-districts.ts";
 import { addTerrace, buildComplex, buildComplexRoof, buildConcourse } from "./concourses.ts";
 import {
   buildCamp, buildIndustrialBlock, buildIndustrialLinks, buildJoinedPodiums, buildShack, buildTower,
@@ -7,14 +7,14 @@ import {
 import type { DistrictLot, LandmarkLot, LandmarkType } from "./districts.ts";
 import { TERRACE_CROWN, TOWER_SHOULDER_ROOF_EDGE } from "./geometry.ts";
 import { buildLandmark } from "./landmarks.ts";
-import { complexAt, concoursePlan } from "./layout.ts";
+import { circuitStreet, complexAt, concoursePlan, groundStreetInset, namedStreetZ } from "./layout.ts";
 import { buildDeck, buildShaftTerminal } from "./shafts.ts";
 import { buildSpaceport, surfaceShuttlePier } from "./spaceport.ts";
 import {
   addDeckSlab, buildAirCanyon, buildCanyonCanopy, buildDeckTowers,
   buildIntermediateDecks, buildRail, buildRidgeCanyon, buildScrapyard, buildSupport, buildSurface,
   buildTowerLanding, canyonSection, canyonVolumes, deckAltitude, deckSpacing, intermediateDecks,
-  skylaneBend, skylaneDirection, supportSite, streetHeight, towerRoofDoorInset,
+  canyonTheme, supportSite, streetHeight, towerRoofDoorInset,
 } from "./structure.ts";
 import { LEVELS, SHAFT_RADIUS, SHAFT_Z, SIZE, TOP } from "./world-constants.ts";
 import type {
@@ -156,6 +156,13 @@ function nearestShaft(seed: string,p: HorizontalPoint){
   return nearest;
 }
 
+function roadClearance(route: readonly HorizontalPoint[],bottom: number,top: number,margin: number){
+  return route.slice(1).map<ClearanceBounds>((b,i)=>{
+    const a=route[i];
+    return [Math.min(a.x,b.x)-margin,Math.max(a.x,b.x)+margin,bottom,top,Math.min(a.z,b.z)-margin,Math.max(a.z,b.z)+margin];
+  });
+}
+
 function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
   const home=cx===0 && cz===0;
   const shaft=shaftIn(seed,cx,cz);
@@ -176,7 +183,7 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
     const overhead=top?0:Math.min(325,LEVELS[band+1].y-level.y-LEVELS[band+1].depth);
     const r=randomFor(seed,cx,cz,"district-"+band);
     let owner=0;
-    const add: AddBox=(x,y,z,w,ht,d,color,material,solid=false,walkable=false,angle=0,shape="",roll=0,deck=false,footprint=null,storey=0,bridgeFloor)=>{
+    const put: AddBox=(x,y,z,w,ht,d,color,material,solid=false,walkable=false,angle=0,shape="",roll=0,deck=false,footprint=null,storey=0,bridgeFloor)=>{
       const box: WorldBox={x,y:level.y+y,z,w,h:ht,d,color,material,angle,shape,roll,deck,footprint,storey,owner};
       if(bridgeFloor) box.bridgeFloor=bridgeFloor;
       bands[band].push(box);
@@ -190,6 +197,29 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
         const low=shape.startsWith("streetDeck")?levelAt(box.y-ht/2):high;
         for(let i=low;i<=high;i++) surfaces[i].push(box);
       }
+    };
+
+    const mainStreet=band<=3?circuitStreet(seed,cx,cz,-21,groundStreetInset):[];
+    const decks=intermediateDecks(seed,cx,cz,band);
+    const clearances=roadClearance(mainStreet,level.y+.35,level.y+13,9);
+    for(const {index,atrium} of decks){
+      const section=canyonSection(band,index);
+      const theme=canyonTheme(section.y);
+      const route=circuitStreet(seed,cx,cz,namedStreetZ(theme?.id));
+      clearances.push(...roadClearance(route,section.y+77,section.y+238,56));
+      if(theme){
+        const z=namedStreetZ(theme.id);
+        const street=circuitStreet(seed,cx,cz,z,groundStreetInset);
+        clearances.push(...roadClearance(street,section.y+8.37,section.y+21,10));
+        if(!atrium && street.length && street[0].x===street[1].x){
+          clearances.push(...roadClearance([{x:0,z},{x:street[0].x,z}],section.y+8.37,section.y+21,10));
+        }
+      }
+    }
+    const cutRoads=canyonVolumes(put,clearances,level.y,-Infinity,Infinity);
+    const add: AddBox=(x,y,z,w,h,d,color,material,solid,...rest)=>{
+      const draw=solid?cutRoads:put;
+      draw(x,y,z,w,h,d,color,material,solid,...rest);
     };
 
     const attach: AttachBuilding=(building,build)=>{
@@ -232,23 +262,20 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
     if(!top){
       buildIntermediateDecks(add,attach,seed,cx,cz,band,shaft,core,detailed,themeDocks,powerTerminals,places,districtStreets);
       canyonBuilders.push(()=>{
-        const decks=intermediateDecks(seed,cx,cz,band);
         const ceiling=decks[0].y-decks[0].depth;
         buildCanyonCanopy(canyonVolumes(add,access,level.y,level.y+ceiling-178,level.y+ceiling+1),seed,cx,cz,band,ceiling,detailed,shaft);
         for(const {index,atrium} of decks){
           const section=canyonSection(band,index);
           const passages=access.filter(box=>box[2]<section.top+2 && box[3]>section.y-2);
-          const bend=skylaneBend(seed,cx,cz,section.y);
-          const direction=skylaneDirection(section.y);
-          const airspace: ClearanceBounds[] = bend?[[
-            Math.min(0,bend)-53,Math.max(0,bend)+53,section.y+80,section.y+239,
-            direction<0?-SIZE/2:0,direction<0?0:SIZE/2,
-          ]]:[];
-          const volumes=canyonVolumes(add,[...passages,...airspace],level.y,section.y-2,section.top+2);
+          const volumes=canyonVolumes(add,passages,level.y,section.y-2,section.top+2);
           buildAirCanyon(volumes,attach,seed,cx,cz,section,atrium,decks[index+1]?.atrium,shaft,detailed,
             themeDocks,places,districtStreets,passages,solids[band]);
         }
       });
+    }
+    for(let i=1;i<mainStreet.length;i++){
+      const a=mainStreet[i-1],b=mainStreet[i];
+      districtSpan(add,{...a,y:.14},{...b,y:.14},14,level.metal,level.wall,level.light,detailed,false);
     }
     const options=siteTypes[band];
     const poiType=home && band===0?0:home && top?5:home && band===3?2:r()<.22?options[Math.floor(r()*options.length)]:-1;
@@ -308,7 +335,7 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
       shuttleDock=surfaceShuttlePier(cx,cz,plan.dock);
       buildSpaceport(add,plan.dock,detailed);
     }
-    buildRail(add,band,!complex,detailed);
+    buildRail(put,band,!complex,detailed);
     if(complex){
       owner=buildingKey(complex.x+":"+complex.z+":"+band+":complex");
       buildComplex(add,band,complex,overhead,detailed);
