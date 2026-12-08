@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { collisionEnvelope, gameplayFingerprint } from "../tools/gameplay-fixture.ts";
 import { Ray, Vector3 } from "three";
 import { TERRACE_CROWN, deckProfileContains, shapes, streetDeckHeight, streetDeckHole, streetDepth } from "./geometry.ts";
-import { canyonAt, intermediateDecks, streetHeight } from "./structure.ts";
+import { intermediateDecks, streetHeight } from "./structure.ts";
 import { footprintHit, galleryOffsets } from "./shafts.ts";
 import { createSkylaneRoutes } from "../render/skylanes.ts";
 import { tunnel } from "./canyon-exteriors.ts";
@@ -20,7 +20,7 @@ test("Forma models fit their render boxes and triangle budgets",()=>{
     ridgeCascadeBase:64,ridgeCascadeShoulder:64,ridgeCascadeUpper:100,
     marketPortal:240,marketBench:88,marketCargo:132,marketCabinet:168,
     repairPortal:260,repairStand:176,civicPortal:230,civicTerminal:190,canyonHallUnderpass:460,canyonBridgeEntrance:520,
-    skylaneCollar:128,exhaustHousing:636,exhaustRotor:180,condensateManifold:356,maintenanceGondola:204,holoProjector:308,canyonButtress:76,canyonUndercroft:76};
+    skylaneCollar:128,skylaneLiner:80,exhaustHousing:636,exhaustRotor:180,condensateManifold:356,maintenanceGondola:204,holoProjector:308,canyonButtress:76,canyonUndercroft:76};
   for(const [name,budget] of Object.entries(budgets)){
     const shape=shapes[name];
     expect(shape?.preserveWinding).toBe(true);
@@ -71,54 +71,63 @@ test("canyon foundations taper below the occupied facade",()=>{
   }
 });
 
-test("live skylanes clear the tunnel lining and nearby solid geometry",()=>{
-  const seed="vertical-regression";
-  for(const [cx,cz] of [[0,-6],[0,-2],[0,-3]]){
-    const detailed=world.buildSector(seed,cx,cz,true);
-    const coarse=world.buildSector(seed,cx,cz,false);
-    const collars=detailed.bands.flat().filter(box=>box.shape==="skylaneCollar");
-    const mouths=coarse.bands.flat().filter(box=>box.shape==="skylaneCollar");
-    expect(mouths.length).toBeGreaterThan(0);
-    for(const mouth of mouths) expect(collars).toContainEqual(mouth);
-    const centers=collars.filter(collar=>mouths.some(mouth=>mouth.y===collar.y && mouth.z===collar.z+tunnel.length/2)
-      && mouths.some(mouth=>mouth.y===collar.y && mouth.z===collar.z-tunnel.length/2));
-    expect(centers.length*2).toBe(mouths.length);
-    expect(centers.length).toBeGreaterThan(0);
-    for(const collar of centers){
-      const section=canyonAt(collar.y)!;
-      expect(detailed.bands[section.band].some(box=>box.material===world.MAT.light &&
-        box.z===collar.z && Math.abs(box.x)===55 && box.y===section.y+197)).toBe(true);
-      const roof=detailed.solids[section.band].find(box=>box.material===world.MAT.tower &&
-        Math.abs(box.z-collar.z)<1 && box.d>=tunnel.length-1 && box.w>SIZE*.65 &&
-        box.y-box.h/2>collar.y+tunnel.openingHeight/2 && box.y+box.h/2>collar.y+200);
+test("Water Collection Deck tunnels follow both road axes inside the canyon banks",()=>{
+  const seed="vertical-regression",facings=new Set<number>();
+  for(let cx=8;cx<=13;cx++) for(let cz=-15;cz<=-12;cz++){
+    const sector=world.buildSector(seed,cx,cz,false);
+    for(const liner of sector.solids[0].filter(box=>box.shape==="skylaneLiner" && Math.abs(box.y-2699.5)<1)){
+      facings.add(liner.angle);
+      const vertical=!liner.angle;
+      const roof=sector.solids[0].find(box=>box.material===world.MAT.tower &&
+        box.y-box.h/2>=liner.y+liner.h/2-2 && box.y+box.h/2>liner.y+220 &&
+        Math.abs(box.x-liner.x)<box.w/2 && Math.abs(box.z-liner.z)<box.d/2 &&
+        (vertical?box.w:box.d)>SIZE*.62);
       expect(roof).toBeDefined();
       for(const side of [-1,1]){
-        expect(detailed.solids[section.band].some(box=>box!==roof && Math.sign(box.x)===side &&
-          Math.abs(box.x-roof!.x)<(box.w+roof!.w)/2 && Math.abs(box.y-roof!.y)<(box.h+roof!.h)/2 &&
-          Math.abs(box.z-roof!.z)<(box.d+roof!.d)/2 && box.d>tunnel.length)).toBe(true);
+        expect(sector.solids[0].some(bank=>bank.shape && (bank.material===world.MAT.tower || bank.material===world.MAT.panel) &&
+          (vertical?bank.x-liner.x:bank.z-liner.z)*side>65 &&
+          Math.abs(bank.x-roof!.x)<(bank.w+roof!.w)/2-12 && Math.abs(bank.z-roof!.z)<(bank.d+roof!.d)/2-12 &&
+          Math.abs(bank.y-roof!.y)<(bank.h+roof!.h)/2-20)).toBe(true);
       }
-      const routes=createSkylaneRoutes(seed,{x:cx*SIZE,y:section.y,z:cz*SIZE});
-      const near=detailed.solids[section.band].filter(box=>Math.abs(box.x)<box.w/2+50 &&
-        Math.abs(box.z-collar.z)<box.d/2+tunnel.length/2+5 && Math.abs(box.y-collar.y)<box.h/2+76);
-      let passing=0;
-      for(const {samples} of routes){
-        let inside=0;
-        for(let i=0;i<samples.length;i+=3){
-          const x=samples[i]-cx*SIZE,y=samples[i+1],z=samples[i+2]-cz*SIZE;
-          if(Math.abs(x)>SIZE/2 || Math.abs(z-collar.z)>tunnel.length/2+3) continue;
-          inside++;
-          const horizontal=Math.abs(x)+2,vertical=Math.abs(y-collar.y)+1.5;
-          // The Forma bore has straight edges and 18 m corner chamfers.
-          expect(horizontal).toBeLessThan(tunnel.openingWidth/2);
-          expect(vertical).toBeLessThan(tunnel.openingHeight/2);
-          expect(horizontal+vertical).toBeLessThan((tunnel.openingWidth+tunnel.openingHeight)/2-18);
-          expect(near.some(box=>Math.abs(box.x-x)<box.w/2+2 && Math.abs(box.y-y)<box.h/2+1.5 &&
-            Math.abs(box.z-z)<box.d/2+3)).toBe(false);
-        }
-        if(inside>20) passing++;
-      }
-      expect(passing).toBeGreaterThanOrEqual(2);
     }
+  }
+  expect(facings).toEqual(new Set([0,Math.PI/2]));
+});
+
+test("live skylanes clear both tunnel portals and the chamfered lining",()=>{
+  const seed="vertical-regression",y=2542;
+  for(const [cx,cz] of [[9,-13],[11,-12]]){
+    const detailed=world.buildSector(seed,cx,cz,true),coarse=world.buildSector(seed,cx,cz,false);
+    const liner=detailed.solids[0].find(box=>box.shape==="skylaneLiner" && box.y===y+tunnel.center)!;
+    expect(liner).toBeDefined();
+    expect(coarse.solids[0]).toContainEqual(liner);
+    const mouths=detailed.bands[0].filter(box=>box.shape==="skylaneCollar" && box.y===liner.y);
+    expect(mouths).toHaveLength(2);
+    for(const mouth of mouths){
+      expect(coarse.bands[0]).toContainEqual(mouth);
+      expect(Math.hypot(mouth.x-liner.x,mouth.z-liner.z)).toBeCloseTo(liner.d/2);
+    }
+    const contains=(box: WorldBox,x: number,h: number,z: number)=>{
+      if(Math.abs(h-box.y)>=box.h/2+1.5 || !footprintHit(box,x,z,2)) return false;
+      const dx=x-box.x,dz=z-box.z,c=Math.cos(box.angle),s=Math.sin(box.angle);
+      const across=dx*c-dz*s,forward=dx*s+dz*c;
+      return Math.abs(across)<box.w/2+2 && Math.abs(forward)<box.d/2+2 &&
+        deckProfileContains(box.shape,across,forward,box.w,box.d,(h+1.5-box.y)/box.h,2,(h-1.5-box.y)/box.h);
+    };
+    const near=detailed.solids[0].filter(box=>Math.abs(box.y-liner.y)<box.h/2+90);
+    let passing=0;
+    for(const {samples} of createSkylaneRoutes(seed,{x:detailed.ox,y,z:detailed.oz})){
+      for(let i=0;i<samples.length;i+=9){
+        const x=samples[i]-detailed.ox,h=samples[i+1],z=samples[i+2]-detailed.oz;
+        const across=liner.angle?z-liner.z:x-liner.x,along=liner.angle?x-liner.x:z-liner.z;
+        if(Math.abs(across)>45 || Math.abs(along)>liner.d/2+4) continue;
+        expect(near.some(box=>contains(box,x,h,z))).toBe(false);
+        passing++;
+      }
+    }
+    expect(passing).toBeGreaterThan(30);
+    expect(deckProfileContains(liner.shape,tunnel.openingWidth/2-1,0,liner.w,liner.d,.43,0)).toBe(true);
+    expect(deckProfileContains(liner.shape,0,0,liner.w,liner.d,0,0)).toBe(false);
   }
 });
 
@@ -266,8 +275,13 @@ test("the Water Collection Deck has a four-way junction at sector 10, -13",()=>{
     expect([...edges].sort()).toEqual(["east","north","south","west"]);
     const z=-21,y=2542+186;
     for(const [x,pz] of [[-170,z],[170,z],[0,-185],[0,185]]){
-      const blocked=sector.solids[0].some(box=>Math.abs(box.y-y)<box.h/2 &&
-        Math.abs(box.x-x)<box.w/2 && Math.abs(box.z-pz)<box.d/2 && footprintHit(box,x,pz,0));
+      const blocked=sector.solids[0].some(box=>{
+        if(Math.abs(box.y-y)>=box.h/2 || !footprintHit(box,x,pz,0)) return false;
+        const dx=x-box.x,dz=pz-box.z,c=Math.cos(box.angle),s=Math.sin(box.angle);
+        const across=dx*c-dz*s,forward=dx*s+dz*c;
+        return Math.abs(across)<box.w/2 && Math.abs(forward)<box.d/2 &&
+          deckProfileContains(box.shape,across,forward,box.w,box.d,(y-box.y)/box.h,0);
+      });
       expect(blocked).toBe(false);
     }
   }
@@ -815,7 +829,7 @@ test("the upper shaft galleries keep clearance from the dock edge to the termina
 
 const sectorBaseline = [
   ["starting sector","vertical-regression",0,0,"a5249fd3b8418fa9f27e752294b031bf03df8afc364375b805441a71b9f92c17","3ed043c56b6113ae82567de9ef717cd5e56ed56aa022a5eefbfa0c9cc71dde67"],
-  ["ridge canyon","vertical-regression",-5,-3,"e7325759f34bee98e1765af85a4825f0a6ff9dc7feca9425b78f5910a683b255","9a5df8c9ef449096e332720349939041a9d31e4c76e613fb57308c006d19b2ff"],
+  ["ridge canyon","vertical-regression",-5,-3,"b8f1e67169d0460f174f0d3ae79cce1beeae7d359eedad23f4a6ae2ea3d402b4","7bfebc1ebf00f207c5cba158300af390020c135598c5534625b3c372d904d8aa"],
   ["shaft sector","vertical-regression",-3,-1,"e6267ae22daa73c242a854ae03bce5974e31d86be4a16dc31e24c9f009037640","0c6bb1a5faac48af18f9beb55cb0d2e0dfc7fb332815abfe9f56c95c56ecfb99"],
   ["lower decks","bridge-coverage",-1,-2,"a8675fccfb23830fec06727bb19e02d7d90f449b3b8a8b3fe9a27e4eebcc2581","83f3d618c90f8dcfbf17b029e874ef2492b6804f4183660aa3b31f75b6e22a14"],
 ] as const;

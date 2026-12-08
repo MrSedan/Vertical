@@ -1,81 +1,43 @@
 import { addExhaust } from "./ventilation.ts";
-import { LEVELS, TOP } from "./world-constants.ts";
+import { LEVELS, SKYLANE_TUNNEL as tunnel, TOP } from "./world-constants.ts";
 import { MAT, lerp } from "./world.ts";
 import type { AddBox } from "./world-types.ts";
 
-const tunnel = { width: 144, height: 192, center: 157, length: 124, openingWidth: 116, openingHeight: 172 };
+type TunnelSite={vertical: boolean;center: number;from: number;to: number;left: number;right: number};
 
-function buildSkylaneTunnel(add: AddBox, band: number, y: number, z: number, span: number, left: number, right: number, detailed: boolean){
-  const level=LEVELS[band],center=y+tunnel.center;
-  const halfWidth=lerp(91,114,1-band/TOP),roof=span*.60;
-  const halfOpening=tunnel.openingWidth/2;
-  const slab=(tunnel.height-tunnel.openingHeight)/2;
-  const plinth=center-tunnel.height/2;
-  const lintel=center+tunnel.height/2;
-  const shoulder=y+roof*.81;
-  const wall=(x: number,bottom: number,top: number,atZ: number,w: number,d: number,shape: string,color: number)=>{
-    add(x,(top+bottom)/2,atZ,w,top-bottom,d,color,MAT.tower,true,false,0,shape,0,false,null,8.4);
+function buildSkylaneTunnel(add: AddBox,fit: AddBox,band: number,y: number,base: number,roof: number,site: TunnelSite,
+    accent: number,detailed: boolean){
+  const level=LEVELS[band],{vertical,center,from,to,left,right}=site;
+  const mid=(from+to)/2,depth=to-from,wallCenter=(left+right)/2;
+  const yMid=y+tunnel.center,angle=vertical?0:Math.PI/2;
+  const place=(across: number,h: number,along: number,w: number,ht: number,d: number,color: number,material: number,
+      solid=false,shape="",turn=0)=>{
+    fit(vertical?across:along,h,vertical?along:across,w,ht,d,color,material,solid,false,angle+turn,shape);
   };
 
-  // The occupied floors around the bore continue into the existing canyon banks.
-  for(const side of [-1,1]){
-    const core=side*(halfOpening+halfWidth)/2;
-    const w=halfWidth-halfOpening;
-    wall(core,y-.6,lintel+1,z,w,tunnel.length,"",level.wall);
-    wall(side*(halfWidth-9),y-.6,plinth+1,z,32,tunnel.length+5,"ridgeCascadeBase",level.metal);
-    const rise=side===Math.sign(z)?1:.78;
-    const upper=lintel+(shoulder-lintel)*rise;
-    wall(core,lintel,upper,z,w,tunnel.length-5,"ridgeCascadeShoulder",level.metal);
-  }
-
-  add(0,plinth+slab/2,z,tunnel.width,slab,tunnel.length,level.metal,MAT.steel,true);
-  add(0,lintel-slab/2,z,tunnel.width,slab,tunnel.length,level.metal,MAT.steel,true);
-  const width=right-left,x=(right+left)/2;
-  wall(x,lintel,shoulder,z,width,tunnel.length,"",level.wall);
-  wall(x,shoulder-.3,y+roof,z,width*.86,tunnel.length*.92,"industrialShell",level.metal);
-
-  for(const end of [-1,1]){
-    const mouth=z+end*tunnel.length/2;
-    add(0,lintel+6,mouth,width*.98,3.8,5.6,level.metal,MAT.steel);
-    add(0,lintel+5.7,mouth+end*2.88,width*.96,.33,.23,level.light,MAT.light);
-    const lobby=z+end*(tunnel.length-9)/2;
-    add(0,lintel+31,lobby+end*.36,halfOpening*1.65,14,.80,0x7f9ca0,MAT.glasswall);
+  // Keep the upper floors continuous across both banks.
+  const wing=(bottom: number,top: number)=>add(vertical?wallCenter:mid,(bottom+top)/2,vertical?mid:wallCenter,
+    vertical?right-left:depth,top-bottom,vertical?depth:right-left,level.wall,MAT.tower,true,false,0,"",0,false,null,8.4);
+  const ceiling=yMid+tunnel.height/2-1.5;
+  wing(base,ceiling);
+  wing(ceiling,roof);
+  place(center,yMid,mid,tunnel.width,tunnel.height,depth,0xa0b0b4,MAT.steel,true,"skylaneLiner");
+  for(const [mouth,turn] of [[from,Math.PI],[to,0]]){
+    place(center,yMid,mouth,140,184,10,0xabb7bb,MAT.steel,false,"skylaneCollar",turn);
     if(!detailed) continue;
-    add(0,lintel+24,lobby+end*.82,halfOpening*1.61,.39,.45,0xffcb96,MAT.light);
     for(const side of [-1,1]){
-      const x=side*(halfWidth-13);
-      const diameter=Math.min(25,(halfWidth-halfOpening)*.70);
-      addExhaust(add,x,center+22,mouth+end*1.4,diameter,6,end<0?Math.PI:0);
-      add(x,center-21,mouth+end*.54,diameter*.64,42,3.4,0xa0aaa6,MAT.steel,false,false,
-        end<0?Math.PI:0,"condensateManifold");
-    }
-    const crown=shoulder+3.4;
-    add(x,crown,z+end*tunnel.length*.465,width*.82,.55,.72,level.light,MAT.light);
-  }
-
-  // The mezzanine carries service ducts between two independent traffic decks.
-  add(0,y+128,z,tunnel.openingWidth,12,tunnel.length-1,0x555f60,MAT.panel,true);
-  for(const side of [-1,1]){
-    const mouth=z+side*tunnel.length/2;
-    add(0,y+128,mouth,116,10,7,0x796c59,MAT.steel);
-    add(0,y+132,mouth+side*3.55,111,.55,.23,0xffbb79,MAT.light);
-    add(0,y+124,mouth+side*3.55,111,.45,.23,0xffa471,MAT.light);
-    if(band<=2 && detailed){
-      add(0,y+128,mouth+side*4,24,7,.08,0xffffff,MAT.holo+((band+Math.round(Math.abs(z)))%8));
+      place(center+side*57,y+190,mouth+(turn?-5.25:5.25),1.2,32,.5,accent,MAT.light);
+      place(center+side*57,y+119,mouth+(turn?-5.25:5.25),1.2,9,.5,0xffc284,MAT.light);
     }
   }
-  for(const offset of [-.5,0,.5]){
-    if(!detailed && offset===0) continue;
-    const rib=z+tunnel.length*offset;
-    add(0,center,rib,tunnel.width,tunnel.height,6,0xc0c7c1,MAT.steel,false,false,0,"skylaneCollar");
-    if(detailed) for(const side of [-1,1]){
-      add(side*55,y+96,rib,.72,22,.58,0xffad6a,MAT.light);
-      add(side*55,y+197,rib,.72,50,.58,0x79d5e0,MAT.light);
-      for(const x of [19,40]){
-        add(side*x,y+74,rib,9,.22,1.6,0xffba77,MAT.light);
-        add(side*x,y+240,rib,9,.22,1.6,0x79d5e0,MAT.light);
-      }
-    }
+  if(!detailed) return;
+  for(const side of [-1,1]) for(const height of [117,206]){
+    const x=center+side*(tunnel.openingWidth/2-.65);
+    place(x,y+height,mid,1.4,5.4,depth-10,level.metal,MAT.steel);
+    place(x-side*.77,y+height,mid,.35,.72,depth-12,accent,MAT.light);
+  }
+  for(let at=from+21;at<to-19;at+=27){
+    place(center,yMid,at,tunnel.width-3,tunnel.height-3,1.8,0x9ca8ac,MAT.steel,false,"skylaneLiner");
   }
 }
 
@@ -112,3 +74,4 @@ function dressCanyonFacade(add: AddBox, band: number, side: number, face: number
 }
 
 export { buildSkylaneTunnel, dressCanyonFacade, tunnel };
+export type { TunnelSite };

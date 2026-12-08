@@ -1,9 +1,10 @@
 import { addExhaust } from "./ventilation.ts";
 import { buildSkylaneTunnel, dressCanyonFacade, tunnel } from "./canyon-exteriors.ts";
+import type { TunnelSite } from "./canyon-exteriors.ts";
 import { buildCityDistrict, buildLeisurePromenade, buildThemedStreet, districtRoad, districtSpan } from "./city-districts.ts";
 import { buildDeckServices, buildGrade, buildRaisedStreet } from "./concourses.ts";
 import { dressTower, storeyHeight, towerStyles } from "./districts.ts";
-import { atriumWallDistance, streetDeckHeight, TOWER_SHOULDER_ROOF_EDGE } from "./geometry.ts";
+import { atriumWallDistance, streetDeckHeight, streetDepth, TOWER_SHOULDER_ROOF_EDGE } from "./geometry.ts";
 import { complexAt, groundStreetInset, namedStreetZ, sectorRoad } from "./layout.ts";
 import { buildThemedDistrict } from "./themed-districts.ts";
 import {
@@ -448,7 +449,49 @@ function buildCanyonDeck(add: AddBox,y: number,depth: number,tint: number,level:
   }
 }
 
-function buildAirCanyon(add: AddBox,addTunnelLight: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,section: ReturnType<typeof canyonSection>,lowerAtrium: Atrium | null,upperAtrium: Atrium | null | undefined,shaft: Shaft | null,detailed: boolean,docks: ThemeDock[],places: Place[],streets: DistrictStreet[],passages: ClearanceBounds[],solids: WorldBox[]){
+type CanyonBank={side: number;inner: number;outer: number;z: number;d: number;bottom: number;top: number;boxes: WorldBox[]};
+
+function findTunnelSite(roads: ReturnType<typeof sectorRoad>,banks: CanyonBank[],sectionY: number,
+    passages: ClearanceBounds[],solids: WorldBox[]): TunnelSite | null{
+  let site: TunnelSite | null=null;
+  let length=69;
+  const half=tunnel.width/2+12;
+  for(const route of [roads.primary,roads.branch]) for(let i=1;i<route.length;i++){
+    const a=route[i-1],b=route[i],vertical=a.x===b.x;
+    const center=vertical?a.x:a.z;
+    const start=Math.min(vertical?a.z:a.x,vertical?b.z:b.x),end=Math.max(vertical?a.z:a.x,vertical?b.z:b.x);
+    const junction=vertical?roads.center.z:roads.center.x;
+    // Keep both tunnel mouths clear of the curves at a junction.
+    const spans=roads.primary.length===3 || roads.branch.length?
+      [[start,Math.min(end,junction-90)],[Math.max(start,junction+90),end]]:[[start,end]];
+    const edges=banks.map(({side,inner,outer,z,d})=>{
+      const west=Math.min(side*inner,side*outer),east=Math.max(side*inner,side*outer);
+      return vertical?{left:west,right:east,from:z-d/2,to:z+d/2}:{left:z-d/2,right:z+d/2,from:west,to:east};
+    });
+    for(const l of edges) for(const r of edges){
+      if(l.left>center-half || (l.left+l.right)/2>=center || r.right<center+half || (r.left+r.right)/2<=center) continue;
+      for(const [spanFrom,spanTo] of spans){
+        const from=Math.max(spanFrom,l.from,r.from,-212)+2,to=Math.min(spanTo,l.to,r.to,212)-2;
+        if(to-from<=length) continue;
+        const x0=vertical?center-half:from-5,x1=vertical?center+half:to+5;
+        const z0=vertical?from-5:center-half,z1=vertical?to+5:center+half;
+        if(passages.some(([l,r,b,t,n,f])=>l<x1 && r>x0 && n<z1 && f>z0 && b<sectionY+240 && t>sectionY+76)) continue;
+        const hits=solids.some(box=>{
+          const across=vertical?box.x:box.z,along=vertical?box.z:box.x;
+          const width=vertical?box.w:box.d,depth=vertical?box.d:box.w;
+          return Math.abs(across-center)<width/2+30 && along+depth/2>from-3 && along-depth/2<to+3 &&
+            SKYLANE_HEIGHTS.some(height=>Math.abs(box.y-sectionY-height)<box.h/2+4);
+        });
+        if(hits) continue;
+        site={vertical,center,from,to,left:l.left+6,right:r.right-6};
+        length=to-from;
+      }
+    }
+  }
+  return site;
+}
+
+function buildAirCanyon(add: AddBox,fitTunnel: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,section: ReturnType<typeof canyonSection>,lowerAtrium: Atrium | null,upperAtrium: Atrium | null | undefined,shaft: Shaft | null,detailed: boolean,docks: ThemeDock[],places: Place[],streets: DistrictStreet[],passages: ClearanceBounds[],solids: WorldBox[]){
   const {band,index,span}=section;
   const level=LEVELS[band],y=section.y-level.y;
   const r=randomFor(seed,cx,cz,"air-canyon/"+band+"/"+index);
@@ -461,8 +504,7 @@ function buildAirCanyon(add: AddBox,addTunnelLight: AddBox,attach: AttachBuildin
   const exterior=randomFor(seed,cx,cz,"canyon-exteriors/"+band+"/"+index);
   const theme=canyonTheme(section.y);
   const roads=sectorRoad(seed,cx,cz,namedStreetZ(theme?.id));
-  const lane=roads.primary;
-  const banks: {side: number; inner: number; outer: number; z: number; d: number; bottom: number; top: number; boxes: WorldBox[]}[]=[];
+  const banks: CanyonBank[]=[];
   for(const s of [-1,1]){
     const junction=canyonJunction(seed,cx+Number(s>0),cz,band,index);
     const opening=junction??(seam+s*13);
@@ -560,27 +602,11 @@ function buildAirCanyon(add: AddBox,addTunnelLight: AddBox,attach: AttachBuildin
   }
   if(lowerAtrium || upperAtrium) return;
 
-  if(!roads.branch.length && lane.length===2 && lane[0].x===lane[1].x && exterior()<lerp(.16,.76,depth)){
-    const extent=tunnel.length/2+4;
-    const blocksApproach=(z: number,half: number,bottom: number,top: number)=>passages.some(([l,r,b,t,n,f])=>
-      l<half && r>-half && b<section.y+top && t>section.y+bottom && n<z+extent && f>z-extent);
-    const trafficBlocked=(z: number)=>solids.some(box=>
-      Math.abs(box.x)<48+box.w/2 && Math.abs(box.z-z)<extent+box.d/2 &&
-      SKYLANE_HEIGHTS.some(lane=>Math.abs(box.y-section.y-lane)<8+box.h/2));
-    const at=lerp(93,143,exterior())*(exterior()<.5?-1:1);
-    for(const z of [at,-at,101,-101,145,-145]){
-      if(shaft && Math.abs(z-shaft.z)<shaft.r+extent+12 || Math.abs(z-(shaft?187:seam-86))<extent+13 ||
-        blocksApproach(z,tunnel.width/2,tunnel.center-tunnel.height/2,tunnel.center+tunnel.height/2) ||
-        trafficBlocked(z)) continue;
-      const banksAtMouth=banks.filter(bank=>Math.abs(bank.z-z)+31<bank.d/2);
-      const west=banksAtMouth.find(bank=>bank.side<0),east=banksAtMouth.find(bank=>bank.side>0);
-      if(!west || !east || blocksApproach(z,Math.max(west.outer,east.outer)-16,tunnel.center+tunnel.height/2,span*.60)) continue;
-      // The tunnel already provides the opening for its own lining and lights.
-      buildSkylaneTunnel((...box)=>{
-        const draw=box[7]===MAT.light?addTunnelLight:add;
-        draw(...box);
-      },band,y,z,span,-west.outer+16,east.outer-16,detailed);
-      break;
+  if(!shaft && (theme?.id==="water" || exterior()<lerp(.18,.79,depth))){
+    const site=findTunnelSite(roads,banks,section.y,passages,solids);
+    if(site){
+      const base=y-streetTileHeight(index===0?32:48)*(1-streetDepth)-.25;
+      buildSkylaneTunnel(add,fitTunnel,band,y,base,y+span*.61,site,theme?.color??accent,detailed);
     }
   }
 

@@ -5,7 +5,7 @@ import { models } from "../assets/asset-meshes.js";
 import { workwear } from "../assets/workwear.js";
 import {
   RAIL_Y, SHAFT_FLOOR_RADIUS, SHAFT_GATE, SHAFT_RADIUS, SHAFT_RAIL_RADIUS, SHAFT_WALL_RADIUS,
-  SHAFT_Z, SHAFT_FOUNDATION_HALF_WIDTH, SHAFT_FOUNDATION_FRONT, SIZE, STAIRS_BASE, STAIRS_DEPTH,
+  SHAFT_Z, SHAFT_FOUNDATION_HALF_WIDTH, SHAFT_FOUNDATION_FRONT, SIZE, SKYLANE_TUNNEL, STAIRS_BASE, STAIRS_DEPTH,
 } from "./world-constants.ts";
 import { clamp } from "./world.ts";
 
@@ -80,7 +80,12 @@ for(const [shape,profile] of Object.entries(deckProfiles)) defineRing(shape,prof
 defineRing("stationArmor",[[-.5,.42,.49],[-.37,.64,.65],[.27,.70,.70],[.5,.56,.655]],squareCorners);
 defineRing("stationCarapace",[[-.5,.51],[-.28,.56],[.03,.51],[.32,.36],[.5,.21]],roundTower);
 
-function deckProfileContains(shape: string,x: number,z: number,w: number,d: number,y: number,r: number){
+function deckProfileContains(shape: string,x: number,z: number,w: number,d: number,y: number,r: number,bottom=y){
+  if(shape==="skylaneLiner"){
+    const {height,openingWidth,openingHeight,chamfer}=SKYLANE_TUNNEL;
+    const across=Math.abs(x)+r,vertical=Math.max(Math.abs(y),Math.abs(bottom))*height;
+    return across>=openingWidth/2 || vertical>=openingHeight/2 || across+vertical>=(openingWidth+openingHeight)/2-chamfer;
+  }
   const profile=deckProfiles[shape];
   if(!profile || y>=.5) return true;
   for(let i=1;i<profile.length;i++){

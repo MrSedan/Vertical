@@ -122,7 +122,7 @@ function readSave(): GameState | null {
 }
 function freshState(seed=crypto.getRandomValues(new Uint32Array(2)).join("-")): GameState {
   return {
-    seed, layout:25, orbitLayout:3, cityLayout:4, reliefLayout:2, player:{x:0,y:.14,z:64}, ship:{x:8,y:landHeight+.14,z:55,yaw:0},
+    seed, layout:26, orbitLayout:3, cityLayout:4, reliefLayout:2, player:{x:0,y:.14,z:64}, ship:{x:8,y:landHeight+.14,z:55,yaw:0},
     yaw:0,pitch:.03,flying:false,cells:[],log:[]
   };
 }
@@ -301,7 +301,7 @@ function collision(x: number,z: number,bottom: number,top: number,r: number,igno
         const underside=box.shape==="grade"?floorOf(box,forward-r,across)-box.h*.20:box.y-box.h/2;
         return top>underside+.012 && bottom<floorOf(box,forward+r,across)-.012 &&
           terraceContains(box,across,forward,bottom,r) &&
-          deckProfileContains(box.shape,across,forward,box.w,box.d,(top-box.y)/box.h,r);
+          deckProfileContains(box.shape,across,forward,box.w,box.d,(top-box.y)/box.h,r,(bottom-box.y)/box.h);
       },{bottom,top})) return true;
   }
   return false;
@@ -745,12 +745,12 @@ function pointerLock(){
   try {engine.domElement.requestPointerLock()?.catch(()=>{});} catch {}
 }
 function migrateLayout(){
-  if(state.layout===25) return;
-  if((state.layout===17 || state.layout===18 || state.layout===19 || state.layout===20 || state.layout===21 || state.layout===22 || state.layout===23 || state.layout===24) && activePosition().y>=ORBIT_EDGE){
-    state.layout=25;
+  if(state.layout===26) return;
+  if((state.layout===17 || state.layout===18 || state.layout===19 || state.layout===20 || state.layout===21 || state.layout===22 || state.layout===23 || state.layout===24 || state.layout===25) && activePosition().y>=ORBIT_EDGE){
+    state.layout=26;
     return;
   }
-  if(state.layout===undefined || ![8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24].includes(state.layout)){
+  if(state.layout===undefined || ![8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25].includes(state.layout)){
     state.player.y=newAltitude(state.player.y);
     state.ship.y=newAltitude(state.ship.y);
     const visited=new Map<string, ReturnType<typeof buildSector>>();
@@ -806,7 +806,7 @@ function migrateLayout(){
       state.ship={x,y:y+landHeight,z,yaw:state.yaw};
     }
   }
-  state.layout=25;
+  state.layout=26;
 }
 function migrateCity(){
   const before=state.cityLayout??0;

@@ -368,9 +368,13 @@ insets = box(1.84,.12,.28,at=(1.244,.007,1.66)) | bevel(all,.035) | mirror(x) | 
 stripes = box(.17,.13,.69,at=(.16,.007,1.16)) | mirror(x) | mat("warm release markings", color=(.98,.72,.36))
 
 # model: skylaneCollar
-# A broad octagonal bore with flared ends, laid out in the facade plane.
-collar = extrude2d(oct(144,192,15),-2,2,holes=[oct(116,172,18)]) | rot(90,0,0) | mat("portal cast iron", color=(.48,.60,.63))
-lip = extrude2d(oct(128,184,20),-3,3,holes=[oct(116,172,18)]) | rot(90,0,0) | mat("portal safety brass", color=(.87,.69,.38))
+# A layered facade plate. The octagonal lip is wider than the tunnel throat.
+frame = extrude2d(oct(140,184,9),-6,2,holes=[oct(108,158,20)]) | rot(90,0,0) | mat("facade cladding", color=(.53,.61,.64))
+lip = extrude2d(oct(120,174,18),2,4,holes=[oct(108,158,20)]) | rot(90,0,0) | mat("safety inlay", color=(.82,.72,.55))
+
+# model: skylaneLiner
+# The rectangular backing closes the road cut around the chamfered interior.
+liner = extrude2d([(-57,-82),(57,-82),(57,82),(-57,82)],-24,24,holes=[oct(98,150,24)]) | rot(90,0,0) | mat("lining", color=(.38,.49,.53))
 
 # model: exhaustHousing
 shroud = pipe(1,.82,.29) | rot(90,0,0) | mat("exhaust casting", color=(.64,.72,.72))
