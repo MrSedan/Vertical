@@ -1,6 +1,6 @@
 import { buildConcourse, buildGrade } from "./concourses.ts";
 import { OCT_DIAGONAL, OCT_EDGE } from "./geometry.ts";
-import { circuitStreet, groundStreetInset, namedStreetZ } from "./layout.ts";
+import { circuitBranch, circuitStreet, groundStreetInset, namedStreetZ } from "./layout.ts";
 import type { ConcoursePlan } from "./layout.ts";
 import { LEVELS, SHAFT_WALL_RADIUS, SIZE } from "./world-constants.ts";
 import { MAT, SITES, SURFACE_DECK, randomFor } from "./world.ts";
@@ -83,7 +83,7 @@ type BlockOptions = {
 };
 
 function districtRoad(add: AddBox,route: Position[],width: number,level: (typeof LEVELS)[number],accent: number,program: ThemedLevel["id"],
-    detailed: boolean,streets: Omit<DistrictStreet, "band">[],marked=true){
+    detailed: boolean,streets: Omit<DistrictStreet, "band">[],marked=true,markEnd=0){
   const normals=route.slice(1).map((b,i)=>{
     const a=route[i],dx=b.x-a.x,dz=b.z-a.z,length=Math.hypot(dx,dz);
     return {x:dz/length,z:-dx/length};
@@ -102,7 +102,8 @@ function districtRoad(add: AddBox,route: Position[],width: number,level: (typeof
     for(const lane of [-1,1]){
       const offset=lane*(width/2-2);
       const x0=a.x+offset*marks[i-1].x,z0=a.z+offset*marks[i-1].z;
-      const x1=b.x+offset*marks[i].x,z1=b.z+offset*marks[i].z;
+      const trim=i===route.length-1?markEnd:0;
+      const x1=b.x+offset*marks[i].x+trim*normals[i-1].z,z1=b.z+offset*marks[i].z-trim*normals[i-1].x;
       add((x0+x1)/2,a.y+.051,(z0+z1)/2,.72,.061,Math.hypot(x1-x0,z1-z0),accent,MAT.light,
         false,false,Math.atan2(x1-x0,z1-z0));
     }
@@ -117,6 +118,7 @@ function buildThemedStreet(add: AddBox,theme: ThemedLevel,y: number,shaft: Shaft
   const width=dense?16:21;
   const point=(x: number,z: number)=>({x,z,y:y+.185});
   const z=namedStreetZ(theme.id),street=circuitStreet(seed,cx,cz,z,groundStreetInset);
+  const branch=circuitBranch(seed,cx,cz,z,groundStreetInset);
   const approach=point(0,z>0?57:3),join=point(0,z);
   const road=(points: Position[],marked=true)=>{
     const route=points.filter((p,i)=>!i || p.x!==points[i-1].x || p.z!==points[i-1].z);
@@ -129,7 +131,12 @@ function buildThemedStreet(add: AddBox,theme: ThemedLevel,y: number,shaft: Shaft
     road(street.map(p=>point(p.x,p.z)));
     road([approach,join,point(street[0].x,z)],false);
   }else{
-    road([approach,join],false);
+    road(branch.length?[approach,join,point(branch[0].x,z)]:[approach,join],false);
+  }
+  if(branch.length){
+    const joins=Math.abs(branch[1].z)<SIZE/2;
+    const points=branch.map(p=>({...point(p.x,p.z),y:y+.195}));
+    districtRoad(add,points,width,level,accent,theme.id,detailed,streets,true,joins?width/2+2:0);
   }
 
   if(!dense && !housing && !megablocks){

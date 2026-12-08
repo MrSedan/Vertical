@@ -49,7 +49,9 @@ function circuitSpan(seed: string,cell: number,axis: "x" | "z"){
 
 function streetCircuit(seed: string,cx: number,cz: number){
   const [west,east]=circuitSpan(seed,cx,"x"),[north,south]=circuitSpan(seed,cz,"z");
-  return {west,east,north,south};
+  const cross=randomFor(seed,west,north,"street-crossing");
+  const branch=cross()<.72?west+1+Math.floor(cross()*(east-west-1)):null;
+  return {west,east,north,south,branch};
 }
 
 const groundStreetInset=108;
@@ -62,6 +64,18 @@ function circuitStreet(seed: string,cx: number,cz: number,z: number,inset=0): Ho
     return [{x:-edge,z},{x:edge,z}];
   }
   return cx===west || cx===east?[{x,z:-edge},{x,z:edge}]:[];
+}
+
+function circuitBranch(seed: string,cx: number,cz: number,z: number,inset=0): HorizontalPoint[]{
+  const {branch,north,south}=streetCircuit(seed,cx,cz),edge=SIZE/2;
+  if(cx!==branch) return [];
+  if(cz===north || cz===south) return [{x:inset,z:cz===north?edge:-edge},{x:inset,z}];
+  return [{x:inset,z:-edge},{x:inset,z:edge}];
+}
+
+function streetWallCorner(seed: string,cx: number,cz: number){
+  const {west,east,north,south}=streetCircuit(seed,cx,cz);
+  return cx===west && cz===north || cx===east && cz===south;
 }
 
 function namedStreetZ(id: string | undefined){
@@ -153,5 +167,5 @@ function concoursePlan(seed: string,cx: number,cz: number,band: number,shaft: Sh
   return {hub,dock,segments,joints,complex,court,accessRamp};
 }
 
-export { circuitStreet, complexAt, concoursePlan, groundStreetInset, namedStreetZ, streetCircuit };
+export { circuitBranch, circuitStreet, complexAt, concoursePlan, groundStreetInset, namedStreetZ, streetCircuit, streetWallCorner };
 export type { Complex, Concourse, ConcoursePad, ConcoursePlan };

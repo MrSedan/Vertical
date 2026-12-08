@@ -7,12 +7,12 @@ import {
 import type { DistrictLot, LandmarkLot, LandmarkType } from "./districts.ts";
 import { TERRACE_CROWN, TOWER_SHOULDER_ROOF_EDGE } from "./geometry.ts";
 import { buildLandmark } from "./landmarks.ts";
-import { circuitStreet, complexAt, concoursePlan, groundStreetInset, namedStreetZ } from "./layout.ts";
+import { circuitBranch, circuitStreet, complexAt, concoursePlan, groundStreetInset, namedStreetZ, streetWallCorner } from "./layout.ts";
 import { buildDeck, buildShaftTerminal } from "./shafts.ts";
 import { buildSpaceport, surfaceShuttlePier } from "./spaceport.ts";
 import {
   addDeckSlab, buildAirCanyon, buildCanyonCanopy, buildDeckTowers,
-  buildIntermediateDecks, buildRail, buildRidgeCanyon, buildScrapyard, buildSupport, buildSurface,
+  buildIntermediateDecks, buildRail, buildRidgeCanyon, buildScrapyard, buildStreetWall, buildSupport, buildSurface,
   buildTowerLanding, canyonSection, canyonVolumes, deckAltitude, deckSpacing, intermediateDecks,
   canyonTheme, supportSite, streetHeight, towerRoofDoorInset,
 } from "./structure.ts";
@@ -200,19 +200,38 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
     };
 
     const mainStreet=band<=3?circuitStreet(seed,cx,cz,-21,groundStreetInset):[];
+    const mainBranch=band<=3?circuitBranch(seed,cx,cz,-21,groundStreetInset):[];
     const decks=intermediateDecks(seed,cx,cz,band);
-    const clearances=roadClearance(mainStreet,level.y+.35,level.y+13,9);
+    const clearances: ClearanceBounds[]=[];
+    const wallCorner=!shaft && streetWallCorner(seed,cx,cz);
+    const cutStreet=(street: HorizontalPoint[],branch: HorizontalPoint[],bottom: number,top: number,width: number,
+      wallHeight: number)=>{
+      clearances.push(...roadClearance(street,bottom,top,width),...roadClearance(branch,bottom,top,width));
+      const junction=street.length===2 && branch.length===2 && street[0].z===street[1].z;
+      if(street.length!==3 && !junction) return;
+      const [entry,corner]=junction?branch:street;
+      if(wallHeight && (wallCorner || junction && !shaft)){
+        canyonBuilders.push(()=>{
+          const wall=canyonVolumes(add,access,level.y,bottom,bottom+wallHeight);
+          buildStreetWall(wall,entry,corner,bottom-level.y-.25,wallHeight,width,level);
+        });
+      }else if(!junction){
+        clearances.push(...roadClearance([corner,corner],bottom,top,width+(width>20?32:12)));
+      }
+    };
+    cutStreet(mainStreet,mainBranch,level.y+.35,level.y+13,9,38);
     for(const {index,atrium} of decks){
       const section=canyonSection(band,index);
       const theme=canyonTheme(section.y);
-      const route=circuitStreet(seed,cx,cz,namedStreetZ(theme?.id));
-      clearances.push(...roadClearance(route,section.y+77,section.y+238,56));
+      const z=namedStreetZ(theme?.id);
+      cutStreet(circuitStreet(seed,cx,cz,z),circuitBranch(seed,cx,cz,z),section.y+77,section.y+238,56,255);
       if(theme){
-        const z=namedStreetZ(theme.id);
         const street=circuitStreet(seed,cx,cz,z,groundStreetInset);
-        clearances.push(...roadClearance(street,section.y+8.37,section.y+21,10));
-        if(!atrium && street.length && street[0].x===street[1].x){
-          clearances.push(...roadClearance([{x:0,z},{x:street[0].x,z}],section.y+8.37,section.y+21,10));
+        const branch=circuitBranch(seed,cx,cz,z,groundStreetInset);
+        cutStreet(street,branch,section.y+8.37,section.y+21,10,atrium?0:38);
+        const axial=street.length?street:branch;
+        if(!atrium && axial.length && axial[0].x===axial[1].x){
+          clearances.push(...roadClearance([{x:0,z},{x:axial[0].x,z}],section.y+8.37,section.y+21,10));
         }
       }
     }
@@ -277,6 +296,10 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
     for(let i=1;i<mainStreet.length;i++){
       const a=mainStreet[i-1],b=mainStreet[i];
       districtSpan(add,{...a,y:.14},{...b,y:.14},14,level.metal,level.wall,level.light,detailed,false);
+    }
+    if(mainBranch.length){
+      const [a,b]=mainBranch;
+      districtSpan(add,{...a,y:.15},{...b,y:.15},14,level.metal,level.wall,level.light,detailed,false);
     }
     const options=siteTypes[band];
     const poiType=home && band===0?0:home && top?5:home && band===3?2:r()<.22?options[Math.floor(r()*options.length)]:-1;

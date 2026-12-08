@@ -164,6 +164,44 @@ test("Old Street turns into the next sector and continues in its new direction",
   expect(next.some(({a,b})=>a.x===0 && b.x===SIZE/2)).toBe(true);
 });
 
+test("Old Street has a T-junction with a through branch into the next sector",()=>{
+  const seed="vertical-regression",cx=-3,cz=0,x=108,z=88;
+  const streets=(sector: ReturnType<typeof world.buildSector>)=>sector.districtStreets
+    .filter(street=>street.program==="buried" && Math.abs(street.a.y-438.185)<.015);
+  const local=streets(world.buildSector(seed,cx,cz,true));
+  const next=streets(world.buildSector(seed,cx,cz-1,true));
+  expect(local.some(({a,b})=>a.z===z && b.z===z && Math.min(a.x,b.x)<x && Math.max(a.x,b.x)>x)).toBe(true);
+  expect(local.some(({a,b})=>a.x===x && b.x===x && a.z===-SIZE/2 && b.z===z)).toBe(true);
+  expect(local.some(({a,b})=>a.x===x && b.x===x && Math.max(a.z,b.z)>z)).toBe(false);
+  expect(next.some(({a,b})=>a.x===x && b.x===x && Math.max(a.z,b.z)===SIZE/2)).toBe(true);
+});
+
+test("some flight road corners meet a building facade and others open into a plaza",()=>{
+  const seed="vertical-regression",y=430+186,z=88-65;
+  const blocked=(cx: number,cz: number)=>world.buildSector(seed,cx,cz,true).solids[0].some(box=>
+    Math.abs(box.x)<box.w/2 && Math.abs(box.y-y)<box.h/2 && Math.abs(box.z-z)<box.d/2 && footprintHit(box,0,z,0));
+  expect(blocked(-4,-4)).toBe(true);
+  expect(blocked(0,-4)).toBe(false);
+});
+
+test("air traffic uses both the through road and the T-junction branch",()=>{
+  const y=430,throughX=-4*SIZE,branchX=-3*SIZE,z=-2*SIZE;
+  const routes=createSkylaneRoutes("vertical-regression",{x:0,y,z:0});
+  const passes=(link: number)=>routes.filter(({samples})=>{
+    for(let i=0;i<samples.length;i+=3){
+      if(Math.abs(samples[i]-link)<32 && Math.abs(samples[i+2]-z)<2) return true;
+    }
+    return false;
+  });
+  expect(passes(throughX)).toHaveLength(2);
+  expect(passes(branchX)).toHaveLength(2);
+  const sector=world.buildSector("vertical-regression",-3,0,true);
+  const blocked=(x: number,z: number)=>sector.solids[0].some(box=>
+    Math.abs(box.x-x)<box.w/2 && Math.abs(box.y-(y+186))<box.h/2 && Math.abs(box.z-z)<box.d/2 && footprintHit(box,x,z,0));
+  expect(blocked(0,153)).toBe(true);
+  for(const [x,z] of [[-90,88],[90,88],[0,20]]) expect(blocked(x,z)).toBe(false);
+});
+
 test("cross-sector streets leave the main shaft open",()=>{
   const sector=world.buildSector("vertical-regression",0,0,true);
   for(const band of [1,2,3]){
@@ -475,7 +513,7 @@ test("builds the same starting sector from a saved seed", () => {
 
   expect(sector.shaft).toEqual({ x: 0, z: -122, r: 76 });
   expect(sector.shuttleDock?.id).toBe("port:0:0");
-  expect(sector.bands.map(band => band.length)).toEqual([2803, 4168, 5347, 5135, 5922, 4516, 1222]);
+  expect(sector.bands.map(band => band.length)).toEqual([2840, 4216, 5377, 5206, 5973, 4557, 1222]);
   expect(world.buildSector("vertical-regression", 0, 0, true)).toEqual(sector);
 });
 
@@ -708,9 +746,9 @@ test("the upper shaft galleries keep clearance from the dock edge to the termina
 });
 
 const sectorBaseline = [
-  ["starting sector","vertical-regression",0,0,"6e050140db81c0668764783f4031d57843d51c25771c90881045218867e85de1","26278255eab1d951358685249952de4635b7eae23090b3c03762a61413d62360"],
+  ["starting sector","vertical-regression",0,0,"a5249fd3b8418fa9f27e752294b031bf03df8afc364375b805441a71b9f92c17","3ed043c56b6113ae82567de9ef717cd5e56ed56aa022a5eefbfa0c9cc71dde67"],
   ["ridge canyon","vertical-regression",-5,-3,"e7325759f34bee98e1765af85a4825f0a6ff9dc7feca9425b78f5910a683b255","9a5df8c9ef449096e332720349939041a9d31e4c76e613fb57308c006d19b2ff"],
-  ["shaft sector","vertical-regression",-3,-1,"89fa4b55dbcded100a8fcdee9b1991b7b531a385f54df637deb7f0d753257b49","66dc3bbc998204df61516eec5477cec0e3246e188d45efeb45f5434ffc31ec5a"],
+  ["shaft sector","vertical-regression",-3,-1,"7a38dc21dfce70cbd33d40fd23ef3293cce7c8fad45a86864f3db46097cf9e39","d24c78ac7ab01feb70880d9f8284d20c534e55df1f5c23aeaff6ab56b23a9eb7"],
   ["lower decks","bridge-coverage",-1,-2,"a8675fccfb23830fec06727bb19e02d7d90f449b3b8a8b3fe9a27e4eebcc2581","83f3d618c90f8dcfbf17b029e874ef2492b6804f4183660aa3b31f75b6e22a14"],
 ] as const;
 

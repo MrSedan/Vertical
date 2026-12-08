@@ -48,7 +48,8 @@ function createSkylaneRoutes(seed: string,anchor: Position){
     const roadZ=namedStreetZ(canyonTheme(anchor.y)?.id);
     return heights.map((height,lane)=>{
       const offset=lane%2?25:-25;
-      const west=bounds.west*SIZE-offset,east=bounds.east*SIZE+offset;
+      const west=(lane>=2 && bounds.branch!==null?bounds.branch:bounds.west)*SIZE-offset;
+      const east=bounds.east*SIZE+offset;
       const north=bounds.north*SIZE+roadZ-offset,south=bounds.south*SIZE+roadZ+offset;
       const corners=[new Vector2(west,north),new Vector2(east,north),new Vector2(east,south),new Vector2(west,south)];
       if(lane%2) corners.reverse();
