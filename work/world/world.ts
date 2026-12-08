@@ -5,7 +5,7 @@ import {
   districtBuilding, storeyHeight, towerStyles,
 } from "./districts.ts";
 import type { DistrictLot, LandmarkLot, LandmarkType } from "./districts.ts";
-import { TERRACE_CROWN, TOWER_SHOULDER_ROOF_EDGE } from "./geometry.ts";
+import { TERRACE_CROWN, TOWER_SHOULDER_ROOF_EDGE, streetDepth } from "./geometry.ts";
 import { buildLandmark } from "./landmarks.ts";
 import { complexAt, concoursePlan, groundStreetInset, namedStreetZ, sectorRoad } from "./layout.ts";
 import { buildDeck, buildShaftTerminal } from "./shafts.ts";
@@ -14,7 +14,7 @@ import {
   addDeckSlab, buildAirCanyon, buildCanyonCanopy, buildDeckTowers,
   buildIntermediateDecks, buildRail, buildRidgeCanyon, buildScrapyard, buildStreetWall, buildSupport, buildSurface,
   buildTowerLanding, canyonSection, canyonVolumes, deckAltitude, deckSpacing, intermediateDecks,
-  canyonTheme, supportSite, streetHeight, towerRoofDoorInset,
+  canyonTheme, supportSite, streetHeight, streetTileHeight, towerRoofDoorInset,
 } from "./structure.ts";
 import { LEVELS, SHAFT_RADIUS, SHAFT_Z, SIZE, TOP } from "./world-constants.ts";
 import type {
@@ -217,14 +217,17 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
       }
     };
     if(mainRoad) cutStreet(mainRoad,level.y+.35,level.y+13,9,38);
-    for(const {index,atrium} of decks){
+    for(const {index,atrium,depth} of decks){
       const section=canyonSection(band,index);
       const theme=canyonTheme(section.y);
       const z=namedStreetZ(theme?.id);
-      cutStreet(sectorRoad(seed,cx,cz,z),section.y+77,section.y+238,56,255,section.y-.25);
+      // Street deck tiles dip below the altitude used to place the road.
+      const relief=atrium?0:streetTileHeight(depth)*(1-streetDepth);
+      const wallBase=section.y-relief-.25;
+      cutStreet(sectorRoad(seed,cx,cz,z),section.y+77,section.y+238,56,255,wallBase);
       if(theme){
         const road=sectorRoad(seed,cx,cz,z,groundStreetInset);
-        cutStreet(road,section.y+8.37,section.y+21,10,atrium?0:38);
+        cutStreet(road,section.y+8.37,section.y+21,10,atrium?0:38,wallBase);
         if(!atrium && road.primary.length && road.primary[0].x===road.primary[1].x){
           clearances.push(...roadClearance([{x:0,z},road.center],section.y+8.37,section.y+21,10));
         }

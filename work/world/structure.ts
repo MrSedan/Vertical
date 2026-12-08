@@ -1220,7 +1220,7 @@ function buildRail(add: AddBox,band: number,stop: boolean,detailed: boolean){
 }
 
 export {
-  supportSite, buildSupport, buildScrapyard, addDeckSlab, streetHeight, buildSurface,
+  supportSite, buildSupport, buildScrapyard, addDeckSlab, streetHeight, streetTileHeight, buildSurface,
   buildRidgeCanyon, atriumCell, deckAltitude, intermediateDecks, deckSpacing, canyonSection,
   canyonAt, canyonTheme, canyonVolumes, buildStreetWall, buildCanyonCanopy, buildAirCanyon, buildTowerLanding, buildDeckTowers,
   buildIntermediateDecks, buildRail, towerRoofDoorInset,

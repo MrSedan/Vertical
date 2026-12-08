@@ -305,15 +305,28 @@ test("Water Collection Deck road walls reach the deck below the flight lanes",()
     const deck=2542;
     for(const detailed of [false,true]){
       const sector=world.buildSector(seed,11,cz,detailed);
-      for(const x of [-22,0,22]) for(const height of [1,12,35,60,76,100]){
-        const y=deck+height,z=-83;
-        const wall=sector.solids[0].some(box=>box.material===world.MAT.tower &&
-          Math.abs(box.x-x)<box.w/2 && Math.abs(box.y-y)<box.h/2 && Math.abs(box.z-z)<box.d/2 &&
-          footprintHit(box,x,z,0));
-        expect(wall,seed+" at "+height+" m above the deck").toBe(true);
+      const {depth}=intermediateDecks(seed,11,cz,0)[2];
+      for(const z of [-80,-100,-160]) for(const x of [-122,-60,0,60,122]){
+        const floor=streetHeight(x,z,deck,depth,sector.shaft);
+        for(const y of [floor+.6,(floor+deck)/2,deck+1,deck+76,deck+100]){
+          const wall=sector.solids[0].some(box=>box.material===world.MAT.tower &&
+            Math.abs(box.x-x)<box.w/2 && Math.abs(box.y-y)<box.h/2 && Math.abs(box.z-z)<box.d/2 &&
+            footprintHit(box,x,z,0));
+          expect(wall,seed+" at "+[x,y,z].join(", ")).toBe(true);
+        }
       }
     }
   }
+});
+
+test("the Water Collection Deck street wall also reaches the sloped floor",()=>{
+  const seed="vertical-regression",cx=11,cz=-14,deck=2542;
+  const sector=world.buildSector(seed,cx,cz,true);
+  const {depth}=intermediateDecks(seed,cx,cz,0)[2];
+  const z=-36,x=50,y=streetHeight(x,z,deck,depth,sector.shaft)+2;
+  expect(sector.solids[0].some(box=>box.material===world.MAT.tower &&
+    Math.abs(box.x-x)<box.w/2 && Math.abs(box.y-y)<box.h/2 && Math.abs(box.z-z)<box.d/2 &&
+    footprintHit(box,x,z,0))).toBe(true);
 });
 
 test("the Water Collection Deck clips facade lights at the flight road",()=>{
