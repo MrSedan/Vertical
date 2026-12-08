@@ -3,11 +3,11 @@ import { LEVELS, SIZE } from "./world-constants.ts";
 import { MAT, SITES, lerp, randomFor } from "./world.ts";
 
 import type {
-  AddBox, AttachBuilding, DistrictProgram, HorizontalPoint, LandingPad, Place, Position, PowerTerminal,
+  AddBox, AttachBuilding, ClearanceBounds, DistrictProgram, HorizontalPoint, LandingPad, Place, Position, PowerTerminal,
   ThemeDock, ThemedLevel,
 } from "./world-types.ts";
 
-function buildThemedDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,theme: Exclude<ThemedLevel, {district: DistrictProgram}>,core: HorizontalPoint | null,y: number,detailed: boolean,docks: ThemeDock[],power: PowerTerminal[],places: Place[]){
+function buildThemedDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,theme: Exclude<ThemedLevel, {district: DistrictProgram}>,core: HorizontalPoint | null,y: number,detailed: boolean,docks: ThemeDock[],power: PowerTerminal[],places: Place[],access: ClearanceBounds[]){
   if(theme.id==="megablocks") return buildMegablock(add,attach,seed,cx,cz,theme,core,y,detailed,docks,places);
   const r=randomFor(seed,cx,cz,theme.id);
   const sx=core && core.z>0?-Math.sign(core.x):r()<.5?-1:1;
@@ -25,6 +25,14 @@ function buildThemedDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx:
   addTerrace(add,sx*56,65,y-8.5,y-.23,162,136,wall);
   addTerrace(add,x+sx*24,z,y-8.2,y+5.4,80,104,wall);
   buildConcourse(raised,theme.band,{dock,segments:[bridge],joints:[porch]},detailed);
+  // Reserve the walk from the dock to the lower door before the canyon walls are built.
+  const floor=LEVELS[theme.band].y+y,margin=bridge.width/2+1;
+  const steps=Math.ceil(length/16);
+  for(let i=0;i<steps;i++){
+    const x0=lerp(dock.x,porch.x,i/steps),x1=lerp(dock.x,porch.x,(i+1)/steps);
+    const z0=lerp(dock.z,porch.z,i/steps),z1=lerp(dock.z,porch.z,(i+1)/steps);
+    access.push([Math.min(x0,x1)-margin,Math.max(x0,x1)+margin,floor-.2,floor+5.5,z0-margin,z1+margin]);
+  }
   const walkX=sx*70.5;
   buildGrade(raised,{x:walkX,z:184,y:-8},{x:walkX,z:135,y:0},10,wall,accent,detailed);
   raised(walkX,-.66,122,10,1.58,27,wall,MAT.deck,true,true,0,"",0,true);

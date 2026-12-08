@@ -278,7 +278,7 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
       buildDeckTowers(attach,seed,cx,cz,band,shaft,core,-1,ceiling,deckSpacing(band-1)*.52,true,detailed);
     }
     if(!top){
-      buildIntermediateDecks(add,attach,seed,cx,cz,band,shaft,core,detailed,themeDocks,powerTerminals,places,districtStreets);
+      buildIntermediateDecks(add,attach,seed,cx,cz,band,shaft,core,detailed,themeDocks,powerTerminals,places,districtStreets,access);
       canyonBuilders.push(()=>{
         const ceiling=decks[0].y-decks[0].depth;
         buildCanyonCanopy(canyonVolumes(add,access,level.y,level.y+ceiling-178,level.y+ceiling+1),seed,cx,cz,band,ceiling,detailed,shaft);

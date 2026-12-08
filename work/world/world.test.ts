@@ -111,6 +111,29 @@ test("both Water Collection Deck wings have tunnel linings in sector 12, -10",()
   }
 });
 
+test("themed footbridges stay open from the dock to the lower entrance",()=>{
+  for(const [seed,cx,cz,theme,band] of [
+    ["vertical-regression",12,-9,"water",0],
+    ["vertical-review",12,-9,"water",0],
+    ["vertical-regression",-5,-3,"gardens",4],
+  ] as const){
+    const sector=world.buildSector(seed,cx,cz,true);
+    const dock=sector.themeDocks.find(d=>d.theme===theme)!;
+    const entrance=sector.deckEntrances[band].find(b=>b.id===cx+":"+cz+":"+theme && b.entryFloor===0)!;
+    const pad=entrance.pad!,dx=pad.x-dock.x,dz=pad.z-dock.z,length=Math.hypot(dx,dz);
+    const walls=sector.solids[band].filter(box=>box.owner!==entrance.owner &&
+      box.y-box.h/2<dock.y+2 && box.y+box.h/2>dock.y+.38);
+    for(let distance=0;distance<=length;distance++){
+      const x=dock.x-sector.ox+dx*distance/length,z=dock.z-sector.oz+dz*distance/length;
+      const blocked=walls.find(box=>{
+        const u=x-box.x,v=z-box.z,c=Math.cos(box.angle),s=Math.sin(box.angle);
+        return Math.abs(u*c-v*s)<box.w/2 && Math.abs(u*s+v*c)<box.d/2 && footprintHit(box,x,z,0);
+      });
+      expect(blocked,`${theme} ${seed} at ${x.toFixed(1)}, ${z.toFixed(1)}`).toBeUndefined();
+    }
+  }
+});
+
 test("live skylanes clear both tunnel portals and the chamfered lining",()=>{
   const seed="vertical-regression",y=2542;
   for(const [cx,cz] of [[9,-13],[11,-12]]){
@@ -847,7 +870,7 @@ test("the upper shaft galleries keep clearance from the dock edge to the termina
 
 const sectorBaseline = [
   ["starting sector","vertical-regression",0,0,"a5249fd3b8418fa9f27e752294b031bf03df8afc364375b805441a71b9f92c17","3ed043c56b6113ae82567de9ef717cd5e56ed56aa022a5eefbfa0c9cc71dde67"],
-  ["ridge canyon","vertical-regression",-5,-3,"5dfd222c06f49f23516d44ee8b99eac394fc1156b34808f6013a0d51e7c66872","33b086a25b1cc91aae43450cb5e809052c791f5aacbad543c6634ef7e46a9d7e"],
+  ["ridge canyon","vertical-regression",-5,-3,"e4c903d2821f13f92c74553e2b1a2a461c32ae67fcc00b9e1bdc4fe63f1636bc","7b365c4e466829480d93cfcff05c78e0213ec5cd294681c030ed8d764793095f"],
   ["shaft sector","vertical-regression",-3,-1,"e6267ae22daa73c242a854ae03bce5974e31d86be4a16dc31e24c9f009037640","0c6bb1a5faac48af18f9beb55cb0d2e0dfc7fb332815abfe9f56c95c56ecfb99"],
   ["lower decks","bridge-coverage",-1,-2,"a8675fccfb23830fec06727bb19e02d7d90f449b3b8a8b3fe9a27e4eebcc2581","83f3d618c90f8dcfbf17b029e874ef2492b6804f4183660aa3b31f75b6e22a14"],
 ] as const;

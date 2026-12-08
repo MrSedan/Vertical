@@ -1126,7 +1126,7 @@ function buildFactoryDeck(add: AddBox,attach: AttachBuilding,seed: string,cx: nu
   }
 }
 
-function buildIntermediateDecks(add: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,band: number,shaft: Shaft | null,core: HorizontalPoint | null,detailed: boolean,themeDocks: ThemeDock[],powerTerminals: PowerTerminal[],places: Place[],districtStreets: DistrictStreet[]){
+function buildIntermediateDecks(add: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,band: number,shaft: Shaft | null,core: HorizontalPoint | null,detailed: boolean,themeDocks: ThemeDock[],powerTerminals: PowerTerminal[],places: Place[],districtStreets: DistrictStreet[],access: ClearanceBounds[]){
   const level=LEVELS[band],span=deckSpacing(band);
   const decks=intermediateDecks(seed,cx,cz,band);
   for(const {y,depth,index,atrium} of decks){
@@ -1176,7 +1176,7 @@ function buildIntermediateDecks(add: AddBox,attach: AttachBuilding,seed: string,
       }
       continue;
     }
-    const venueSide=theme?buildThemedDistrict(add,attach,seed,cx,cz,theme,core,y+8,detailed,themeDocks,powerTerminals,places):0;
+    const venueSide=theme?buildThemedDistrict(add,attach,seed,cx,cz,theme,core,y+8,detailed,themeDocks,powerTerminals,places,access):0;
     if(theme?.id==="leisure"){
       buildLeisurePromenade(add,y+8,-venueSide,band,detailed,streets);
     }
