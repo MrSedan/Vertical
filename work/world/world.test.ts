@@ -300,6 +300,22 @@ test("a T-junction and a wall turn sit next to the Water Collection Deck crossin
   }
 });
 
+test("Water Collection Deck road walls reach the deck below the flight lanes",()=>{
+  for(const [seed,cz] of [["vertical-review",-13],["vertical-regression",-14]] as const){
+    const deck=2542;
+    for(const detailed of [false,true]){
+      const sector=world.buildSector(seed,11,cz,detailed);
+      for(const x of [-22,0,22]) for(const height of [1,12,35,60,76,100]){
+        const y=deck+height,z=-83;
+        const wall=sector.solids[0].some(box=>box.material===world.MAT.tower &&
+          Math.abs(box.x-x)<box.w/2 && Math.abs(box.y-y)<box.h/2 && Math.abs(box.z-z)<box.d/2 &&
+          footprintHit(box,x,z,0));
+        expect(wall,seed+" at "+height+" m above the deck").toBe(true);
+      }
+    }
+  }
+});
+
 test("the Water Collection Deck clips facade lights at the flight road",()=>{
   const sector=world.buildSector("vertical-regression",9,-5,true);
   const lights=sector.bands[0].filter(box=>box.material===world.MAT.light && box.color===0x84e7d5 &&

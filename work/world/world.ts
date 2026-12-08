@@ -203,13 +203,14 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
     const decks=intermediateDecks(seed,cx,cz,band);
     const clearances: ClearanceBounds[]=[];
     const cutStreet=({primary,branch,center,stem,wallCorner}: ReturnType<typeof sectorRoad>,bottom: number,top: number,
-      width: number,wallHeight: number)=>{
+      width: number,wallHeight: number,wallBase=bottom-.25)=>{
       clearances.push(...roadClearance(primary,bottom,top,width),...roadClearance(branch,bottom,top,width));
       const entry=stem??(primary.length===3 && wallCorner?primary[0]:null);
       if(entry && wallHeight && !shaft){
         canyonBuilders.push(()=>{
-          const wall=canyonVolumes(add,access,level.y,bottom,bottom+wallHeight);
-          buildStreetWall(wall,entry,center,bottom-level.y-.25,wallHeight,width,level);
+          const wallTop=bottom+wallHeight-.25;
+          const wall=canyonVolumes(add,access,level.y,wallBase,wallTop);
+          buildStreetWall(wall,entry,center,wallBase-level.y,wallTop-wallBase,width,level);
         });
       }else if(primary.length===3){
         clearances.push(...roadClearance([center,center],bottom,top,width+(width>20?32:12)));
@@ -220,7 +221,7 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
       const section=canyonSection(band,index);
       const theme=canyonTheme(section.y);
       const z=namedStreetZ(theme?.id);
-      cutStreet(sectorRoad(seed,cx,cz,z),section.y+77,section.y+238,56,255);
+      cutStreet(sectorRoad(seed,cx,cz,z),section.y+77,section.y+238,56,255,section.y-.25);
       if(theme){
         const road=sectorRoad(seed,cx,cz,z,groundStreetInset);
         cutStreet(road,section.y+8.37,section.y+21,10,atrium?0:38);
