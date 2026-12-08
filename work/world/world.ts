@@ -7,7 +7,7 @@ import {
 import type { DistrictLot, LandmarkLot, LandmarkType } from "./districts.ts";
 import { TERRACE_CROWN, TOWER_SHOULDER_ROOF_EDGE } from "./geometry.ts";
 import { buildLandmark } from "./landmarks.ts";
-import { circuitBranch, circuitStreet, complexAt, concoursePlan, groundStreetInset, namedStreetZ, streetWallCorner } from "./layout.ts";
+import { complexAt, concoursePlan, groundStreetInset, namedStreetZ, sectorRoad } from "./layout.ts";
 import { buildDeck, buildShaftTerminal } from "./shafts.ts";
 import { buildSpaceport, surfaceShuttlePier } from "./spaceport.ts";
 import {
@@ -199,39 +199,33 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
       }
     };
 
-    const mainStreet=band<=3?circuitStreet(seed,cx,cz,-21,groundStreetInset):[];
-    const mainBranch=band<=3?circuitBranch(seed,cx,cz,-21,groundStreetInset):[];
+    const mainRoad=band<=3?sectorRoad(seed,cx,cz,-21,groundStreetInset):null;
     const decks=intermediateDecks(seed,cx,cz,band);
     const clearances: ClearanceBounds[]=[];
-    const wallCorner=!shaft && streetWallCorner(seed,cx,cz);
-    const cutStreet=(street: HorizontalPoint[],branch: HorizontalPoint[],bottom: number,top: number,width: number,
-      wallHeight: number)=>{
-      clearances.push(...roadClearance(street,bottom,top,width),...roadClearance(branch,bottom,top,width));
-      const junction=street.length===2 && branch.length===2 && street[0].z===street[1].z;
-      if(street.length!==3 && !junction) return;
-      const [entry,corner]=junction?branch:street;
-      if(wallHeight && (wallCorner || junction && !shaft)){
+    const cutStreet=({primary,branch,center,stem,wallCorner}: ReturnType<typeof sectorRoad>,bottom: number,top: number,
+      width: number,wallHeight: number)=>{
+      clearances.push(...roadClearance(primary,bottom,top,width),...roadClearance(branch,bottom,top,width));
+      const entry=stem??(primary.length===3 && wallCorner?primary[0]:null);
+      if(entry && wallHeight && !shaft){
         canyonBuilders.push(()=>{
           const wall=canyonVolumes(add,access,level.y,bottom,bottom+wallHeight);
-          buildStreetWall(wall,entry,corner,bottom-level.y-.25,wallHeight,width,level);
+          buildStreetWall(wall,entry,center,bottom-level.y-.25,wallHeight,width,level);
         });
-      }else if(!junction){
-        clearances.push(...roadClearance([corner,corner],bottom,top,width+(width>20?32:12)));
+      }else if(primary.length===3){
+        clearances.push(...roadClearance([center,center],bottom,top,width+(width>20?32:12)));
       }
     };
-    cutStreet(mainStreet,mainBranch,level.y+.35,level.y+13,9,38);
+    if(mainRoad) cutStreet(mainRoad,level.y+.35,level.y+13,9,38);
     for(const {index,atrium} of decks){
       const section=canyonSection(band,index);
       const theme=canyonTheme(section.y);
       const z=namedStreetZ(theme?.id);
-      cutStreet(circuitStreet(seed,cx,cz,z),circuitBranch(seed,cx,cz,z),section.y+77,section.y+238,56,255);
+      cutStreet(sectorRoad(seed,cx,cz,z),section.y+77,section.y+238,56,255);
       if(theme){
-        const street=circuitStreet(seed,cx,cz,z,groundStreetInset);
-        const branch=circuitBranch(seed,cx,cz,z,groundStreetInset);
-        cutStreet(street,branch,section.y+8.37,section.y+21,10,atrium?0:38);
-        const axial=street.length?street:branch;
-        if(!atrium && axial.length && axial[0].x===axial[1].x){
-          clearances.push(...roadClearance([{x:0,z},{x:axial[0].x,z}],section.y+8.37,section.y+21,10));
+        const road=sectorRoad(seed,cx,cz,z,groundStreetInset);
+        cutStreet(road,section.y+8.37,section.y+21,10,atrium?0:38);
+        if(!atrium && road.primary.length && road.primary[0].x===road.primary[1].x){
+          clearances.push(...roadClearance([{x:0,z},road.center],section.y+8.37,section.y+21,10));
         }
       }
     }
@@ -293,13 +287,11 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
         }
       });
     }
-    for(let i=1;i<mainStreet.length;i++){
-      const a=mainStreet[i-1],b=mainStreet[i];
-      districtSpan(add,{...a,y:.14},{...b,y:.14},14,level.metal,level.wall,level.light,detailed,false);
-    }
-    if(mainBranch.length){
-      const [a,b]=mainBranch;
-      districtSpan(add,{...a,y:.15},{...b,y:.15},14,level.metal,level.wall,level.light,detailed,false);
+    if(mainRoad) for(const [route,y] of [[mainRoad.primary,.14],[mainRoad.branch,.15]] as const){
+      for(let i=1;i<route.length;i++){
+        const a=route[i-1],b=route[i];
+        districtSpan(add,{...a,y},{...b,y},14,level.metal,level.wall,level.light,detailed,false);
+      }
     }
     const options=siteTypes[band];
     const poiType=home && band===0?0:home && top?5:home && band===3?2:r()<.22?options[Math.floor(r()*options.length)]:-1;

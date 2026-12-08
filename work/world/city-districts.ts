@@ -1,6 +1,6 @@
 import { buildConcourse, buildGrade } from "./concourses.ts";
 import { OCT_DIAGONAL, OCT_EDGE } from "./geometry.ts";
-import { circuitBranch, circuitStreet, groundStreetInset, namedStreetZ } from "./layout.ts";
+import { groundStreetInset, namedStreetZ, sectorRoad } from "./layout.ts";
 import type { ConcoursePlan } from "./layout.ts";
 import { LEVELS, SHAFT_WALL_RADIUS, SIZE } from "./world-constants.ts";
 import { MAT, SITES, SURFACE_DECK, randomFor } from "./world.ts";
@@ -83,7 +83,7 @@ type BlockOptions = {
 };
 
 function districtRoad(add: AddBox,route: Position[],width: number,level: (typeof LEVELS)[number],accent: number,program: ThemedLevel["id"],
-    detailed: boolean,streets: Omit<DistrictStreet, "band">[],marked=true,markEnd=0){
+    detailed: boolean,streets: Omit<DistrictStreet, "band">[],marked=true,markEnd=0,markGap?: HorizontalPoint){
   const normals=route.slice(1).map((b,i)=>{
     const a=route[i],dx=b.x-a.x,dz=b.z-a.z,length=Math.hypot(dx,dz);
     return {x:dz/length,z:-dx/length};
@@ -104,8 +104,18 @@ function districtRoad(add: AddBox,route: Position[],width: number,level: (typeof
       const x0=a.x+offset*marks[i-1].x,z0=a.z+offset*marks[i-1].z;
       const trim=i===route.length-1?markEnd:0;
       const x1=b.x+offset*marks[i].x+trim*normals[i-1].z,z1=b.z+offset*marks[i].z-trim*normals[i-1].x;
-      add((x0+x1)/2,a.y+.051,(z0+z1)/2,.72,.061,Math.hypot(x1-x0,z1-z0),accent,MAT.light,
-        false,false,Math.atan2(x1-x0,z1-z0));
+      const dx=x1-x0,dz=z1-z0,length=Math.hypot(dx,dz),angle=Math.atan2(dx,dz);
+      if(!markGap){
+        add((x0+x1)/2,a.y+.051,(z0+z1)/2,.72,.061,length,accent,MAT.light,false,false,angle);
+        continue;
+      }
+      const center=((markGap.x-x0)*dx+(markGap.z-z0)*dz)/length;
+      const gap=width/2+2;
+      for(const [from,to] of [[0,Math.min(length,center-gap)],[Math.max(0,center+gap),length]]){
+        if(to-from<.1) continue;
+        const t=(from+to)/2/length;
+        add(x0+t*dx,a.y+.051,z0+t*dz,.72,.061,to-from,accent,MAT.light,false,false,angle);
+      }
     }
   }
 }
@@ -117,12 +127,12 @@ function buildThemedStreet(add: AddBox,theme: ThemedLevel,y: number,shaft: Shaft
   const height=dense?[236,211,198,166][theme.band]:124;
   const width=dense?16:21;
   const point=(x: number,z: number)=>({x,z,y:y+.185});
-  const z=namedStreetZ(theme.id),street=circuitStreet(seed,cx,cz,z,groundStreetInset);
-  const branch=circuitBranch(seed,cx,cz,z,groundStreetInset);
+  const z=namedStreetZ(theme.id);
+  const {primary:street,branch,center}=sectorRoad(seed,cx,cz,z,groundStreetInset);
   const approach=point(0,z>0?57:3),join=point(0,z);
   const road=(points: Position[],marked=true)=>{
     const route=points.filter((p,i)=>!i || p.x!==points[i-1].x || p.z!==points[i-1].z);
-    if(route.length>1) districtRoad(add,route,width,level,accent,theme.id,detailed,streets,marked);
+    if(route.length>1) districtRoad(add,route,width,level,accent,theme.id,detailed,streets,marked,0,branch.length?center:undefined);
   };
   if(street.length===2 && street[0].x!==street[1].x){
     road([point(street[0].x,z),join,point(street[1].x,z)]);
@@ -131,12 +141,12 @@ function buildThemedStreet(add: AddBox,theme: ThemedLevel,y: number,shaft: Shaft
     road(street.map(p=>point(p.x,p.z)));
     road([approach,join,point(street[0].x,z)],false);
   }else{
-    road(branch.length?[approach,join,point(branch[0].x,z)]:[approach,join],false);
+    road([approach,join],false);
   }
   if(branch.length){
-    const joins=Math.abs(branch[1].z)<SIZE/2;
+    const joins=branch[1]===center;
     const points=branch.map(p=>({...point(p.x,p.z),y:y+.195}));
-    districtRoad(add,points,width,level,accent,theme.id,detailed,streets,true,joins?width/2+2:0);
+    districtRoad(add,points,width,level,accent,theme.id,detailed,streets,true,joins?width/2+2:0,joins?undefined:center);
   }
 
   if(!dense && !housing && !megablocks){
@@ -273,7 +283,7 @@ function buildCityDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: n
     put(21,top-5.8,98.8,76,.88,.36,accent,MAT.light);
 
     slab(-44,173,23,24,5.94,8,0x635348);
-    const through=circuitStreet(seed,cx,cz,88,groundStreetInset);
+    const through=sectorRoad(seed,cx,cz,88,groundStreetInset).primary;
     if(!through.some(p=>p.z===88 && p.x*side<=-73)) path([0,88,.19],[-73,88,.19],12,false);
     path([-73,88,.191],[-73,120,.191],11,false);
     path([-73,120,.192],[-43,120,.192],11,false);

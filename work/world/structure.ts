@@ -4,7 +4,7 @@ import { buildCityDistrict, buildLeisurePromenade, buildThemedStreet, districtRo
 import { buildDeckServices, buildGrade, buildRaisedStreet } from "./concourses.ts";
 import { dressTower, storeyHeight, towerStyles } from "./districts.ts";
 import { atriumWallDistance, streetDeckHeight, TOWER_SHOULDER_ROOF_EDGE } from "./geometry.ts";
-import { circuitBranch, circuitStreet, complexAt, groundStreetInset, namedStreetZ } from "./layout.ts";
+import { complexAt, groundStreetInset, namedStreetZ, sectorRoad } from "./layout.ts";
 import { buildThemedDistrict } from "./themed-districts.ts";
 import {
   LEVELS, RAIL_Y, RAIL_Z, SHAFT_FOUNDATION_FRONT, SHAFT_FOUNDATION_HALF_WIDTH, SHAFT_Z, SHAFT_WALL_RADIUS, SIZE, SKYLANE_HEIGHTS, STAIRS_BASE, STAIRS_DEPTH, STAIRS_END, STAIRS_START, STOP_X,
@@ -392,11 +392,14 @@ function canyonVolumes(add: AddBox,access: ClearanceBounds[],base: number,bottom
 }
 
 function buildStreetWall(add: AddBox,entry: HorizontalPoint,corner: HorizontalPoint,bottom: number,height: number,width: number,level: Level){
-  const forward=Math.sign(corner.z-entry.z);
+  const vertical=entry.x===corner.x;
+  const across=vertical?corner.x:corner.z,along=vertical?corner.z:corner.x;
+  const forward=Math.sign(along-(vertical?entry.z:entry.x));
   const reach=width+74;
-  const left=Math.max(-218,corner.x-reach),right=Math.min(218,corner.x+reach);
-  const face=corner.z+forward*(width+2),back=Math.max(-218,Math.min(218,face+forward*112));
-  add((left+right)/2,bottom+height/2,(face+back)/2,right-left,height,Math.abs(face-back),level.wall,MAT.tower,
+  const left=Math.max(-218,across-reach),right=Math.min(218,across+reach);
+  const face=along+forward*(width+2),back=Math.max(-218,Math.min(218,face+forward*112));
+  const u=(left+right)/2,v=(face+back)/2,w=right-left,d=Math.abs(face-back);
+  add(vertical?u:v,bottom+height/2,vertical?v:u,vertical?w:d,height,vertical?d:w,level.wall,MAT.tower,
     true,false,0,"",0,false,null,8.4);
 }
 
@@ -457,9 +460,8 @@ function buildAirCanyon(add: AddBox,addTunnelLight: AddBox,attach: AttachBuildin
   const depth=1-band/TOP;
   const exterior=randomFor(seed,cx,cz,"canyon-exteriors/"+band+"/"+index);
   const theme=canyonTheme(section.y);
-  const zRoute=namedStreetZ(theme?.id);
-  const street=circuitStreet(seed,cx,cz,zRoute);
-  const lane=street.length?street:circuitBranch(seed,cx,cz,zRoute);
+  const roads=sectorRoad(seed,cx,cz,namedStreetZ(theme?.id));
+  const lane=roads.primary;
   const banks: {side: number; inner: number; outer: number; z: number; d: number; bottom: number; top: number; boxes: WorldBox[]}[]=[];
   for(const s of [-1,1]){
     const junction=canyonJunction(seed,cx+Number(s>0),cz,band,index);
@@ -558,7 +560,7 @@ function buildAirCanyon(add: AddBox,addTunnelLight: AddBox,attach: AttachBuildin
   }
   if(lowerAtrium || upperAtrium) return;
 
-  if(lane.length===2 && lane[0].x===lane[1].x && exterior()<lerp(.16,.76,depth)){
+  if(!roads.branch.length && lane.length===2 && lane[0].x===lane[1].x && exterior()<lerp(.16,.76,depth)){
     const extent=tunnel.length/2+4;
     const blocksApproach=(z: number,half: number,bottom: number,top: number)=>passages.some(([l,r,b,t,n,f])=>
       l<half && r>-half && b<section.y+top && t>section.y+bottom && n<z+extent && f>z-extent);
@@ -1111,12 +1113,11 @@ function buildIntermediateDecks(add: AddBox,attach: AttachBuilding,seed: string,
         add(0,y-depth+1.6,0,SIZE,.65,SIZE,level.light,MAT.light,false,false,atrium.angle,"atriumRim");
       }
       if(theme){
-        const route=circuitStreet(seed,cx,cz,namedStreetZ(theme.id),groundStreetInset);
+        const {primary:route,branch,center}=sectorRoad(seed,cx,cz,namedStreetZ(theme.id),groundStreetInset);
         const streets: Omit<DistrictStreet, "band">[]=[];
-        districtRoad(add,route.map(p=>({...p,y:y+8.185})),16,level,theme.color,theme.id,detailed,streets);
-        const branch=circuitBranch(seed,cx,cz,namedStreetZ(theme.id),groundStreetInset);
+        districtRoad(add,route.map(p=>({...p,y:y+8.185})),16,level,theme.color,theme.id,detailed,streets,true,0,branch.length?center:undefined);
         if(branch.length) districtRoad(add,branch.map(p=>({...p,y:y+8.195})),16,level,theme.color,theme.id,detailed,streets,
-          true,Math.abs(branch[1].z)<SIZE/2?10:0);
+          true,branch[1]===center?10:0,branch[1]===center?undefined:center);
         districtStreets.push(...streets.map(s=>({...s,band})));
       }
       continue;

@@ -56,26 +56,46 @@ function streetCircuit(seed: string,cx: number,cz: number){
 
 const groundStreetInset=108;
 
-function circuitStreet(seed: string,cx: number,cz: number,z: number,inset=0): HorizontalPoint[]{
-  const {west,east,north,south}=streetCircuit(seed,cx,cz),edge=SIZE/2;
-  const x=cx===west?inset:-inset;
-  if(cz===north || cz===south){
-    if(cx===west || cx===east) return [{x,z:cz===north?edge:-edge},{x,z},{x:cx===west?edge:-edge,z}];
-    return [{x:-edge,z},{x:edge,z}];
-  }
-  return cx===west || cx===east?[{x,z:-edge},{x,z:edge}]:[];
+const streetDirections=[{x:0,z:-1},{x:1,z:0},{x:0,z:1},{x:-1,z:0}] as const;
+const verticalArterial=(cx: number)=>(cx-2)%4===0;
+const horizontalArterial=(cz: number)=>(cz+1)%4===0;
+
+function streetExits(seed: string,cx: number,cz: number){
+  const {west,east,north,south,branch}=streetCircuit(seed,cx,cz);
+  const localVertical=cx===west || cx===east || cx===branch;
+  const localHorizontal=cz===north || cz===south;
+  const vertical=verticalArterial(cx),horizontal=horizontalArterial(cz);
+  return [
+    vertical || localVertical && cz>north,
+    horizontal || localHorizontal && cx<east,
+    vertical || localVertical && cz<south,
+    horizontal || localHorizontal && cx>west,
+  ];
 }
 
-function circuitBranch(seed: string,cx: number,cz: number,z: number,inset=0): HorizontalPoint[]{
-  const {branch,north,south}=streetCircuit(seed,cx,cz),edge=SIZE/2;
-  if(cx!==branch) return [];
-  if(cz===north || cz===south) return [{x:inset,z:cz===north?edge:-edge},{x:inset,z}];
-  return [{x:inset,z:-edge},{x:inset,z:edge}];
-}
-
-function streetWallCorner(seed: string,cx: number,cz: number){
+function sectorRoad(seed: string,cx: number,cz: number,z: number,inset=0){
+  const exits=streetExits(seed,cx,cz);
   const {west,east,north,south}=streetCircuit(seed,cx,cz);
-  return cx===west && cz===north || cx===east && cz===south;
+  const edge=SIZE/2,x=exits[0] || exits[2]?(cx===east?-inset:inset):0;
+  const center={x,z};
+  const n=exits[0]?{x,z:-edge}:null,e=exits[1]?{x:edge,z}:null;
+  const s=exits[2]?{x,z:edge}:null,w=exits[3]?{x:-edge,z}:null;
+  const axial=n??s,lateral=w??e;
+  const primary: HorizontalPoint[]=[],branch: HorizontalPoint[]=[];
+  if(w && e){
+    primary.push(w,e);
+    if(n && s) branch.push(n,s);
+    else if(axial) branch.push(axial,center);
+  }else if(n && s){
+    primary.push(n,s);
+    if(lateral) branch.push(lateral,center);
+  }else if(axial && lateral){
+    primary.push(axial,center,lateral);
+  }
+  const arms=[n,e,s,w];
+  const stem=arms.filter(Boolean).length===3?arms.find((arm,i)=>arm && !arms[(i+2)%4]):null;
+  const wallCorner=cx===west && (cz===north || verticalArterial(cx-1)) || cx===east && cz===south;
+  return {primary,branch,center,stem,wallCorner};
 }
 
 function namedStreetZ(id: string | undefined){
@@ -167,5 +187,6 @@ function concoursePlan(seed: string,cx: number,cz: number,band: number,shaft: Sh
   return {hub,dock,segments,joints,complex,court,accessRamp};
 }
 
-export { circuitBranch, circuitStreet, complexAt, concoursePlan, groundStreetInset, namedStreetZ, streetCircuit, streetWallCorner };
+export { complexAt, concoursePlan, groundStreetInset, horizontalArterial, namedStreetZ, sectorRoad,
+  streetDirections, streetExits, verticalArterial };
 export type { Complex, Concourse, ConcoursePad, ConcoursePlan };
