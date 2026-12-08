@@ -451,10 +451,9 @@ function buildCanyonDeck(add: AddBox,y: number,depth: number,tint: number,level:
 
 type CanyonBank={side: number;inner: number;outer: number;z: number;d: number;bottom: number;top: number;boxes: WorldBox[]};
 
-function findTunnelSite(roads: ReturnType<typeof sectorRoad>,banks: CanyonBank[],sectionY: number,
-    passages: ClearanceBounds[],solids: WorldBox[]): TunnelSite | null{
-  let site: TunnelSite | null=null;
-  let length=69;
+function findTunnelSites(roads: ReturnType<typeof sectorRoad>,banks: CanyonBank[],sectionY: number,
+    passages: ClearanceBounds[],solids: WorldBox[]): TunnelSite[]{
+  const sites: TunnelSite[]=[];
   const half=tunnel.width/2+12;
   for(const route of [roads.primary,roads.branch]) for(let i=1;i<route.length;i++){
     const a=route[i-1],b=route[i],vertical=a.x===b.x;
@@ -472,7 +471,7 @@ function findTunnelSite(roads: ReturnType<typeof sectorRoad>,banks: CanyonBank[]
       if(l.left>center-half || (l.left+l.right)/2>=center || r.right<center+half || (r.left+r.right)/2<=center) continue;
       for(const [spanFrom,spanTo] of spans){
         const from=Math.max(spanFrom,l.from,r.from,-212)+2,to=Math.min(spanTo,l.to,r.to,212)-2;
-        if(to-from<=length) continue;
+        if(to-from<=69) continue;
         const x0=vertical?center-half:from-5,x1=vertical?center+half:to+5;
         const z0=vertical?from-5:center-half,z1=vertical?to+5:center+half;
         if(passages.some(([l,r,b,t,n,f])=>l<x1 && r>x0 && n<z1 && f>z0 && b<sectionY+240 && t>sectionY+76)) continue;
@@ -483,12 +482,16 @@ function findTunnelSite(roads: ReturnType<typeof sectorRoad>,banks: CanyonBank[]
             SKYLANE_HEIGHTS.some(height=>Math.abs(box.y-sectionY-height)<box.h/2+4);
         });
         if(hits) continue;
-        site={vertical,center,from,to,left:l.left+6,right:r.right-6};
-        length=to-from;
+        sites.push({vertical,center,from,to,left:l.left+6,right:r.right-6});
       }
     }
   }
-  return site;
+  sites.sort((a,b)=>(b.to-b.from)-(a.to-a.from));
+  const first=sites[0];
+  if(!first) return [];
+  if(roads.primary.length!==2 || roads.branch.length) return [first];
+  const second=sites.find(site=>site.to+20<=first.from || site.from>=first.to+20);
+  return second?[first,second]:[first];
 }
 
 function buildAirCanyon(add: AddBox,fitTunnel: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,section: ReturnType<typeof canyonSection>,lowerAtrium: Atrium | null,upperAtrium: Atrium | null | undefined,shaft: Shaft | null,detailed: boolean,docks: ThemeDock[],places: Place[],streets: DistrictStreet[],passages: ClearanceBounds[],solids: WorldBox[]){
@@ -603,8 +606,7 @@ function buildAirCanyon(add: AddBox,fitTunnel: AddBox,attach: AttachBuilding,see
   if(lowerAtrium || upperAtrium) return;
 
   if(!shaft && (theme?.id==="water" || exterior()<lerp(.18,.79,depth))){
-    const site=findTunnelSite(roads,banks,section.y,passages,solids);
-    if(site){
+    for(const site of findTunnelSites(roads,banks,section.y,passages,solids)){
       const base=y-streetTileHeight(index===0?32:48)*(1-streetDepth)-.25;
       buildSkylaneTunnel(add,fitTunnel,band,y,base,y+span*.61,site,theme?.color??accent,detailed);
     }

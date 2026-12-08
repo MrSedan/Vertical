@@ -94,6 +94,23 @@ test("Water Collection Deck tunnels follow both road axes inside the canyon bank
   expect(facings).toEqual(new Set([0,Math.PI/2]));
 });
 
+test("both Water Collection Deck wings have tunnel linings in sector 12, -10",()=>{
+  for(const seed of ["vertical-regression","vertical-review","ridge-tower-fit"]){
+    for(const detailed of [false,true]){
+      const sector=world.buildSector(seed,12,-10,detailed);
+      const liners=sector.solids[0].filter(box=>box.shape==="skylaneLiner" && box.y===2542+tunnel.center)
+        .sort((a,b)=>a.x-b.x);
+      expect(liners,seed).toHaveLength(2);
+      const [west,east]=liners;
+      expect(west.angle).toBe(Math.PI/2);
+      expect(east.angle).toBe(Math.PI/2);
+      expect(west.x+west.d/2).toBeLessThan(0);
+      expect(east.x-east.d/2).toBeGreaterThan(0);
+      expect(sector.bands[0].filter(box=>box.shape==="skylaneCollar" && box.y===west.y)).toHaveLength(4);
+    }
+  }
+});
+
 test("live skylanes clear both tunnel portals and the chamfered lining",()=>{
   const seed="vertical-regression",y=2542;
   for(const [cx,cz] of [[9,-13],[11,-12]]){
@@ -101,7 +118,8 @@ test("live skylanes clear both tunnel portals and the chamfered lining",()=>{
     const liner=detailed.solids[0].find(box=>box.shape==="skylaneLiner" && box.y===y+tunnel.center)!;
     expect(liner).toBeDefined();
     expect(coarse.solids[0]).toContainEqual(liner);
-    const mouths=detailed.bands[0].filter(box=>box.shape==="skylaneCollar" && box.y===liner.y);
+    const mouths=detailed.bands[0].filter(box=>box.shape==="skylaneCollar" && box.y===liner.y &&
+      Math.hypot(box.x-liner.x,box.z-liner.z)<=liner.d/2+.001);
     expect(mouths).toHaveLength(2);
     for(const mouth of mouths){
       expect(coarse.bands[0]).toContainEqual(mouth);
@@ -829,7 +847,7 @@ test("the upper shaft galleries keep clearance from the dock edge to the termina
 
 const sectorBaseline = [
   ["starting sector","vertical-regression",0,0,"a5249fd3b8418fa9f27e752294b031bf03df8afc364375b805441a71b9f92c17","3ed043c56b6113ae82567de9ef717cd5e56ed56aa022a5eefbfa0c9cc71dde67"],
-  ["ridge canyon","vertical-regression",-5,-3,"b8f1e67169d0460f174f0d3ae79cce1beeae7d359eedad23f4a6ae2ea3d402b4","7bfebc1ebf00f207c5cba158300af390020c135598c5534625b3c372d904d8aa"],
+  ["ridge canyon","vertical-regression",-5,-3,"5dfd222c06f49f23516d44ee8b99eac394fc1156b34808f6013a0d51e7c66872","33b086a25b1cc91aae43450cb5e809052c791f5aacbad543c6634ef7e46a9d7e"],
   ["shaft sector","vertical-regression",-3,-1,"e6267ae22daa73c242a854ae03bce5974e31d86be4a16dc31e24c9f009037640","0c6bb1a5faac48af18f9beb55cb0d2e0dfc7fb332815abfe9f56c95c56ecfb99"],
   ["lower decks","bridge-coverage",-1,-2,"a8675fccfb23830fec06727bb19e02d7d90f449b3b8a8b3fe9a27e4eebcc2581","83f3d618c90f8dcfbf17b029e874ef2492b6804f4183660aa3b31f75b6e22a14"],
 ] as const;
