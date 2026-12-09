@@ -25,14 +25,23 @@ function buildThemedDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx:
   addTerrace(add,sx*56,65,y-8.5,y-.23,162,136,wall);
   addTerrace(add,x+sx*24,z,y-8.2,y+5.4,80,104,wall);
   buildConcourse(raised,theme.band,{dock,segments:water?[]:[bridge],joints:[porch]},detailed);
-  // Reserve the walk from the dock to the lower door before the canyon walls are built.
-  const floor=LEVELS[theme.band].y+y,margin=bridge.width/2+1;
-  const startZ=water?dock.z+dock.d/2-2:dock.z;
-  const steps=Math.ceil(length/16);
-  for(let i=0;i<steps;i++){
-    const x0=lerp(dock.x,porch.x,i/steps),x1=lerp(dock.x,porch.x,(i+1)/steps);
-    const z0=lerp(startZ,porch.z,i/steps),z1=lerp(startZ,porch.z,(i+1)/steps);
-    access.push([Math.min(x0,x1)-margin,Math.max(x0,x1)+margin,floor-(water?.5:.2),floor+5.5,z0-margin,z1+margin]);
+  const floor=LEVELS[theme.band].y+y;
+  if(water){
+    const left=Math.min(-dock.w/2-4,porch.x-porch.w/2-2);
+    const right=Math.max(dock.w/2+4,porch.x+porch.w/2+2);
+    const front=dock.z-dock.d/2,back=porch.z+porch.d/2+2;
+    raised((left+right)/2,-1.54,(front+back)/2,right-left,3.2,back-front,LEVELS[theme.band].metal,
+      MAT.deck,true,true,0,"",0,true);
+    // Keep a single straight edge where the canyon wall meets the shared terrace.
+    access.push([left,right,floor-.5,floor+8.5,front,back]);
+  }else{
+    // Reserve the walk from the dock to the lower door before the canyon walls are built.
+    const margin=bridge.width/2+1,steps=Math.ceil(length/16);
+    for(let i=0;i<steps;i++){
+      const x0=lerp(dock.x,porch.x,i/steps),x1=lerp(dock.x,porch.x,(i+1)/steps);
+      const z0=lerp(dock.z,porch.z,i/steps),z1=lerp(dock.z,porch.z,(i+1)/steps);
+      access.push([Math.min(x0,x1)-margin,Math.max(x0,x1)+margin,floor-.2,floor+5.5,z0-margin,z1+margin]);
+    }
   }
   const walkX=sx*70.5;
   buildGrade(raised,{x:walkX,z:184,y:-8},{x:walkX,z:135,y:0},10,wall,accent,detailed);
@@ -47,9 +56,11 @@ function buildThemedDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx:
   }
   buildRaisedStreet(raised,walkX,138.5,10.6,62.2,upper+.14,2.4,wall,accent,detailed);
   buildRaisedStreet(raised,sx*75,111,18.6,15,upper+.168,1.1,wall,accent,detailed);
-  raised(0,-2.62,55,80,5.1,42,wall,MAT.steel,true,true,0,"oct",0,true);
-  raised(-sx*36,.9,67,1.3,1.8,14,wall,MAT.steel,true);
-  if(detailed) raised(-sx*36,1.88,67,1.1,.16,13.8,accent,MAT.light);
+  if(!water){
+    raised(0,-2.62,55,80,5.1,42,wall,MAT.steel,true,true,0,"oct",0,true);
+    raised(-sx*36,.9,67,1.3,1.8,14,wall,MAT.steel,true);
+    if(detailed) raised(-sx*36,1.88,67,1.1,.16,13.8,accent,MAT.light);
+  }
   const id=cx+":"+cz+":"+theme.id;
   const worldX=cx*SIZE,worldZ=cz*SIZE,worldY=LEVELS[theme.band].y+y+.14;
   docks.push({x:worldX+dock.x,y:worldY,z:worldZ+dock.z,w:dock.w,d:dock.d,theme:theme.id,yaw:Math.atan2(-dx,-dz)});

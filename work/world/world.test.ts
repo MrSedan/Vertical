@@ -128,6 +128,16 @@ test("themed docks have a clear walk from the dock to the lower entrance",()=>{
       expect(door).toBeDefined();
       expect(Math.abs(door!.x+sector.ox-entrance.x)).toBeLessThan(3);
       expect(door!.z+sector.oz).toBe(entrance.z);
+      const side=Math.sign(entrance.x-dock.x);
+      for(const [across,forward] of [[-25,48],[18,57],[40,62],[62,84]]){
+        const x=dock.x-sector.ox+side*across,z=dock.z-sector.oz+forward;
+        const height=dock.y+1.5;
+        expect(sector.solids[band].find(box=>!box.angle && !box.owner && box.h>2 &&
+          Math.abs(box.x-x)<box.w/2 && Math.abs(box.y-height)<box.h/2 && Math.abs(box.z-z)<box.d/2 &&
+          footprintHit(box,x,z,0))).toBeUndefined();
+        expect(sector.surfaces[band].some(box=>box.material===world.MAT.deck &&
+          Math.abs(box.y+box.h/2-dock.y)<.2 && Math.abs(box.x-x)<box.w/2 && Math.abs(box.z-z)<box.d/2)).toBe(true);
+      }
     }
     const pad=entrance.pad!,startZ=dock.z+(theme==="water"?dock.d/2-2:0);
     const dx=pad.x-dock.x,dz=pad.z-startZ,length=Math.hypot(dx,dz);
@@ -646,7 +656,7 @@ test("builds the same starting sector from a saved seed", () => {
 
   expect(sector.shaft).toEqual({ x: 0, z: -122, r: 76 });
   expect(sector.shuttleDock?.id).toBe("port:0:0");
-  expect(sector.bands.map(band => band.length)).toEqual([2824, 4216, 5377, 5206, 5973, 4557, 1222]);
+  expect(sector.bands.map(band => band.length)).toEqual([2822, 4216, 5377, 5206, 5973, 4557, 1222]);
   expect(world.buildSector("vertical-regression", 0, 0, true)).toEqual(sector);
 });
 
@@ -879,10 +889,10 @@ test("the upper shaft galleries keep clearance from the dock edge to the termina
 });
 
 const sectorBaseline = [
-  ["starting sector","vertical-regression",0,0,"85667e07a5ba25556b4b34ca89bfc456f1a1d72b4b265b2ad9ff8ded869bf7b8","045f17d82b0127c7bd3193edd1d01770072fb43ba8bf0aec99e19dbd5d094ef1"],
-  ["ridge canyon","vertical-regression",-5,-3,"7a05506602106f4e2b6aa035e3a97c1089cccd9bb89a4fae0e0ec9ec74b84a21","ac697ae7640be9dd02dbe3401a699c5f420a4b8bc6bea4e903a333dadd974958"],
-  ["shaft sector","vertical-regression",-3,-1,"4d9afbfd913a20d0a4bd4c5b4b24b4f3543584d58b309516e5a17111130c41a8","f5f0b1ea55680b0768483a991be660a81494ff79f961fc5d393213fb8f02c265"],
-  ["lower decks","bridge-coverage",-1,-2,"d81d6f8d6bfe1527247c351cf7f479a0f5b78c7f81554ab4731b8385592a14c7","a1ccc71f6157da4a5c1d4417425d0326b7a9cbfed824d8f2c3f6fa09b8dd15bc"],
+  ["starting sector","vertical-regression",0,0,"88de99498ec411b28481cd08e6132db0104ac36de43c29680a55572178d6a18d","355ef6fd58427d50f0b0ebafa7a81ed875e099df6fa8b05830d13b5bbcfe2c16"],
+  ["ridge canyon","vertical-regression",-5,-3,"98be7ba028e945de638d95f44d1afa51941ad06a12080319d485e657d69f3e33","0b542d3f07d38c444b4652e54bbb00d88574f5d32961281f8486d54af50bc271"],
+  ["shaft sector","vertical-regression",-3,-1,"ad552aaf29ced45e8381ade881939e7040f0976229667dd703cc7e3c8fb493f1","40c34f0a4d2023ec89fa1209ae711930980cbb1cece50f4130b8efedb7af8257"],
+  ["lower decks","bridge-coverage",-1,-2,"b273843971b17b87991d34f9d5aaddabafca758d71fa679198f9b954c4af527b","17c76867c7847e4f19a993586f7261a46f4f6e6bae0d3167c890d646a27ba981"],
 ] as const;
 
 for (const [label,seed,cx,cz,coarse,detail] of sectorBaseline) {
