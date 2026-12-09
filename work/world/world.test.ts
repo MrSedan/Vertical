@@ -205,27 +205,32 @@ test("themed docks have a clear walk from the dock to the lower entrance",()=>{
   }
 });
 
-test("Warehouse Deck traffic follows the inset street in sector 14, -6",()=>{
-  const seed="vertical-review",cx=14,cz=-6,band=1,y=LEVELS[band].y;
+test.each(["vertical-review","warehouse-flight-16"])("Warehouse Deck traffic flies above the streets in sector 14, -6 (%s)",seed=>{
+  const cx=14,cz=-6,band=1,y=LEVELS[band].y;
   const sector=world.buildSector(seed,cx,cz,true);
+  const market=sector.entrances[band].find(entry=>entry.program==="market")!;
+  const roof=sector.bands[band].find(box=>box.owner===market.owner && box.shape==="industrialShell")!;
+  expect(roof).toBeDefined();
   const road=sectorRoad(seed,cx,cz,-21,groundStreetInset);
   const routes=createNetworkRoutes(seed,{x:sector.ox,y,z:sector.oz},true);
-  const near=sector.solids[band].filter(box=>box.y-box.h/2<y+13 && box.y+box.h/2>y+2);
+  const near=sector.solids[band].filter(box=>box.y-box.h/2<y+122 && box.y+box.h/2>y+70);
   let samplesInSector=0;
   for(const {samples} of routes) for(let i=0;i<samples.length;i+=9){
     const x=samples[i]-sector.ox,h=samples[i+1],z=samples[i+2]-sector.oz;
     if(Math.abs(x)>=SIZE/2 || Math.abs(z)>=SIZE/2) continue;
     samplesInSector++;
-    expect(Math.abs(x-road.center.x)).toBeLessThan(9);
-    expect(h).toBeGreaterThan(y+3);
-    expect(h).toBeLessThan(y+13);
+    const across=road.branch.length?Math.min(Math.abs(x-road.center.x),Math.abs(z-road.center.z)):
+      Math.abs(x-road.center.x);
+    expect(across).toBeLessThan(16);
+    expect(h).toBeGreaterThan(roof.y+roof.h/2);
+    expect(h).toBeLessThan(y+122);
     const hit=near.find(box=>{
       const dx=x-box.x,dz=z-box.z,c=Math.cos(box.angle),s=Math.sin(box.angle);
       const u=dx*c-dz*s,v=dx*s+dz*c;
       return Math.abs(h-box.y)<box.h/2+.7 && Math.abs(u)<box.w/2+1.4 && Math.abs(v)<box.d/2+1.4 &&
         footprintHit(box,x,z,1.4) && deckProfileContains(box.shape,u,v,box.w,box.d,(h+.7-box.y)/box.h,1.4,(h-.7-box.y)/box.h);
     });
-    expect(hit).toBeUndefined();
+    expect(hit,seed+" at "+[x,h,z].join(", ")).toBeUndefined();
   }
   expect(samplesInSector).toBeGreaterThan(40);
 });
@@ -967,8 +972,8 @@ test("the upper shaft galleries keep clearance from the dock edge to the termina
 
 const sectorBaseline = [
   ["starting sector","vertical-regression",0,0,"88de99498ec411b28481cd08e6132db0104ac36de43c29680a55572178d6a18d","355ef6fd58427d50f0b0ebafa7a81ed875e099df6fa8b05830d13b5bbcfe2c16"],
-  ["ridge canyon","vertical-regression",-5,-3,"66c18507f2d63750560f1653749b6d71d8455d21ab45b2383236a4b13f72356c","ce6761c535841c4726d91ac2789d9733750e48faddf2fc188f18b3043f93cbd5"],
-  ["shaft sector","vertical-regression",-3,-1,"ad552aaf29ced45e8381ade881939e7040f0976229667dd703cc7e3c8fb493f1","40c34f0a4d2023ec89fa1209ae711930980cbb1cece50f4130b8efedb7af8257"],
+  ["ridge canyon","vertical-regression",-5,-3,"ae38639b7d6ddce273df682ca027c75f733e560795181a8e7d2d65f3cad258ba","c4f81393bd699b8d7bf77cf2e35d99af6f37784f70eb69d452565a042dd9f76b"],
+  ["shaft sector","vertical-regression",-3,-1,"689167d60750d12815e361e3d17e1ed15ed53121aec5d36c94545ab57d4635a8","a43efcc75a956f6c1377f538d5a17dcd5968891d1f40919c225f46434322e54e"],
   ["lower decks","bridge-coverage",-1,-2,"b273843971b17b87991d34f9d5aaddabafca758d71fa679198f9b954c4af527b","17c76867c7847e4f19a993586f7261a46f4f6e6bae0d3167c890d646a27ba981"],
 ] as const;
 

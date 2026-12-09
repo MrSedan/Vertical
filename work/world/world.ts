@@ -16,7 +16,7 @@ import {
   buildTowerLanding, canyonSection, canyonVolumes, deckAltitude, deckSpacing, intermediateDecks,
   canyonTheme, supportSite, streetHeight, streetTileHeight, towerRoofDoorInset,
 } from "./structure.ts";
-import { LEVELS, SHAFT_RADIUS, SHAFT_Z, SIZE, TOP } from "./world-constants.ts";
+import { LEVELS, SHAFT_RADIUS, SHAFT_Z, SIZE, STREET_SKYLANES, TOP } from "./world-constants.ts";
 import type {
   AddBox, AttachBuilding, Building, ClearanceBounds, DistrictStreet, Door, HorizontalPoint,
   Place, Position, PowerTerminal, ThemeDock, ThemedLevel, WorldBox,
@@ -216,7 +216,13 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
         clearances.push(...roadClearance([center,center],bottom,top,width+(width>20?32:12)));
       }
     };
-    if(mainRoad) cutStreet(mainRoad,level.y+.35,level.y+13,9,38);
+    if(mainRoad){
+      cutStreet(mainRoad,level.y+.35,level.y+13,9,38);
+      const {bottom,top,halfWidth}=STREET_SKYLANES;
+      for(const path of [mainRoad.primary,mainRoad.branch]){
+        clearances.push(...roadClearance(path,level.y+bottom,level.y+top,halfWidth));
+      }
+    }
     for(const {index,atrium,depth} of decks){
       const section=canyonSection(band,index);
       const theme=canyonTheme(section.y);

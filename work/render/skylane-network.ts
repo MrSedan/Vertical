@@ -1,7 +1,7 @@
 import { LineCurve,QuadraticBezierCurve,Vector2 } from "three/webgpu";
 import { groundStreetInset,horizontalArterial,namedStreetZ,sectorRoad,streetDirections,streetExits,verticalArterial } from "../world/layout.ts";
 import { canyonTheme } from "../world/structure.ts";
-import { SIZE,SKYLANE_HEIGHTS } from "../world/world-constants.ts";
+import { SIZE,SKYLANE_HEIGHTS,STREET_SKYLANES } from "../world/world-constants.ts";
 import type { Position } from "../world/world-types.ts";
 import { chunkCoord,randomFor } from "../world/world.ts";
 
@@ -18,8 +18,8 @@ function skylaneAnchor(coordinate: number){
 function createNetworkRoutes(seed: string,anchor: Position,street=false){
   const west=chunkCoord(skylaneAnchor(anchor.x))-margin,north=chunkCoord(skylaneAnchor(anchor.z))-margin;
   const roadZ=namedStreetZ(street?undefined:canyonTheme(anchor.y)?.id);
-  const junctionRadius=street?14:84,laneOffset=street?3.5:17;
-  const laneHeights=street?[4,6]:[SKYLANE_HEIGHTS[1],SKYLANE_HEIGHTS[2]];
+  const junctionRadius=street?STREET_SKYLANES.turnRadius:84,laneOffset=street?STREET_SKYLANES.laneOffset:17;
+  const laneHeights=street?STREET_SKYLANES.heights:[SKYLANE_HEIGHTS[1],SKYLANE_HEIGHTS[2]];
   const routes: Skylane[]=[];
   const point=new Vector2();
 
@@ -79,7 +79,7 @@ function createNetworkRoutes(seed: string,anchor: Position,street=false){
         if(previous) add(new LineCurve(previous,entry));
         const control=position(center,from,0,-laneOffset).add(position(center,to,0,laneOffset)).sub(center);
         // Keep crossing traffic on separate heights near the center of the junction.
-        const grade=exits.length>2?(from-1.5)*(street?.45:7):0;
+        const grade=exits.length>2?(from-1.5)*(street?2.4:7):0;
         add(to===opposite(from)?new LineCurve(entry,exit):new QuadraticBezierCurve(entry,control,exit),grade);
         previous=exit;
         const next=adjacent(index,to);
