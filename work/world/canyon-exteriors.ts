@@ -23,11 +23,11 @@ function buildSkylaneTunnel(add: AddBox,fit: AddBox,band: number,y: number,base:
   wing(ceiling,roof);
   place(center,yMid,mid,tunnel.width,tunnel.height,depth,0xa0b0b4,MAT.steel,true,"skylaneLiner");
   for(const [mouth,turn] of [[from,Math.PI],[to,0]]){
-    place(center,yMid,mouth,140,184,10,0xabb7bb,MAT.steel,false,"skylaneCollar",turn);
+    place(center,yMid,mouth,140,184,4,level.metal,MAT.steel,false,"skylaneCollar",turn);
     if(!detailed) continue;
     for(const side of [-1,1]){
-      place(center+side*57,y+190,mouth+(turn?-5.25:5.25),1.2,32,.5,accent,MAT.light);
-      place(center+side*57,y+119,mouth+(turn?-5.25:5.25),1.2,9,.5,0xffc284,MAT.light);
+      place(center+side*57,y+190,mouth+(turn?-2.25:2.25),1.2,32,.5,accent,MAT.light);
+      place(center+side*57,y+119,mouth+(turn?-2.25:2.25),1.2,9,.5,0xffc284,MAT.light);
     }
   }
   if(!detailed) return;
@@ -36,7 +36,7 @@ function buildSkylaneTunnel(add: AddBox,fit: AddBox,band: number,y: number,base:
     place(x,y+height,mid,1.4,5.4,depth-10,level.metal,MAT.steel);
     place(x-side*.77,y+height,mid,.35,.72,depth-12,accent,MAT.light);
   }
-  for(let at=from+21;at<to-19;at+=27){
+  for(let at=from+24;at<to-22;at+=40){
     place(center,yMid,at,tunnel.width-3,tunnel.height-3,1.8,0x9ca8ac,MAT.steel,false,"skylaneLiner");
   }
 }

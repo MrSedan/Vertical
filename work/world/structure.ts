@@ -487,11 +487,14 @@ function findTunnelSites(roads: ReturnType<typeof sectorRoad>,banks: CanyonBank[
     }
   }
   sites.sort((a,b)=>(b.to-b.from)-(a.to-a.from));
-  const first=sites[0];
-  if(!first) return [];
-  if(roads.primary.length!==2 || roads.branch.length) return [first];
-  const second=sites.find(site=>site.to+20<=first.from || site.from>=first.to+20);
-  return second?[first,second]:[first];
+  // Each separated wing can carry a tunnel, including along the through road at a junction.
+  const selected: TunnelSite[]=[];
+  for(const site of sites){
+    if(selected.every(other=>site.vertical!==other.vertical || site.to+20<=other.from || site.from>=other.to+20)){
+      selected.push(site);
+    }
+  }
+  return selected;
 }
 
 function buildAirCanyon(add: AddBox,fitTunnel: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,section: ReturnType<typeof canyonSection>,lowerAtrium: Atrium | null,upperAtrium: Atrium | null | undefined,shaft: Shaft | null,detailed: boolean,docks: ThemeDock[],places: Place[],streets: DistrictStreet[],passages: ClearanceBounds[],solids: WorldBox[]){

@@ -111,6 +111,21 @@ test("both Water Collection Deck wings have tunnel linings in sector 12, -10",()
   }
 });
 
+test("the Water Collection Deck T-junction lines both wings of the through road",()=>{
+  for(const detailed of [false,true]){
+    const sector=world.buildSector("vertical-review",12,-9,detailed);
+    const liners=sector.solids[0].filter(box=>box.shape==="skylaneLiner" && box.y===2542+tunnel.center);
+    const through=liners.filter(box=>box.angle===Math.PI/2).sort((a,b)=>a.x-b.x);
+    expect(through).toHaveLength(2);
+    expect(through[0].x+through[0].d/2).toBeLessThan(-80);
+    expect(through[1].x-through[1].d/2).toBeGreaterThan(80);
+    expect(liners.filter(box=>!box.angle)).toHaveLength(1);
+    const mouths=sector.bands[0].filter(box=>box.shape==="skylaneCollar" && box.y===2542+tunnel.center);
+    expect(mouths).toHaveLength(6);
+    expect(mouths.every(box=>box.d<=4)).toBe(true);
+  }
+});
+
 test("themed docks have a clear walk from the dock to the lower entrance",()=>{
   for(const [seed,cx,cz,theme,band] of [
     ["vertical-regression",12,-9,"water",0],
@@ -155,10 +170,11 @@ test("themed docks have a clear walk from the dock to the lower entrance",()=>{
 });
 
 test("live skylanes clear both tunnel portals and the chamfered lining",()=>{
-  const seed="vertical-regression",y=2542;
-  for(const [cx,cz] of [[9,-13],[11,-12]]){
+  const y=2542;
+  for(const [seed,cx,cz] of [["vertical-regression",9,-13],["vertical-regression",11,-12],["vertical-review",12,-9]] as const){
     const detailed=world.buildSector(seed,cx,cz,true),coarse=world.buildSector(seed,cx,cz,false);
-    const liner=detailed.solids[0].find(box=>box.shape==="skylaneLiner" && box.y===y+tunnel.center)!;
+    const liner=detailed.solids[0].find(box=>box.shape==="skylaneLiner" && box.y===y+tunnel.center &&
+      (seed!=="vertical-review" || box.angle===Math.PI/2 && box.x>0))!;
     expect(liner).toBeDefined();
     expect(coarse.solids[0]).toContainEqual(liner);
     const mouths=detailed.bands[0].filter(box=>box.shape==="skylaneCollar" && box.y===liner.y &&
