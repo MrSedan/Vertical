@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { collisionEnvelope, gameplayFingerprint } from "../tools/gameplay-fixture.ts";
 import { Ray, Vector3 } from "three";
 import { TERRACE_CROWN, deckProfileContains, shapes, streetDeckHeight, streetDeckHole, streetDepth } from "./geometry.ts";
-import { intermediateDecks, streetHeight } from "./structure.ts";
+import { canyonSection, intermediateDecks, streetHeight, streetTileHeight } from "./structure.ts";
 import { footprintHit, galleryOffsets } from "./shafts.ts";
 import { createSkylaneRoutes } from "../render/skylanes.ts";
 import { tunnel } from "./canyon-exteriors.ts";
@@ -123,6 +123,41 @@ test("the Water Collection Deck T-junction lines both wings of the through road"
     const mouths=sector.bands[0].filter(box=>box.shape==="skylaneCollar" && box.y===2542+tunnel.center);
     expect(mouths).toHaveLength(6);
     expect(mouths.every(box=>box.d<=4)).toBe(true);
+  }
+});
+
+test("the through-road tunnel structure meets the deck above the Water Collection Deck",()=>{
+  const section=canyonSection(0,2);
+  for(const detailed of [false,true]){
+    const sector=world.buildSector("vertical-review",12,-9,detailed);
+    const liners=sector.solids[0].filter(box=>box.shape==="skylaneLiner" && box.y===section.y+tunnel.center &&
+      box.angle===Math.PI/2);
+    expect(liners).toHaveLength(2);
+    for(const liner of liners){
+      const cover=sector.solids[0].filter(box=>box.material===world.MAT.tower && !box.angle &&
+        Math.abs(box.x-liner.x)<box.w/2 && Math.abs(box.z-liner.z)<box.d/2);
+      const underside=streetHeight(liner.x,liner.z,section.top+section.ceilingDepth,section.ceilingDepth,null)-
+        streetTileHeight(section.ceilingDepth)*streetDepth;
+      let top=liner.y+liner.h/2;
+      for(const box of cover.sort((a,b)=>(a.y-a.h/2)-(b.y-b.h/2))){
+        if(box.y-box.h/2<=top+.01) top=Math.max(top,box.y+box.h/2);
+      }
+      expect(top).toBeGreaterThanOrEqual(underside);
+    }
+  }
+});
+
+test("the full-height tunnel leaves the skybridge landing approach open",()=>{
+  const sector=world.buildSector("vertical-review",10,-9,true);
+  const dock=sector.themeDocks.find(d=>d.band===0 && d.canyon===2)!;
+  const walls=sector.solids[0].filter(box=>box.material===world.MAT.tower && !box.angle &&
+    box.storey===8.4 && Math.abs(box.x)<box.w/2);
+  const covers=(y: number,z: number)=>walls.some(box=>Math.abs(box.y-y)<box.h/2 && Math.abs(box.z-z)<box.d/2);
+  const landing=dock.z-sector.oz;
+  expect(covers(dock.y+200,landing)).toBe(true);
+  for(let z=landing;z<SIZE/2-2;z+=4){
+    expect(covers(dock.y+4,z)).toBe(false);
+    expect(covers(dock.y+120,z)).toBe(false);
   }
 });
 
@@ -906,7 +941,7 @@ test("the upper shaft galleries keep clearance from the dock edge to the termina
 
 const sectorBaseline = [
   ["starting sector","vertical-regression",0,0,"88de99498ec411b28481cd08e6132db0104ac36de43c29680a55572178d6a18d","355ef6fd58427d50f0b0ebafa7a81ed875e099df6fa8b05830d13b5bbcfe2c16"],
-  ["ridge canyon","vertical-regression",-5,-3,"98be7ba028e945de638d95f44d1afa51941ad06a12080319d485e657d69f3e33","0b542d3f07d38c444b4652e54bbb00d88574f5d32961281f8486d54af50bc271"],
+  ["ridge canyon","vertical-regression",-5,-3,"66c18507f2d63750560f1653749b6d71d8455d21ab45b2383236a4b13f72356c","ce6761c535841c4726d91ac2789d9733750e48faddf2fc188f18b3043f93cbd5"],
   ["shaft sector","vertical-regression",-3,-1,"ad552aaf29ced45e8381ade881939e7040f0976229667dd703cc7e3c8fb493f1","40c34f0a4d2023ec89fa1209ae711930980cbb1cece50f4130b8efedb7af8257"],
   ["lower decks","bridge-coverage",-1,-2,"b273843971b17b87991d34f9d5aaddabafca758d71fa679198f9b954c4af527b","17c76867c7847e4f19a993586f7261a46f4f6e6bae0d3167c890d646a27ba981"],
 ] as const;

@@ -314,10 +314,11 @@ function deckSpacing(band: number){
 function canyonSection(band: number,index: number){
   const y=LEVELS[band].y+deckAltitude(band,index);
   const next=LEVELS[band+1].y;
-  const top=index+1<Math.ceil((next-LEVELS[band].y)/1380)?
-    LEVELS[band].y+deckAltitude(band,index+1)-48:
-    next+SURFACE_DECK-(band+1===TOP?SURFACE_DEPTH:DISTRICT_DEPTH);
-  return {band,index,y,top,span:top-y};
+  const intermediate=index+1<Math.ceil((next-LEVELS[band].y)/1380);
+  const ceilingDepth=intermediate?48:band+1===TOP?SURFACE_DEPTH:DISTRICT_DEPTH;
+  const ceilingDeck=intermediate?LEVELS[band].y+deckAltitude(band,index+1):next+SURFACE_DECK;
+  const top=ceilingDeck-ceilingDepth;
+  return {band,index,y,top,span:top-y,ceilingDepth};
 }
 
 function canyonAt(y: number){
@@ -608,12 +609,8 @@ function buildAirCanyon(add: AddBox,fitTunnel: AddBox,attach: AttachBuilding,see
   }
   if(lowerAtrium || upperAtrium) return;
 
-  if(!shaft && (theme?.id==="water" || exterior()<lerp(.18,.79,depth))){
-    for(const site of findTunnelSites(roads,banks,section.y,passages,solids)){
-      const base=y-streetTileHeight(index===0?32:48)*(1-streetDepth)-.25;
-      buildSkylaneTunnel(add,fitTunnel,band,y,base,y+span*.61,site,theme?.color??accent,detailed);
-    }
-  }
+  const tunnelSites=!shaft && (theme?.id==="water" || exterior()<lerp(.18,.79,depth))?
+    findTunnelSites(roads,banks,section.y,passages,solids):[];
 
   const crossing=(z: number,at: number,d: number,thickness: number,color: number,material: number,width=201,lightHeight=.76)=>{
     const bottom=y+span*at-thickness;
@@ -627,7 +624,6 @@ function buildAirCanyon(add: AddBox,fitTunnel: AddBox,attach: AttachBuilding,see
       }
     }
   };
-  crossing(shaft?187:seam-86,.25,17,10,level.metal,MAT.steel,229);
   const top=y+span*.70,landing=top+.021,absoluteTop=level.y+top;
   const bridgeWidth=201,bridgeDepth=31,bridgeThickness=18;
   const open=(z: number,front: number,back: number,minX: number,maxX: number)=>!passages.some(([l,r,b,t,n,f])=>
@@ -646,6 +642,24 @@ function buildAirCanyon(add: AddBox,fitTunnel: AddBox,attach: AttachBuilding,see
   const z=stop??[...sites,-110].find(test=>
     reachesBothBanks(test) && bridgeClear(test) && (!shaft || test-16>shaft.z+SHAFT_WALL_RADIUS))??preferred;
   const hasDock=stop!==undefined;
+  if(tunnelSites.length){
+    const edge=bridgeDepth/2+1;
+    const tunnelAccess: ClearanceBounds[]=[
+      [-bridgeWidth/2-2,bridgeWidth/2+2,absoluteTop-7,absoluteTop+7,z-edge,z+edge],
+    ];
+    if(hasDock){
+      tunnelAccess.push([-110,-36,absoluteTop-7,absoluteTop+22,z-16,z+45],
+        [-32,32,absoluteTop-.12,absoluteTop+160,z-edge,SIZE/2]);
+    }
+    const base=y-streetTileHeight(index===0?32:48)*(1-streetDepth)-.25;
+    const {ceilingDepth}=section;
+    const roof=section.top+ceilingDepth-streetTileHeight(ceilingDepth)*streetDepth+.25;
+    const volume=canyonVolumes(add,tunnelAccess,level.y,level.y+base,roof);
+    for(const site of tunnelSites){
+      buildSkylaneTunnel(volume,fitTunnel,band,y,base,top-7,roof-level.y,site,theme?.color??accent,detailed);
+    }
+  }
+  crossing(shaft?187:seam-86,.25,17,10,level.metal,MAT.steel,229);
   const drawBridge=()=>crossing(z,.70,bridgeDepth,bridgeThickness,level.metal,technical?MAT.panel:MAT.glasswall,bridgeWidth,.35);
   const crossingId=cx+":"+cz+":"+band+":air-canyon:"+index;
   const bridgeId=crossingId+":bridge",hallId=crossingId+":hall";

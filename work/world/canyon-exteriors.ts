@@ -5,7 +5,7 @@ import type { AddBox } from "./world-types.ts";
 
 type TunnelSite={vertical: boolean;center: number;from: number;to: number;left: number;right: number};
 
-function buildSkylaneTunnel(add: AddBox,fit: AddBox,band: number,y: number,base: number,roof: number,site: TunnelSite,
+function buildSkylaneTunnel(add: AddBox,fit: AddBox,band: number,y: number,base: number,bridgeBase: number,roof: number,site: TunnelSite,
     accent: number,detailed: boolean){
   const level=LEVELS[band],{vertical,center,from,to,left,right}=site;
   const mid=(from+to)/2,depth=to-from,wallCenter=(left+right)/2;
@@ -20,7 +20,9 @@ function buildSkylaneTunnel(add: AddBox,fit: AddBox,band: number,y: number,base:
     vertical?right-left:depth,top-bottom,vertical?depth:right-left,level.wall,MAT.tower,true,false,0,"",0,false,null,8.4);
   const ceiling=yMid+tunnel.height/2-1.5;
   wing(base,ceiling);
-  wing(ceiling,roof);
+  // Split where the skybridge clearance begins to keep the facade below it continuous.
+  wing(ceiling,bridgeBase);
+  wing(bridgeBase,roof);
   place(center,yMid,mid,tunnel.width,tunnel.height,depth,0xa0b0b4,MAT.steel,true,"skylaneLiner");
   for(const [mouth,turn] of [[from,Math.PI],[to,0]]){
     place(center,yMid,mouth,140,184,4,level.metal,MAT.steel,false,"skylaneCollar",turn);
