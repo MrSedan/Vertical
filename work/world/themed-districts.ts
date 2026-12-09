@@ -9,7 +9,7 @@ import type {
 
 function buildThemedDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx: number,cz: number,theme: Exclude<ThemedLevel, {district: DistrictProgram}>,core: HorizontalPoint | null,y: number,detailed: boolean,docks: ThemeDock[],power: PowerTerminal[],places: Place[],access: ClearanceBounds[]){
   if(theme.id==="megablocks") return buildMegablock(add,attach,seed,cx,cz,theme,core,y,detailed,docks,places);
-  const r=randomFor(seed,cx,cz,theme.id);
+  const water=theme.id==="water",r=randomFor(seed,cx,cz,theme.id);
   const sx=core && core.z>0?-Math.sign(core.x):r()<.5?-1:1;
   const x=sx*127,z=111,face=x-sx*46;
   const variant=Math.floor(r()*3);
@@ -24,14 +24,15 @@ function buildThemedDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx:
   const raised: AddBox=(x,h,z,...params)=>add(x,y+h,z,...params);
   addTerrace(add,sx*56,65,y-8.5,y-.23,162,136,wall);
   addTerrace(add,x+sx*24,z,y-8.2,y+5.4,80,104,wall);
-  buildConcourse(raised,theme.band,{dock,segments:[bridge],joints:[porch]},detailed);
+  buildConcourse(raised,theme.band,{dock,segments:water?[]:[bridge],joints:[porch]},detailed);
   // Reserve the walk from the dock to the lower door before the canyon walls are built.
   const floor=LEVELS[theme.band].y+y,margin=bridge.width/2+1;
+  const startZ=water?dock.z+dock.d/2-2:dock.z;
   const steps=Math.ceil(length/16);
   for(let i=0;i<steps;i++){
     const x0=lerp(dock.x,porch.x,i/steps),x1=lerp(dock.x,porch.x,(i+1)/steps);
-    const z0=lerp(dock.z,porch.z,i/steps),z1=lerp(dock.z,porch.z,(i+1)/steps);
-    access.push([Math.min(x0,x1)-margin,Math.max(x0,x1)+margin,floor-.2,floor+5.5,z0-margin,z1+margin]);
+    const z0=lerp(startZ,porch.z,i/steps),z1=lerp(startZ,porch.z,(i+1)/steps);
+    access.push([Math.min(x0,x1)-margin,Math.max(x0,x1)+margin,floor-(water?.5:.2),floor+5.5,z0-margin,z1+margin]);
   }
   const walkX=sx*70.5;
   buildGrade(raised,{x:walkX,z:184,y:-8},{x:walkX,z:135,y:0},10,wall,accent,detailed);
@@ -62,6 +63,10 @@ function buildThemedDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx:
     put(0,-5,0,92,10,89,wall,MAT.steel,true,true);
     put(0,8.35,0,92,16.3,89,wall,MAT.glasswall,true,false,0,"civicShell");
     put(-45,2.4,0,2.6,4.6,12,0x26343e,MAT.steel);
+    if(water && detailed){
+      put(-46.52,2.53,0,10.6,4.76,.36,0x9aaab0,MAT.steel,false,false,-sx*Math.PI/2,"bulkheadDoor");
+      for(const side of [-1,1]) put(-46.74,2.92,side*4.8,.14,1.35,.20,accent,MAT.light);
+    }
     put(-46.4,4.9,0,.4,.46,13,accent,MAT.light);
     put(-45,upper+2.28,0,2.6,4.6,9,0x334a54,MAT.steel);
     put(-46.6,upper+4.75,0,.45,.50,10,accent,MAT.light);
@@ -71,7 +76,7 @@ function buildThemedDistrict(add: AddBox,attach: AttachBuilding,seed: string,cx:
       put(21,46+size*.69,12,37,size*.32,44,0x5b6971,MAT.panel,true,false,0,"oct");
       put(21,46+size*.57,12,42,2.55,49,accent,MAT.light,false,false,0,"octRim");
     }
-    if(theme.id==="water"){
+    if(water){
       for(const s of [-1,1]){
         put(11,26,s*24,47,38,43,wall,MAT.steel,true,true,0,"tank");
         put(11,44.7,s*24,39,.63,38,accent,MAT.light,false,false,0,"rotunda");

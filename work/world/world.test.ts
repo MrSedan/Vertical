@@ -111,7 +111,7 @@ test("both Water Collection Deck wings have tunnel linings in sector 12, -10",()
   }
 });
 
-test("themed footbridges stay open from the dock to the lower entrance",()=>{
+test("themed docks have a clear walk from the dock to the lower entrance",()=>{
   for(const [seed,cx,cz,theme,band] of [
     ["vertical-regression",12,-9,"water",0],
     ["vertical-review",12,-9,"water",0],
@@ -120,11 +120,21 @@ test("themed footbridges stay open from the dock to the lower entrance",()=>{
     const sector=world.buildSector(seed,cx,cz,true);
     const dock=sector.themeDocks.find(d=>d.theme===theme)!;
     const entrance=sector.deckEntrances[band].find(b=>b.id===cx+":"+cz+":"+theme && b.entryFloor===0)!;
-    const pad=entrance.pad!,dx=pad.x-dock.x,dz=pad.z-dock.z,length=Math.hypot(dx,dz);
+    if(theme==="water"){
+      const bridge=sector.bands[band].find(box=>box.shape==="bridgeKeel" && box.angle &&
+        box.w===15 && Math.abs(box.y-dock.y)<3);
+      expect(bridge).toBeUndefined();
+      const door=sector.bands[band].find(box=>box.owner===entrance.owner && box.shape==="bulkheadDoor");
+      expect(door).toBeDefined();
+      expect(Math.abs(door!.x+sector.ox-entrance.x)).toBeLessThan(3);
+      expect(door!.z+sector.oz).toBe(entrance.z);
+    }
+    const pad=entrance.pad!,startZ=dock.z+(theme==="water"?dock.d/2-2:0);
+    const dx=pad.x-dock.x,dz=pad.z-startZ,length=Math.hypot(dx,dz);
     const walls=sector.solids[band].filter(box=>box.owner!==entrance.owner &&
       box.y-box.h/2<dock.y+2 && box.y+box.h/2>dock.y+.38);
     for(let distance=0;distance<=length;distance++){
-      const x=dock.x-sector.ox+dx*distance/length,z=dock.z-sector.oz+dz*distance/length;
+      const x=dock.x-sector.ox+dx*distance/length,z=startZ-sector.oz+dz*distance/length;
       const blocked=walls.find(box=>{
         const u=x-box.x,v=z-box.z,c=Math.cos(box.angle),s=Math.sin(box.angle);
         return Math.abs(u*c-v*s)<box.w/2 && Math.abs(u*s+v*c)<box.d/2 && footprintHit(box,x,z,0);
@@ -636,7 +646,7 @@ test("builds the same starting sector from a saved seed", () => {
 
   expect(sector.shaft).toEqual({ x: 0, z: -122, r: 76 });
   expect(sector.shuttleDock?.id).toBe("port:0:0");
-  expect(sector.bands.map(band => band.length)).toEqual([2840, 4216, 5377, 5206, 5973, 4557, 1222]);
+  expect(sector.bands.map(band => band.length)).toEqual([2824, 4216, 5377, 5206, 5973, 4557, 1222]);
   expect(world.buildSector("vertical-regression", 0, 0, true)).toEqual(sector);
 });
 
@@ -869,10 +879,10 @@ test("the upper shaft galleries keep clearance from the dock edge to the termina
 });
 
 const sectorBaseline = [
-  ["starting sector","vertical-regression",0,0,"a5249fd3b8418fa9f27e752294b031bf03df8afc364375b805441a71b9f92c17","3ed043c56b6113ae82567de9ef717cd5e56ed56aa022a5eefbfa0c9cc71dde67"],
-  ["ridge canyon","vertical-regression",-5,-3,"e4c903d2821f13f92c74553e2b1a2a461c32ae67fcc00b9e1bdc4fe63f1636bc","7b365c4e466829480d93cfcff05c78e0213ec5cd294681c030ed8d764793095f"],
-  ["shaft sector","vertical-regression",-3,-1,"e6267ae22daa73c242a854ae03bce5974e31d86be4a16dc31e24c9f009037640","0c6bb1a5faac48af18f9beb55cb0d2e0dfc7fb332815abfe9f56c95c56ecfb99"],
-  ["lower decks","bridge-coverage",-1,-2,"a8675fccfb23830fec06727bb19e02d7d90f449b3b8a8b3fe9a27e4eebcc2581","83f3d618c90f8dcfbf17b029e874ef2492b6804f4183660aa3b31f75b6e22a14"],
+  ["starting sector","vertical-regression",0,0,"85667e07a5ba25556b4b34ca89bfc456f1a1d72b4b265b2ad9ff8ded869bf7b8","045f17d82b0127c7bd3193edd1d01770072fb43ba8bf0aec99e19dbd5d094ef1"],
+  ["ridge canyon","vertical-regression",-5,-3,"7a05506602106f4e2b6aa035e3a97c1089cccd9bb89a4fae0e0ec9ec74b84a21","ac697ae7640be9dd02dbe3401a699c5f420a4b8bc6bea4e903a333dadd974958"],
+  ["shaft sector","vertical-regression",-3,-1,"4d9afbfd913a20d0a4bd4c5b4b24b4f3543584d58b309516e5a17111130c41a8","f5f0b1ea55680b0768483a991be660a81494ff79f961fc5d393213fb8f02c265"],
+  ["lower decks","bridge-coverage",-1,-2,"d81d6f8d6bfe1527247c351cf7f479a0f5b78c7f81554ab4731b8385592a14c7","a1ccc71f6157da4a5c1d4417425d0326b7a9cbfed824d8f2c3f6fa09b8dd15bc"],
 ] as const;
 
 for (const [label,seed,cx,cz,coarse,detail] of sectorBaseline) {
