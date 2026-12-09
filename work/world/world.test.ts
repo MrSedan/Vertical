@@ -10,7 +10,7 @@ import { createNetworkRoutes } from "../render/skylane-network.ts";
 import { tunnel } from "./canyon-exteriors.ts";
 import { complexAt, groundStreetInset, sectorRoad, streetExits } from "./layout.ts";
 import type { WorldBox } from "./world-types.ts";
-import { LEVELS, RAIL_Y, RAIL_Z, SIZE, TOP } from "./world-constants.ts";
+import { LEVELS, RAIL_Y, RAIL_Z, SIZE, STREET_SKYLANES, TOP } from "./world-constants.ts";
 import * as world from "./world.ts";
 
 test("Forma models fit their render boxes and triangle budgets",()=>{
@@ -233,6 +233,32 @@ test.each(["vertical-review","warehouse-flight-16"])("Warehouse Deck traffic fli
     expect(hit,seed+" at "+[x,h,z].join(", ")).toBeUndefined();
   }
   expect(samplesInSector).toBeGreaterThan(40);
+});
+
+test.each([[11,0],[12,0],[11,-1]])("Warehouse Deck junction at %i, %i has open air above its flight lanes",(cx,cz)=>{
+  const seed="vertical-regression",band=1,y=LEVELS[band].y;
+  const {center}=sectorRoad(seed,cx,cz,-21,groundStreetInset);
+  const {bottom,turnRadius}=STREET_SKYLANES;
+  const routes=createNetworkRoutes(seed,{x:cx*SIZE,y,z:cz*SIZE},true);
+  for(const detailed of [false,true]){
+    const {ox,oz,solids}=world.buildSector(seed,cx,cz,detailed);
+    const overhead=solids[band].filter(box=>box.y-box.h/2<y+370 && box.y+box.h/2>y+bottom);
+    let samplesAtJunction=0;
+    for(const {samples} of routes){
+      for(let i=0;i<samples.length;i+=3){
+        const x=samples[i]-ox,z=samples[i+2]-oz;
+        if(Math.abs(x-center.x)>turnRadius || Math.abs(z-center.z)>turnRadius) continue;
+        samplesAtJunction++;
+        const blocked=overhead.some(box=>{
+          if(box.y+box.h/2<=samples[i+1] || !footprintHit(box,x,z,0)) return false;
+          const dx=x-box.x,dz=z-box.z,c=Math.cos(box.angle),s=Math.sin(box.angle);
+          return Math.abs(dx*c-dz*s)<box.w/2 && Math.abs(dx*s+dz*c)<box.d/2;
+        });
+        expect(blocked,`obstruction above ${x.toFixed(1)}, ${z.toFixed(1)} in ${detailed?"detailed":"coarse"} geometry`).toBe(false);
+      }
+    }
+    expect(samplesAtJunction).toBeGreaterThan(30);
+  }
 });
 
 test("live skylanes clear both tunnel portals and the chamfered lining",()=>{
@@ -738,7 +764,7 @@ test("builds the same starting sector from a saved seed", () => {
 
   expect(sector.shaft).toEqual({ x: 0, z: -122, r: 76 });
   expect(sector.shuttleDock?.id).toBe("port:0:0");
-  expect(sector.bands.map(band => band.length)).toEqual([2822, 4216, 5377, 5206, 5973, 4557, 1222]);
+  expect(sector.bands.map(band => band.length)).toEqual([2838, 4232, 5393, 5228, 5973, 4557, 1222]);
   expect(world.buildSector("vertical-regression", 0, 0, true)).toEqual(sector);
 });
 
@@ -971,9 +997,9 @@ test("the upper shaft galleries keep clearance from the dock edge to the termina
 });
 
 const sectorBaseline = [
-  ["starting sector","vertical-regression",0,0,"88de99498ec411b28481cd08e6132db0104ac36de43c29680a55572178d6a18d","355ef6fd58427d50f0b0ebafa7a81ed875e099df6fa8b05830d13b5bbcfe2c16"],
+  ["starting sector","vertical-regression",0,0,"22445cc51c96d1e029e62052e53adb09efe7422751d5482d5451b62ac829201e","92fff024d0df96538afbcdda9552f73e718d125a31a50c50d7e124e4446770a2"],
   ["ridge canyon","vertical-regression",-5,-3,"ae38639b7d6ddce273df682ca027c75f733e560795181a8e7d2d65f3cad258ba","c4f81393bd699b8d7bf77cf2e35d99af6f37784f70eb69d452565a042dd9f76b"],
-  ["shaft sector","vertical-regression",-3,-1,"689167d60750d12815e361e3d17e1ed15ed53121aec5d36c94545ab57d4635a8","a43efcc75a956f6c1377f538d5a17dcd5968891d1f40919c225f46434322e54e"],
+  ["shaft sector","vertical-regression",-3,-1,"43167c8de1960ba073d2682ba4c8dc1a05d38ee5136fc0f8a756bb180fb2e220","119f2ae189d97746c06d1519544912e6f044059bdb1456975934a245b949ff04"],
   ["lower decks","bridge-coverage",-1,-2,"b273843971b17b87991d34f9d5aaddabafca758d71fa679198f9b954c4af527b","17c76867c7847e4f19a993586f7261a46f4f6e6bae0d3167c890d646a27ba981"],
 ] as const;
 

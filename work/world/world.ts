@@ -218,7 +218,12 @@ function buildSector(seed: string,cx: number,cz: number,detailed: boolean) {
     };
     if(mainRoad){
       cutStreet(mainRoad,level.y+.35,level.y+13,9,38);
-      const {bottom,top,halfWidth}=STREET_SKYLANES;
+      const {bottom,top,halfWidth,turnRadius}=STREET_SKYLANES;
+      if(mainRoad.primary.length===3 || mainRoad.branch.length){
+        // Keep bends and junctions open up to the underside of the next deck.
+        const {center}=mainRoad,ceiling=level.y+decks[0].y-decks[0].depth;
+        clearances.push(...roadClearance([center,center],level.y+bottom,ceiling,turnRadius+halfWidth));
+      }
       for(const path of [mainRoad.primary,mainRoad.branch]){
         clearances.push(...roadClearance(path,level.y+bottom,level.y+top,halfWidth));
       }
