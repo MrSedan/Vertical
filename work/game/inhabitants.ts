@@ -4,7 +4,7 @@ import type { DistrictStreet, HorizontalPoint, Position, WalkerPath } from "../w
 import { interior, roomContainsWalker } from "./interiors.ts";
 import { nearbyStationDeck } from "./orbit.ts";
 import { collision, orbitViewActive, sectors, state, streamX, streamZ, surface } from "./play.ts";
-import { createSkylanes } from "../render/skylanes.ts";
+import { createSkylanes, sampleSkylane } from "../render/skylanes.ts";
 import { graphics } from "../ui/preferences.ts";
 import {
   camera, composeMatrices, fogTone, hullMesh, loader, makeGeometry, neighboringTier, origin, scene, webgl,
@@ -13,7 +13,7 @@ import { residentGeometry, residentParts, residentProfiles, residentSprite, resi
 import { galleryAt } from "../world/shafts.ts";
 import { atriumCell, canyonAt } from "../world/structure.ts";
 import { activePowerBolts } from "../world/themed-districts.ts";
-import { skylaneAnchor } from "../render/skylane-network.ts";
+import { createNetworkRoutes, skylaneAnchor, type Skylane } from "../render/skylane-network.ts";
 import { LEVELS, RIDGE_Y, SIZE, TOP } from "../world/world-constants.ts";
 import {
   THEMED_LEVELS, chunkCoord, chunkKey, hash, levelAt, randomFor, shaftIn, themedAltitude, themedAt,
@@ -60,18 +60,10 @@ const trafficClasses=[
   {shape:"liner",w:4.75,h:3.08,d:10.1,paint:[0x9eaed3,0xe3aa74,0x9ec8bb]},
   {shape:"freighter",w:6.25,h:3.68,d:11.5,paint:[0xad9b77,0x899eac,0x996c5f]}
 ];
-const trafficKinds=[0,1,1,1,2,2,3,4];
-const airLanes=[
-  {y:24,north:true,offset:-15,speed:30},
-  {y:35,north:true,offset:0,speed:-33},
-  {y:47,north:true,offset:15,speed:34},
-  {y:60,north:false,offset:-15,speed:-29},
-  {y:73,north:false,offset:0,speed:34},
-  {y:88,north:false,offset:15,speed:-31}
-];
-const trafficPeriod=960;
-const trafficQueue=480;
-const trafficDistance=trafficPeriod-trafficQueue*2/3;
+const streetTrafficKinds=[0,1,1,1,2,2];
+let streetTrafficKey="";
+let streetTrafficRoutes: {route: Skylane;key: number}[]=[];
+const carPoint=new THREE.Vector3(),carAhead=new THREE.Vector3(),carBehind=new THREE.Vector3();
 const trafficSpacing=45;
 const wrap=(n: number,length: number)=>((n%length)+length)%length;
 const walkerYaw=(dx: number,dz: number)=>Math.atan2(dx,dz);
@@ -280,60 +272,50 @@ function visibleWalkers(p: Position,now: number){
   }
   return bodies.sort((a,b)=>a.dist-b.dist).slice(0,walkerLimit);
 }
-function trafficPosition(phase: number){
-  const cycle=Math.floor(phase/trafficPeriod), offset=wrap(phase,trafficPeriod);
-  return cycle*trafficDistance+Math.min(offset,trafficQueue)/3+Math.max(0,offset-trafficQueue);
-}
-function trafficPhase(position: number){
-  const cycle=Math.floor(position/trafficDistance),offset=wrap(position,trafficDistance);
-  return cycle*trafficPeriod+Math.min(offset,trafficQueue/3)*3+Math.max(0,offset-trafficQueue/3);
-}
 function visibleCars(p: Position,now: number){
   const theme=themedAt(p.y);
   const canyon=canyonAt(p.y);
   if(canyon && p.y>canyon.y+canyon.span*.23 && p.y<canyon.top-45) return canyonTraffic(p,now,canyon);
   if(theme?.district==="canyon") return canyonTraffic(p,now,{y:themedAltitude(theme),span:0,band:theme.band,index:theme.index});
   if(p.y>RIDGE_Y+73 && p.y<RIDGE_Y+420) return canyonTraffic(p,now,{y:RIDGE_Y,span:274,band:TOP,index:0});
+  const band=levelAt(p.y),altitude=LEVELS[band].y;
+  if(band>3 || Math.abs(p.y-altitude)>250) return [];
+  const anchor={x:skylaneAnchor(p.x),y:altitude,z:skylaneAnchor(p.z)};
+  const key=state.seed+"/"+anchor.x+"/"+anchor.y+"/"+anchor.z;
+  if(streetTrafficKey!==key){
+    streetTrafficKey=key;
+    streetTrafficRoutes=createNetworkRoutes(state.seed,anchor,true)
+      .map((route,index)=>({route,key:hash(key+"/"+index)}));
+  }
   const max=lightDevice?650:910;
   const heading=state.yaw+(interior?.building.heading??0);
   const forwardX=-Math.sin(heading),forwardZ=-Math.cos(heading);
-  const band=levelAt(p.y);
   const cars=[];
-  for(let layer=Math.max(0,band-1);layer<=Math.min(TOP,band+1);layer++){
-    for(const [id,lane] of airLanes.entries()){
-      const y=LEVELS[layer].y+lane.y;
-      if(Math.abs(y-p.y)>245) continue;
-      const along=lane.north?p.z:p.x,lateral=lane.north?p.x:p.z;
-      const center=chunkCoord(lateral-SIZE/2);
-      const dir=Math.sign(lane.speed);
-      for(let i=center-2;i<=center+2;i++){
-        const line=(i+.5)*SIZE+lane.offset;
-        const across=Math.abs(line-lateral);
-        if(across>max) continue;
-        const key=hash(state.seed+"/air/"+layer+"/"+lane.north+"/"+i);
-        const start=(key%trafficDistance)-trafficDistance*.4;
-        const time=now*Math.abs(lane.speed)+id*9;
-        const reach=Math.sqrt(max**2-across**2);
-        const first=Math.ceil((trafficPhase(dir*along-reach-start)-time)/trafficSpacing);
-        const last=Math.floor((trafficPhase(dir*along+reach-start)-time)/trafficSpacing);
-        for(let slot=first;slot<=last;slot++){
-          const way=dir*(trafficPosition(slot*trafficSpacing+time)+start);
-          const curve=way*.0065+key%11;
-          const side=line+2.6*Math.sin(curve);
-          const x=lane.north?side:way,z=lane.north?way:side;
-          const dx=x-p.x,dz=z-p.z;
-          const dist=Math.hypot(dx,y-p.y,dz);
-          if(dist<8 || dist>max) continue;
-          const ahead=dx*forwardX+dz*forwardZ;
-          if(ahead<-160 && dist>205) continue;
-          const heading=.0169*Math.cos(curve);
-          const yaw=Math.atan2(dir*(lane.north?heading:1),dir*(lane.north?1:heading));
-          const variant=hash(key+"/"+id+"/"+slot);
-          const kind=trafficKinds[variant%trafficKinds.length];
-          const type=trafficClasses[kind];
-          cars.push({x,y,z,dist,yaw,kind,tint:type.paint[(variant>>>6)%type.paint.length],priority:dist-Math.max(0,ahead)*.31});
-        }
-      }
+  for(const {route,key} of streetTrafficRoutes){
+    const count=Math.max(1,Math.floor(route.length/trafficSpacing));
+    const spacing=route.length/count;
+    const phase=now*27+key%Math.ceil(route.length);
+    const first=wrap(phase,spacing),passed=Math.floor(phase/spacing);
+    for(let i=0;i<count;i++){
+      const along=first+i*spacing;
+      const {x,y,z}=sampleSkylane(route,along,carPoint);
+      const dx=x-p.x,dz=z-p.z;
+      const dist=Math.hypot(dx,y-p.y,dz);
+      if(dist<8 || dist>max) continue;
+      const ahead=dx*forwardX+dz*forwardZ;
+      if(ahead<-160 && dist>205 || !sectors.has(chunkKey(chunkCoord(x),chunkCoord(z)))) continue;
+      const variant=hash(key+"/"+wrap(i-passed,count));
+      const kind=streetTrafficKinds[variant%streetTrafficKinds.length],type=trafficClasses[kind];
+      sampleSkylane(route,along+.75,carAhead);
+      sampleSkylane(route,along-.75,carBehind);
+      const yaw=Math.atan2(carAhead.x-carBehind.x,carAhead.z-carBehind.z);
+      const bottom=y-type.h/2,top=y+type.h/2,radius=type.w/2;
+      const overhang=type.d/2-radius;
+      const fx=Math.sin(yaw)*overhang,fz=Math.cos(yaw)*overhang;
+      if(collision(x,z,bottom,top,radius,undefined,true) ||
+        collision(x+fx,z+fz,bottom,top,radius,undefined,true) ||
+        collision(x-fx,z-fz,bottom,top,radius,undefined,true)) continue;
+      cars.push({x,y,z,dist,yaw,kind,tint:type.paint[(variant>>>6)%type.paint.length],priority:dist-Math.max(0,ahead)*.31});
     }
   }
   return cars.sort((a,b)=>a.priority-b.priority).slice(0,webgl?trafficLimit:62);

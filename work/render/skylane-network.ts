@@ -1,11 +1,11 @@
 import { LineCurve,QuadraticBezierCurve,Vector2 } from "three/webgpu";
-import { horizontalArterial,namedStreetZ,streetDirections,streetExits,verticalArterial } from "../world/layout.ts";
+import { groundStreetInset,horizontalArterial,namedStreetZ,sectorRoad,streetDirections,streetExits,verticalArterial } from "../world/layout.ts";
 import { canyonTheme } from "../world/structure.ts";
 import { SIZE,SKYLANE_HEIGHTS } from "../world/world-constants.ts";
 import type { Position } from "../world/world-types.ts";
 import { chunkCoord,randomFor } from "../world/world.ts";
 
-const districtSize=4,margin=3,windowSize=districtSize+2*margin,junctionRadius=84,laneOffset=17;
+const districtSize=4,margin=3,windowSize=districtSize+2*margin;
 const opposite=(direction: number)=>(direction+2)%4;
 
 type Skylane={length: number;samples: Float64Array;open?: boolean};
@@ -15,13 +15,15 @@ function skylaneAnchor(coordinate: number){
   return Math.floor(chunkCoord(coordinate)/districtSize)*districtSize*SIZE;
 }
 
-function createNetworkRoutes(seed: string,anchor: Position){
+function createNetworkRoutes(seed: string,anchor: Position,street=false){
   const west=chunkCoord(skylaneAnchor(anchor.x))-margin,north=chunkCoord(skylaneAnchor(anchor.z))-margin;
-  const roadZ=namedStreetZ(canyonTheme(anchor.y)?.id);
+  const roadZ=namedStreetZ(street?undefined:canyonTheme(anchor.y)?.id);
+  const junctionRadius=street?14:84,laneOffset=street?3.5:17;
+  const laneHeights=street?[4,6]:[SKYLANE_HEIGHTS[1],SKYLANE_HEIGHTS[2]];
   const routes: Skylane[]=[];
   const point=new Vector2();
 
-  for(const [level,height] of [SKYLANE_HEIGHTS[1],SKYLANE_HEIGHTS[2]].entries()){
+  for(const [level,height] of laneHeights.entries()){
     const nodes=Array.from({length:windowSize**2},(_,index)=>{
       const x=index%windowSize,z=Math.floor(index/windowSize),cx=west+x,cz=north+z;
       const exits=streetExits(seed,cx,cz).flatMap((open,dir)=>open?[dir]:[]);
@@ -37,7 +39,8 @@ function createNetworkRoutes(seed: string,anchor: Position){
           shift=2;
         }
       }
-      return {x,z,exits,shift,center:new Vector2(cx*SIZE,cz*SIZE+roadZ)};
+      const streetX=street?sectorRoad(seed,cx,cz,roadZ,groundStreetInset).center.x:0;
+      return {x,z,exits,shift,center:new Vector2(cx*SIZE+streetX,cz*SIZE+roadZ)};
     });
     const adjacent=(index: number,dir: number)=>{
       const {x,z}=nodes[index],step=streetDirections[dir],nx=x+step.x,nz=z+step.z;
@@ -46,6 +49,12 @@ function createNetworkRoutes(seed: string,anchor: Position){
     const position=(center: Vector2,dir: number,distance: number,offset: number)=>{
       const {x,z}=streetDirections[dir];
       return new Vector2(center.x+x*distance+z*offset,center.y+z*distance-x*offset);
+    };
+
+    const boundary=(index: number,dir: number,offset: number)=>{
+      const {x,z,center}=nodes[index],step=streetDirections[dir];
+      const inset=street?(center.x-(west+x)*SIZE)*step.x+roadZ*step.z:0;
+      return position(center,dir,SIZE/2-inset,offset);
     };
 
     const used=new Set<number>();
@@ -59,7 +68,7 @@ function createNetworkRoutes(seed: string,anchor: Position){
       };
       let index=start,from=entryDir,closed=false;
       const first=position(nodes[start].center,from,junctionRadius,-laneOffset);
-      let previous=adjacent(start,from)<0?position(nodes[start].center,from,SIZE/2,-laneOffset):null;
+      let previous=adjacent(start,from)<0?boundary(start,from,-laneOffset):null;
 
       while(index>=0){
         used.add(index*4+from);
@@ -70,12 +79,12 @@ function createNetworkRoutes(seed: string,anchor: Position){
         if(previous) add(new LineCurve(previous,entry));
         const control=position(center,from,0,-laneOffset).add(position(center,to,0,laneOffset)).sub(center);
         // Keep crossing traffic on separate heights near the center of the junction.
-        const grade=exits.length>2?(from-1.5)*7:0;
+        const grade=exits.length>2?(from-1.5)*(street?.45:7):0;
         add(to===opposite(from)?new LineCurve(entry,exit):new QuadraticBezierCurve(entry,control,exit),grade);
         previous=exit;
         const next=adjacent(index,to);
         if(next<0){
-          add(new LineCurve(exit,position(center,to,SIZE/2,laneOffset)));
+          add(new LineCurve(exit,boundary(index,to,laneOffset)));
           break;
         }
         from=opposite(to);

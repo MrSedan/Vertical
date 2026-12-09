@@ -6,8 +6,9 @@ import { TERRACE_CROWN, deckProfileContains, shapes, streetDeckHeight, streetDec
 import { canyonSection, intermediateDecks, streetHeight, streetTileHeight } from "./structure.ts";
 import { footprintHit, galleryOffsets } from "./shafts.ts";
 import { createSkylaneRoutes } from "../render/skylanes.ts";
+import { createNetworkRoutes } from "../render/skylane-network.ts";
 import { tunnel } from "./canyon-exteriors.ts";
-import { complexAt, sectorRoad, streetExits } from "./layout.ts";
+import { complexAt, groundStreetInset, sectorRoad, streetExits } from "./layout.ts";
 import type { WorldBox } from "./world-types.ts";
 import { LEVELS, RAIL_Y, RAIL_Z, SIZE, TOP } from "./world-constants.ts";
 import * as world from "./world.ts";
@@ -202,6 +203,31 @@ test("themed docks have a clear walk from the dock to the lower entrance",()=>{
       expect(blocked,`${theme} ${seed} at ${x.toFixed(1)}, ${z.toFixed(1)}`).toBeUndefined();
     }
   }
+});
+
+test("Warehouse Deck traffic follows the inset street in sector 14, -6",()=>{
+  const seed="vertical-review",cx=14,cz=-6,band=1,y=LEVELS[band].y;
+  const sector=world.buildSector(seed,cx,cz,true);
+  const road=sectorRoad(seed,cx,cz,-21,groundStreetInset);
+  const routes=createNetworkRoutes(seed,{x:sector.ox,y,z:sector.oz},true);
+  const near=sector.solids[band].filter(box=>box.y-box.h/2<y+13 && box.y+box.h/2>y+2);
+  let samplesInSector=0;
+  for(const {samples} of routes) for(let i=0;i<samples.length;i+=9){
+    const x=samples[i]-sector.ox,h=samples[i+1],z=samples[i+2]-sector.oz;
+    if(Math.abs(x)>=SIZE/2 || Math.abs(z)>=SIZE/2) continue;
+    samplesInSector++;
+    expect(Math.abs(x-road.center.x)).toBeLessThan(9);
+    expect(h).toBeGreaterThan(y+3);
+    expect(h).toBeLessThan(y+13);
+    const hit=near.find(box=>{
+      const dx=x-box.x,dz=z-box.z,c=Math.cos(box.angle),s=Math.sin(box.angle);
+      const u=dx*c-dz*s,v=dx*s+dz*c;
+      return Math.abs(h-box.y)<box.h/2+.7 && Math.abs(u)<box.w/2+1.4 && Math.abs(v)<box.d/2+1.4 &&
+        footprintHit(box,x,z,1.4) && deckProfileContains(box.shape,u,v,box.w,box.d,(h+.7-box.y)/box.h,1.4,(h-.7-box.y)/box.h);
+    });
+    expect(hit).toBeUndefined();
+  }
+  expect(samplesInSector).toBeGreaterThan(40);
 });
 
 test("live skylanes clear both tunnel portals and the chamfered lining",()=>{

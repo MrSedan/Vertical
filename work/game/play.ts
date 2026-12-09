@@ -256,11 +256,11 @@ function stream(x: number,y: number,z: number) {
 function spans(
   x: number,z: number,r: number,list: "solids" | "surfaces",band: number,
   accept: (box: WorldBox) => boolean,visit: (box: WorldBox,forward: number,across: number) => boolean,
-  height?: {bottom: number; top: number},
+  height?: {bottom: number; top: number},includeCoarse=false,
 ){
   for(let cx=chunkCoord(x-r);cx<=chunkCoord(x+r);cx++) for(let cz=chunkCoord(z-r);cz<=chunkCoord(z+r);cz++){
     const sector=sectors.get(chunkKey(cx,cz));
-    if(!sector?.detailed) continue;
+    if(!sector || !sector.detailed && !includeCoarse) continue;
     const boxes=sector[list][band],tx=x-sector.ox,tz=z-sector.oz;
     const candidates=height?solidCandidates(boxes,height.bottom,height.top):boxes;
     for(const box of horizontalCandidates(candidates,tx,tz,(r+.003)*Math.SQRT2)){
@@ -287,7 +287,7 @@ function terraceContains(box: WorldBox,x: number,z: number,y: number,padding: nu
   const scale=lerp(1,TERRACE_CROWN,clamp((y-(box.y-box.h/2))/box.h,0,1));
   return Math.abs(x)<box.w*.5*scale+padding && Math.abs(z)<box.d*.5*scale+padding;
 }
-function collision(x: number,z: number,bottom: number,top: number,r: number,ignoreOwner?: number){
+function collision(x: number,z: number,bottom: number,top: number,r: number,ignoreOwner?: number,includeCoarse=false){
   if(bottom>=ORBIT_EDGE) return orbitCollision(x,z,bottom,top,r,ignoreOwner);
   const first=levelAt(bottom),last=levelAt(top);
   for(let band=first;band<=last;band++){
@@ -302,7 +302,7 @@ function collision(x: number,z: number,bottom: number,top: number,r: number,igno
         return top>underside+.012 && bottom<floorOf(box,forward+r,across)-.012 &&
           terraceContains(box,across,forward,bottom,r) &&
           deckProfileContains(box.shape,across,forward,box.w,box.d,(top-box.y)/box.h,r,(bottom-box.y)/box.h);
-      },{bottom,top})) return true;
+      },{bottom,top},includeCoarse)) return true;
   }
   return false;
 }
